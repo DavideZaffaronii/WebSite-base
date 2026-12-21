@@ -1,0 +1,114 @@
+{
+  "home": {
+    "title": "Placeholder page",
+    "description": "Test page of the shared base.",
+    "intro": "This page checks that the template works. Replace it in every project.",
+    "companyHeading": "Company details",
+    "imageHeading": "Sample image",
+    "contactLink": "Contact"
+  },
+  "company": {
+    "name": "Company name",
+    "legalForm": "Legal form",
+    "vat": "VAT number",
+    "taxCode": "Tax code",
+    "registeredOffice": "Registered office",
+    "registry": "Companies register",
+    "rea": "REA number",
+    "shareCapital": "Share capital",
+    "fullyPaid": "fully paid up",
+    "notFullyPaid": "not fully paid up",
+    "soleShareholder": "Company with a sole shareholder",
+    "inLiquidation": "Company in liquidation",
+    "pec": "Certified email (PEC)",
+    "email": "Email",
+    "phone": "Phone"
+  },
+  "error": {
+    "notFoundTitle": "Page not found",
+    "notFoundText": "The page you are looking for does not exist or has been moved.",
+    "genericTitle": "Something went wrong",
+    "genericText": "Please try again in a few minutes.",
+    "backHome": "Back to the home page"
+  },
+  "contact": {
+    "title": "Contact",
+    "description": "Send us a message with the contact form.",
+    "formLabel": "Contact form",
+    "requiredNote": "All fields are required unless stated otherwise.",
+    "name": "Name",
+    "email": "Email",
+    "phone": "Phone (optional)",
+    "phoneHint": "With the international prefix, or an Italian number.",
+    "message": "Message",
+    "marketing": "I want to receive commercial and promotional communications (optional)",
+    "honeypot": "Leave this field empty",
+    "submit": "Send",
+    "sending": "Sending…",
+    "success": "Message sent. We will reply as soon as possible.",
+    "privacyNote": "We use your data only to reply to your request.",
+    "privacyLink": "Read the privacy policy",
+    "noscript": "The contact form requires JavaScript, which is disabled in your browser. You can contact us directly:",
+    "directContacts": "Direct contacts",
+    "errors": {
+      "summary": "Please check the highlighted fields.",
+      "invalid": "Your message could not be sent. Please try again or contact us directly.",
+      "rateLimited": "Too many requests in a short time. Try again in {minutes} minute, or contact us directly. | Too many requests in a short time. Try again in {minutes} minutes, or contact us directly.",
+      "unavailable": "We cannot send your message right now. Please email or call us: we will be happy to reply.",
+      "network": "Connection failed. Check your network and try again."
+    },
+    "fieldErrors": {
+      "required": "Please fill in this field.",
+      "too_long": "Text too long: maximum {max} characters.",
+      "invalid_email": "Enter a valid email address, e.g. name{'@'}domain.com.",
+      "invalid_phone": "Enter a valid phone number.",
+      "invalid_characters": "The text contains characters that are not allowed.",
+      "too_many_links": "You can include at most {max} links.",
+      "only_links": "Please write some text, not just links."
+    }
+  },
+  "consent": {
+    "banner": {
+      "title": "Cookies and privacy",
+      "description": "We use technical cookies, which are necessary for the website to work. With your consent we also use other cookies, for the purposes described in the preferences. If you close this notice, only technical cookies stay active.",
+      "acceptAll": "Accept all",
+      "rejectAll": "Reject all",
+      "manage": "Manage preferences",
+      "close": "Close and reject non-technical cookies",
+      "revision": "Our policies have changed: please confirm your choices."
+    },
+    "preferences": {
+      "title": "Cookie preferences",
+      "save": "Save preferences",
+      "close": "Close without saving",
+      "introTitle": "Your choices",
+      "introText": "You can change your mind at any time by reopening this window."
+    },
+    "categories": {
+      "necessary": {
+        "title": "Technical (always active)",
+        "description": "Required for the website to work and to remember your choices."
+      },
+      "preferences": {
+        "title": "Preferences",
+        "description": "They remember settings that customise your visit."
+      },
+      "analytics": {
+        "title": "Statistics",
+        "description": "They help us understand how the website is used."
+      },
+      "marketing": {
+        "title": "Marketing",
+        "description": "They allow us to show content and advertising based on your interests."
+      }
+    },
+    "table": {
+      "name": "Name",
+      "provider": "Provider",
+      "purpose": "Purpose",
+      "duration": "Duration"
+    },
+    "privacyPolicy": "Privacy policy",
+    "cookiePolicy": "Cookie policy"
+  }
+}

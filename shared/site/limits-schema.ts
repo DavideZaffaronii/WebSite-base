@@ -1,0 +1,146 @@
+import { z } from 'zod'
+
+const DAY_SECONDS = 86_400
+
+/** I dati legati a IP ed email non restano oltre 24 ore: nessuna finestra può essere più lunga. */
+const windowSchema = z.strictObject({
+  limit: z.int().min(1),
+  seconds: z.int().min(1).max(DAY_SECONDS, 'finestra massima: 24 ore (86400 secondi)'),
+})
+
+/** Quota con una o più finestre scorrevoli: devono essere rispettate tutte insieme. */
+const quotaSchema = z.strictObject({ windows: z.array(windowSchema).min(1) })
+
+/** Blocco temporaneo dopo troppi fallimenti (es. login). */
+const lockoutSchema = z.strictObject({
+  maxFailures: z.int().min(1),
+  windowSeconds: z.int().min(1).max(DAY_SECONDS),
+  blockSeconds: z.int().min(1).max(DAY_SECONDS),
+})
+
+const endpointSchema = z.strictObject({
+  contentTypes: z
+    .array(
+      z.enum([
+        'application/json',
+        'application/x-www-form-urlencoded',
+        'multipart/form-data',
+        'application/octet-stream',
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+      ]),
+    )
+    .min(1),
+  /** Byte massimi del body, contati mentre viene letto */
+  maxBodyBytes: z.int().min(0),
+  /**
+   * Controllo dell'origine. Solo un endpoint chiamato da un altro server e autenticato con un
+   * segreto può essere esentato, dichiarando il motivo.
+   */
+  origin: z
+    .union([
+      z.literal('same-site'),
+      z.strictObject({ exempt: z.literal(true), reason: z.string().min(10) }),
+    ])
+    .default('same-site'),
+})
+
+export const limitsSchema = z
+  .strictObject({
+    request: z.strictObject({
+      /** Regole per gli endpoint non elencati: le più strette */
+      defaults: endpointSchema,
+      /** Percorso esatto, oppure con `/**` finale */
+      endpoints: z.record(z.string().regex(/^\/[\w/.-]*(?:\/\*\*)?$/), endpointSchema),
+    }),
+    burst: z.strictObject({
+      limit: z.int().min(1),
+      periodSeconds: z.union([z.literal(10), z.literal(60)]),
+    }),
+    quotaStore: z.strictObject({
+      timeoutMs: z.int().min(100).max(5000),
+      /** Giurisdizione dei dati fuori dal locale; null = usa `locationHint` */
+      jurisdiction: z.enum(['eu']).nullable(),
+      locationHint: z.enum(['weur', 'eeur']).nullable(),
+    }),
+    quotas: z.record(z.string(), quotaSchema),
+    lockouts: z.record(z.string(), lockoutSchema),
+    email: z.strictObject({
+      /** Tetto globale su 24 ore scorrevoli, sotto la quota del provider */
+      dailyCap: z.int().min(1),
+      /** Fino a che punto del tetto può arrivare ogni classe di email */
+      ceilings: z.record(z.string(), z.int().min(0)),
+      timeoutMs: z.int().min(500).max(20_000),
+    }),
+    altcha: z.strictObject({
+      ttlSeconds: z.int().min(60).max(3600),
+      /** Iterazioni PBKDF2 per tentativo. Su Workers il massimo è 100.000 */
+      cost: z.int().min(1000).max(100_000),
+      /** Tentativi richiesti al dispositivo, per livello crescente di difficoltà */
+      levels: z
+        .array(z.strictObject({ min: z.int().min(1), max: z.int().min(2).max(10_000) }))
+        .min(1),
+      escalation: z.strictObject({
+        windowSeconds: z.int().min(60).max(DAY_SECONDS),
+        /** Soglie di challenge oltre le quali si sale di un livello */
+        perIp: z.array(z.int().min(1)),
+        perEndpoint: z.array(z.int().min(1)),
+      }),
+    }),
+    form: z.strictObject({
+      minSeconds: z.int().min(0).max(60),
+      tokenTtlSeconds: z.int().min(60).max(DAY_SECONDS),
+    }),
+    content: z.strictObject({
+      nameMaxLength: z.int().min(1),
+      emailMaxLength: z.int().min(6).max(254),
+      messageMaxLength: z.int().min(1),
+      maxLinks: z.int().min(0),
+      /** Da questo numero di link il messaggio è spam evidente: successo finto, nessuna email */
+      spamLinks: z.int().min(1),
+    }),
+    emailDomain: z.strictObject({
+      checkMx: z.boolean(),
+      resolverUrl: z.url({ protocol: /^https$/ }),
+      timeoutMs: z.int().min(100).max(1500),
+      blockDisposable: z.boolean(),
+      blockedDomains: z.array(z.string()),
+    }),
+  })
+  .superRefine((limits, context) => {
+    for (const [name, ceiling] of Object.entries(limits.email.ceilings)) {
+      if (ceiling > limits.email.dailyCap) {
+        context.addIssue({
+          code: 'custom',
+          path: ['email', 'ceilings', name],
+          message: `supera il tetto globale (${limits.email.dailyCap})`,
+        })
+      }
+    }
+    limits.altcha.levels.forEach(({ min, max }, index) => {
+      if (min >= max) {
+        context.addIssue({
+          code: 'custom',
+          path: ['altcha', 'levels', index],
+          message: 'min deve essere minore di max',
+        })
+      }
+    })
+    if (limits.content.spamLinks <= limits.content.maxLinks) {
+      context.addIssue({
+        code: 'custom',
+        path: ['content', 'spamLinks'],
+        message: 'deve essere maggiore di maxLinks',
+      })
+    }
+  })
+
+export type Limits = z.output<typeof limitsSchema>
+export type LimitsInput = z.input<typeof limitsSchema>
+export type EndpointPolicy = z.output<typeof endpointSchema>
+export type Quota = z.output<typeof quotaSchema>
+export type Lockout = z.output<typeof lockoutSchema>
+
+/** Conserva i nomi delle quote e delle classi di email, così un refuso è un errore di tipo. */
+export const defineLimits = <const T extends LimitsInput>(limits: T): T => limits

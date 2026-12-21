@@ -5,7 +5,7 @@ File temporaneo: viene cancellato con l'ultimo commit, prima del riepilogo final
 ## Fasi
 
 - [x] 1. Setup, lint, test, hook
-- [ ] 2. `site/`, validazioni e blocchi del build
+- [x] 2. `site/`, validazioni e blocchi del build
 - [ ] 3. Worker, Durable Object, intestazioni e CSP
 - [ ] 4. Immagini
 - [ ] 5. Segreti e `setup:dev`

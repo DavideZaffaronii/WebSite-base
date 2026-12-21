@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest'
+import {
+  findConfigProblems,
+  findMissingLegalPages,
+  findPublishBlockers,
+  findWarnings,
+} from '../../../modules/site/checks.ts'
+import { resolveSiteDir } from '../../../modules/site/load.ts'
+import { exampleConfig as config } from '../../helpers/site-config.ts'
+
+const legalPaths = Object.values(config.site.legalPages).flatMap(({ it, en }) => [it, en])
+
+describe('findConfigProblems', () => {
+  it('non trova problemi nella configurazione del template', () => {
+    expect(findConfigProblems(config)).toEqual([])
+  })
+
+  it('indica file, campo e motivo', () => {
+    const broken = { ...config, company: { ...config.company, partitaIva: '12345678901' } }
+    expect(findConfigProblems(broken)).toEqual([
+      expect.stringMatching(/^site\/company\.ts → partitaIva: partita IVA non valida/),
+    ])
+  })
+
+  it.each(["'unsafe-inline'", "'unsafe-eval'"])('vieta %s negli script', (source) => {
+    const security = {
+      ...config.security,
+      csp: { ...config.security.csp, 'script-src': ["'self'", source] },
+    }
+    expect(findConfigProblems({ ...config, security })).toHaveLength(1)
+  })
+
+  it('segnala cookie ripetuti nel registro', () => {
+    const cookies = [...config.cookies, config.cookies[0]!]
+    expect(findConfigProblems({ ...config, cookies })[0]).toContain('cookie ripetuto')
+  })
+
+  it('segnala finestre dei limiti oltre le 24 ore', () => {
+    const limits = {
+      ...config.limits,
+      quotas: { troppoLunga: { windows: [{ limit: 1, seconds: 86_401 }] } },
+    }
+    expect(findConfigProblems({ ...config, limits })[0]).toContain('24 ore')
+  })
+
+  it('segnala un domino scritto con https:// e una lingua di default non attiva', () => {
+    const site = { ...config.site, domain: 'https://www.azienda.example', locales: ['en' as const] }
+    expect(findConfigProblems({ ...config, site })).toHaveLength(2)
+  })
+})
+
+describe('findMissingLegalPages', () => {
+  it('elenca le pagine dichiarate ma non create', () => {
+    expect(findMissingLegalPages(config.site, [{ path: '/it' }])).toHaveLength(legalPaths.length)
+  })
+
+  it('riconosce pagine semplici, annidate e dinamiche', () => {
+    const simple = legalPaths.map((path) => ({ path }))
+    expect(findMissingLegalPages(config.site, simple)).toEqual([])
+
+    const nested = ['it', 'en'].map((locale) => ({
+      path: `/${locale}`,
+      children: legalPaths
+        .filter((path) => path.startsWith(`/${locale}/`))
+        .map((path) => ({ path: path.slice(4) })),
+    }))
+    expect(findMissingLegalPages(config.site, nested)).toEqual([])
+
+    const dynamic = [{ path: '/it/:slug()' }, { path: '/en/:slug()' }]
+    expect(findMissingLegalPages(config.site, dynamic)).toEqual([])
+  })
+
+  it('una rotta "cattura tutto" non vale come pagina legale', () => {
+    const catchAll = [{ path: '/it/:slug(.*)*' }, { path: '/en/:slug(.*)*' }]
+    expect(findMissingLegalPages(config.site, catchAll)).toHaveLength(legalPaths.length)
+  })
+
+  it('controlla solo le lingue attive', () => {
+    const site = { ...config.site, locales: ['it' as const] }
+    expect(findMissingLegalPages(site, []).every((entry) => entry.startsWith('/it/'))).toBe(true)
+  })
+
+  it('controlla anche le pagine aggiunte dal progetto (es. termini)', () => {
+    const terms = { it: '/it/termini', en: '/en/terms' }
+    const site = { ...config.site, legalPages: { ...config.site.legalPages, terms } }
+    const pages = legalPaths.map((path) => ({ path }))
+    expect(findMissingLegalPages(site, pages)).toEqual(['/it/termini (terms)', '/en/terms (terms)'])
+  })
+})
+
+describe('findPublishBlockers', () => {
+  const ready = {
+    ...config,
+    company: { ...config.company, isExample: false },
+    site: { ...config.site, mediaDomain: 'media.azienda.example' },
+  }
+
+  it('non blocca un sito completo', () => {
+    expect(findPublishBlockers(ready, [])).toEqual([])
+  })
+
+  it('blocca dati di esempio, pagine legali mancanti e dominio delle immagini assente', () => {
+    expect(findPublishBlockers(config, ['/it/privacy (privacy)'])).toHaveLength(3)
+  })
+})
+
+describe('findWarnings', () => {
+  const image = {
+    hash: '0123456789abcdef',
+    width: 10,
+    height: 10,
+    widths: [10],
+    color: '#000000',
+    decorative: false,
+    alt: { it: 'Testo', en: '' },
+  }
+
+  it('segnala un alt mancante anche in una sola lingua, ma non per le immagini decorative', () => {
+    const media = { foto: image, sfondo: { ...image, decorative: true } }
+    expect(findWarnings({ ...config, media })).toEqual([expect.stringContaining('foto')])
+  })
+})
+
+describe('resolveSiteDir', () => {
+  it('usa sempre site/, salvo nei test espliciti', () => {
+    expect(resolveSiteDir('/p', {})).toBe('/p/site')
+    expect(() => resolveSiteDir('/p', { SITE_DIR: 'altro' })).toThrow('ALLOW_EXAMPLE_DATA')
+    expect(resolveSiteDir('/p', { SITE_DIR: 'altro', ALLOW_EXAMPLE_DATA: 'true' })).toBe('/p/altro')
+  })
+})

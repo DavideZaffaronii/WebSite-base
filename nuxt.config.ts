@@ -1,11 +1,75 @@
 import tailwindcss from '@tailwindcss/vite'
+import { loadSiteConfig } from './modules/site/load'
+import { LOCALE_COOKIE_NAME } from './shared/site/cookies-schema'
+
+const { site } = await loadSiteConfig(import.meta.dirname)
+
+const languages = {
+  it: { language: 'it-IT', name: 'Italiano' },
+  en: { language: 'en-US', name: 'English' },
+}
+
+// Build alternativo usato dai test e2e: cartelle separate, così non sovrascrive quello normale
+const variant = process.env.BUILD_VARIANT ? `-${process.env.BUILD_VARIANT}` : ''
 
 export default defineNuxtConfig({
-  modules: ['@nuxt/eslint'],
+  // La cartella modules/ viene caricata da sola: site, worker, security-headers
+  modules: [
+    '@nuxt/eslint',
+    '@nuxtjs/i18n',
+    '@nuxt/fonts',
+    '@nuxt/image',
+    '@nuxtjs/robots',
+    '@nuxtjs/sitemap',
+  ],
+
   css: ['~/assets/css/main.css'],
+
+  site: { url: `https://${site.domain}`, name: site.projectName },
+
+  // CSS sempre in file separati: la CSP vieta i tag <style>
   features: { inlineStyles: false },
+
+  buildDir: `.nuxt${variant}`,
+
   compatibilityDate: '2026-12-01',
+
+  nitro: { output: { dir: `.output${variant}` } },
+
   vite: { plugins: [tailwindcss()] },
+
   telemetry: false,
+
   typescript: { strict: true, typeCheck: 'build' },
+
+  // Solo font locali (public/fonts/): nessun download da servizi esterni
+  fonts: {
+    providers: {
+      adobe: false,
+      bunny: false,
+      fontshare: false,
+      fontsource: false,
+      google: false,
+      googleicons: false,
+      npm: false,
+    },
+  },
+
+  i18n: {
+    strategy: 'prefix',
+    defaultLocale: site.defaultLocale,
+    baseUrl: `https://${site.domain}`,
+    // base.json: testi della base, da non modificare nelle derivate. project.json: testi del progetto
+    locales: site.locales.map((code) => ({
+      code,
+      ...languages[code],
+      files: [`${code}/base.json`, `${code}/project.json`],
+    })),
+    detectBrowserLanguage: {
+      redirectOn: 'root',
+      useCookie: true,
+      cookieKey: LOCALE_COOKIE_NAME,
+      cookieSecure: true,
+    },
+  },
 })

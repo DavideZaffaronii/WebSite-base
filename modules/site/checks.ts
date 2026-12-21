@@ -1,0 +1,105 @@
+import type { z } from 'zod'
+import { companySchema } from '../../shared/site/company-schema.ts'
+import { cookiesSchema } from '../../shared/site/cookies-schema.ts'
+import { limitsSchema } from '../../shared/site/limits-schema.ts'
+import { LOCALES } from '../../shared/site/locales.ts'
+import { mediaManifestSchema, missingAlt } from '../../shared/site/media-schema.ts'
+import { siteSchema, type Site } from '../../shared/site/site-schema.ts'
+import type { SiteConfig } from './load.ts'
+
+const UNSAFE_SCRIPT_SOURCES = ["'unsafe-inline'", "'unsafe-eval'"]
+
+function schemaProblems(file: string, schema: z.ZodType, value: unknown): string[] {
+  const result = schema.safeParse(value)
+  if (result.success) return []
+  return result.error.issues.map(
+    (issue) => `site/${file} → ${issue.path.join('.') || '(file)'}: ${issue.message}`,
+  )
+}
+
+/** Errori nei dati di `site/`: bloccano sempre, anche in sviluppo. */
+export function findConfigProblems(config: SiteConfig): string[] {
+  const problems = [
+    ...schemaProblems('company.ts', companySchema, config.company),
+    ...schemaProblems('site.ts', siteSchema, config.site),
+    ...schemaProblems('cookies.ts', cookiesSchema, config.cookies),
+    ...schemaProblems('limits.ts', limitsSchema, config.limits),
+    ...schemaProblems('media.json', mediaManifestSchema, config.media),
+  ]
+  for (const directive of ['default-src', 'script-src', 'script-src-attr']) {
+    for (const source of config.security.csp[directive] ?? []) {
+      if (UNSAFE_SCRIPT_SOURCES.includes(source)) {
+        problems.push(`site/security.ts → ${directive}: ${source} non è ammesso`)
+      }
+    }
+  }
+  return problems
+}
+
+export interface RoutePage {
+  path: string
+  children?: RoutePage[]
+}
+
+function fullPaths(pages: readonly RoutePage[], parent = ''): string[] {
+  return pages.flatMap((page) => {
+    const path = page.path.startsWith('/') ? page.path : `${parent}/${page.path}`
+    const own = path.length > 1 ? path.replace(/\/$/, '') : path
+    return [own, ...fullPaths(page.children ?? [], own)]
+  })
+}
+
+/**
+ * Una pagina dinamica (`/it/:slug()`) copre il percorso; una "cattura tutto" no, perché
+ * risponderebbe anche per pagine che non esistono.
+ */
+function routeMatches(route: string, path: string): boolean {
+  const pattern = route
+    .split('/')
+    .map((segment) => {
+      if (!segment.includes(':')) return segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return /\(\.\*\)|[*+]$/.test(segment) ? '(?!)' : '[^/]+'
+    })
+    .join('/')
+  return new RegExp(`^${pattern}$`).test(path)
+}
+
+/** Pagine legali dichiarate in `site/site.ts` ma non ancora create. */
+export function findMissingLegalPages(site: Site, pages: readonly RoutePage[]): string[] {
+  const routes = fullPaths(pages)
+  return Object.entries(site.legalPages).flatMap(([name, paths]) =>
+    LOCALES.filter((locale) => site.locales.includes(locale))
+      .map((locale) => paths[locale])
+      .filter((path) => !routes.some((route) => routeMatches(route, path)))
+      .map((path) => `${path} (${name})`),
+  )
+}
+
+/** Mancanze ammesse nel template, che però impediscono di pubblicare un sito vero. */
+export function findPublishBlockers(config: SiteConfig, missingLegalPages: string[]): string[] {
+  const blockers: string[] = []
+  if (config.company.isExample) {
+    blockers.push(
+      'site/company.ts contiene ancora i dati di esempio: compilalo e imposta isExample: false',
+    )
+  }
+  if (missingLegalPages.length > 0) {
+    blockers.push(
+      `mancano le pagine legali dichiarate in site/site.ts: ${missingLegalPages.join(', ')}. ` +
+        'Creale partendo da docs/legal-templates/',
+    )
+  }
+  if (!config.site.mediaDomain) {
+    blockers.push(
+      'site/site.ts → mediaDomain: serve il dominio delle immagini su R2 (docs/IMMAGINI.md)',
+    )
+  }
+  return blockers
+}
+
+export function findWarnings(config: SiteConfig): string[] {
+  const names = missingAlt(config.media)
+  return names.length > 0
+    ? [`site/media.json: testo alternativo (alt) IT/EN mancante per: ${names.join(', ')}`]
+    : []
+}

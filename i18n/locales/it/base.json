@@ -1,0 +1,114 @@
+{
+  "home": {
+    "title": "Pagina segnaposto",
+    "description": "Pagina di prova della base comune.",
+    "intro": "Questa pagina serve a verificare che il template funzioni. Va sostituita in ogni progetto.",
+    "companyHeading": "Dati aziendali",
+    "imageHeading": "Immagine di esempio",
+    "contactLink": "Contatti"
+  },
+  "company": {
+    "name": "Ragione sociale",
+    "legalForm": "Forma giuridica",
+    "vat": "Partita IVA",
+    "taxCode": "Codice fiscale",
+    "registeredOffice": "Sede legale",
+    "registry": "Registro delle imprese",
+    "rea": "Numero REA",
+    "shareCapital": "Capitale sociale",
+    "fullyPaid": "interamente versato",
+    "notFullyPaid": "non interamente versato",
+    "soleShareholder": "Società con socio unico",
+    "inLiquidation": "Società in liquidazione",
+    "pec": "PEC",
+    "email": "Email",
+    "phone": "Telefono"
+  },
+  "error": {
+    "notFoundTitle": "Pagina non trovata",
+    "notFoundText": "La pagina che cerchi non esiste o è stata spostata.",
+    "genericTitle": "Qualcosa non ha funzionato",
+    "genericText": "Riprova tra qualche minuto.",
+    "backHome": "Torna alla pagina iniziale"
+  },
+  "contact": {
+    "title": "Contatti",
+    "description": "Scrivici un messaggio con il modulo di contatto.",
+    "formLabel": "Modulo di contatto",
+    "requiredNote": "I campi sono obbligatori, salvo dove indicato.",
+    "name": "Nome",
+    "email": "Email",
+    "phone": "Telefono (facoltativo)",
+    "phoneHint": "Con prefisso internazionale, oppure un numero italiano.",
+    "message": "Messaggio",
+    "marketing": "Voglio ricevere comunicazioni commerciali e promozionali (facoltativo)",
+    "honeypot": "Lascia vuoto questo campo",
+    "submit": "Invia",
+    "sending": "Invio in corso…",
+    "success": "Messaggio inviato. Ti risponderemo il prima possibile.",
+    "privacyNote": "Usiamo i dati solo per rispondere alla tua richiesta.",
+    "privacyLink": "Leggi l’informativa sulla privacy",
+    "noscript": "Il modulo di contatto richiede JavaScript, che nel tuo browser è disattivato. Puoi contattarci direttamente:",
+    "directContacts": "Contatti diretti",
+    "errors": {
+      "summary": "Controlla i campi segnalati.",
+      "invalid": "Non è stato possibile inviare il messaggio. Riprova, oppure contattaci direttamente.",
+      "rateLimited": "Hai inviato troppe richieste in poco tempo. Riprova tra {minutes} minuto, oppure contattaci direttamente. | Hai inviato troppe richieste in poco tempo. Riprova tra {minutes} minuti, oppure contattaci direttamente.",
+      "unavailable": "In questo momento non riusciamo a inviare il messaggio. Scrivici per email o chiamaci: ti rispondiamo volentieri.",
+      "network": "Connessione non riuscita. Controlla la rete e riprova."
+    },
+    "fieldErrors": {
+      "required": "Compila questo campo.",
+      "too_long": "Testo troppo lungo: massimo {max} caratteri.",
+      "invalid_email": "Inserisci un indirizzo email valido, es. nome{'@'}dominio.it.",
+      "invalid_phone": "Inserisci un numero di telefono valido.",
+      "invalid_characters": "Il testo contiene caratteri non ammessi.",
+      "too_many_links": "Puoi inserire al massimo {max} link.",
+      "only_links": "Scrivi anche un testo, non solo link."
+    }
+  },
+  "consent": {
+    "banner": {
+      "title": "Cookie e privacy",
+      "description": "Usiamo cookie tecnici, necessari al funzionamento del sito. Con il tuo consenso usiamo anche altri cookie, per le finalità descritte nelle preferenze. Se chiudi questo avviso restano attivi solo quelli tecnici.",
+      "acceptAll": "Accetta tutti",
+      "rejectAll": "Rifiuta tutti",
+      "manage": "Scegli le preferenze",
+      "close": "Chiudi e rifiuta i cookie non tecnici",
+      "revision": "Le nostre informative sono cambiate: ti chiediamo di confermare le tue scelte."
+    },
+    "preferences": {
+      "title": "Preferenze sui cookie",
+      "save": "Salva le preferenze",
+      "close": "Chiudi senza salvare",
+      "introTitle": "Le tue scelte",
+      "introText": "Puoi cambiare idea in qualsiasi momento riaprendo questa finestra."
+    },
+    "categories": {
+      "necessary": {
+        "title": "Tecnici (sempre attivi)",
+        "description": "Servono al funzionamento del sito e a ricordare le tue scelte."
+      },
+      "preferences": {
+        "title": "Preferenze",
+        "description": "Ricordano impostazioni che personalizzano la visita."
+      },
+      "analytics": {
+        "title": "Statistiche",
+        "description": "Ci aiutano a capire come viene usato il sito."
+      },
+      "marketing": {
+        "title": "Marketing",
+        "description": "Permettono di mostrare contenuti e pubblicità in base ai tuoi interessi."
+      }
+    },
+    "table": {
+      "name": "Nome",
+      "provider": "Fornitore",
+      "purpose": "Finalità",
+      "duration": "Durata"
+    },
+    "privacyPolicy": "Informativa privacy",
+    "cookiePolicy": "Cookie policy"
+  }
+}
