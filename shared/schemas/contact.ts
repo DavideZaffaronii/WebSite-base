@@ -8,6 +8,9 @@ import { z } from 'zod'
 import { normalizeEmail } from '../email-address.ts'
 import { countLinks, hasOnlyLinks, isSafeLine, isSafeText, normalizeText } from '../text.ts'
 
+// Senza questa opzione Zod prova a usare eval, che la CSP blocca e segnala come violazione
+z.config({ jitless: true })
+
 export type ContactFieldError =
   | 'required'
   | 'too_long'

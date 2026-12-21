@@ -1,0 +1,230 @@
+import { request as httpRequest } from 'node:http'
+import type { APIResponse } from '@playwright/test'
+import { limits } from '../../../site/limits.ts'
+import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
+import { SUCCESS, getProof, postJson, submitContact } from '../support/contact.ts'
+import { expect, randomEmail, randomIp, test } from '../support/fixtures.ts'
+import { mailpitHeaders, mailpitMessagesFrom } from '../support/mail.ts'
+
+const MINUTE = 60_000
+const DAY = 86_400_000
+
+async function expectReply(response: APIResponse, status: number, body: object) {
+  expect([response.status(), await response.json()]).toEqual([status, body])
+}
+const expectInvalid = (response: APIResponse) => expectReply(response, 400, { error: 'invalid' })
+const expectLimited = async (response: APIResponse) => {
+  await expectReply(response, 429, { error: 'rate_limited' })
+  expect(Number(response.headers()['retry-after'])).toBeGreaterThan(0)
+}
+
+test('un invio valido via HTTP arriva a destinazione', async ({ request }) => {
+  const email = randomEmail()
+  await expectReply(await submitContact(request, { contact: { email } }), 200, SUCCESS)
+  expect(await mailpitMessagesFrom(email)).toHaveLength(1)
+})
+
+test.describe('controlli prima di leggere il contenuto', () => {
+  const body = JSON.stringify({ purpose: 'contact' })
+
+  for (const [label, headers, status] of [
+    ['Origin di un altro sito', { Origin: 'https://altro.example' }, 403],
+    ['Origin "null"', { Origin: 'null' }, 403],
+    ['form classico', { 'Content-Type': 'application/x-www-form-urlencoded' }, 415],
+    ['testo semplice', { 'Content-Type': 'text/plain' }, 415],
+  ] as const) {
+    test(`rifiuta: ${label}`, async ({ request }) => {
+      const response = await postJson(request, '/api/challenge', body, { headers })
+      await expectReply(response, status, { error: 'invalid' })
+      expect(response.headers()).not.toHaveProperty('access-control-allow-origin')
+    })
+  }
+
+  test('rifiuta un body troppo grande, anche senza Content-Length', async ({ request }) => {
+    const tooLarge = 'x'.repeat(limits.request.endpoints['/api/contact'].maxBodyBytes + 1)
+    await expectReply(await postJson(request, '/api/contact', tooLarge), 413, { error: 'invalid' })
+
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const outgoing = httpRequest(
+        `${localUrl(ports.main)}/api/contact`,
+        {
+          method: 'POST',
+          headers: {
+            Origin: localUrl(ports.main),
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': randomIp(),
+            'Transfer-Encoding': 'chunked',
+          },
+        },
+        (response) => {
+          response.resume()
+          resolve(response.statusCode)
+        },
+      )
+      outgoing.once('error', reject)
+      for (let index = 0; index < 8; index++) outgoing.write('x'.repeat(8192))
+      outgoing.end()
+    })
+    expect(status).toBe(413)
+  })
+
+  test('nessuna operazione tramite GET', async ({ request }) => {
+    for (const path of ['/api/contact', '/api/challenge', '/api/consent']) {
+      expect([404, 405]).toContain((await request.get(path)).status())
+    }
+  })
+})
+
+test.describe('ALTCHA', () => {
+  test('mancante, alterata o scaduta: rifiutata', async ({ request }) => {
+    const proof = await getProof(request)
+    const { formToken } = proof
+    await expectInvalid(
+      await submitContact(request, { envelope: { formToken, altcha: undefined } }),
+    )
+    const altered = Buffer.from(proof.altcha, 'base64').toString().replace('"contact"', '"altro"')
+    const altcha = Buffer.from(altered).toString('base64')
+    await expectInvalid(await submitContact(request, { envelope: { formToken, altcha } }))
+    await expectInvalid(await submitContact(request, { envelope: proof, offsetMs: 11 * MINUTE }))
+    // Sbagliare non la consuma: quella vera vale ancora
+    await expectReply(await submitContact(request, { envelope: proof }), 200, SUCCESS)
+  })
+
+  test('riutilizzata: due richieste parallele, ne passa una sola', async ({ request }) => {
+    const envelope = await getProof(request)
+    const email = randomEmail()
+    const replies = await Promise.all(
+      [1, 2].map(() => submitContact(request, { envelope, contact: { email } })),
+    )
+    expect(replies.map((reply) => reply.status()).sort()).toEqual([200, 400])
+    expect(await mailpitMessagesFrom(email)).toHaveLength(1)
+    await expectInvalid(await submitContact(request, { envelope }))
+  })
+
+  test('chiedere molte challenge le rende più difficili, poi scatta il limite', async ({
+    request,
+  }) => {
+    const ip = randomIp()
+    const statuses: number[] = []
+    // Oltre 20 al minuto fermerebbe prima il controllo delle raffiche
+    const { limit } = limits.quotas.challengePerIp.windows[0]
+    for (let index = 0; index <= Math.min(limit, limits.burst.limit); index++) {
+      const reply = await postJson(request, '/api/challenge', { purpose: 'contact' }, { ip })
+      statuses.push(reply.status())
+    }
+    expect(statuses.at(0)).toBe(200)
+    expect(statuses.at(-1)).toBe(429)
+  })
+})
+
+test.describe('contenuto', () => {
+  test('honeypot e spam evidente: successo finto, nessuna email', async ({ request }) => {
+    const email = randomEmail()
+    const honeypot = await submitContact(request, {
+      contact: { email },
+      envelope: { website: 'https://spam.test' },
+    })
+    await expectReply(honeypot, 200, SUCCESS)
+    const message = 'Compra https://spam.test '.repeat(12)
+    await expectReply(await submitContact(request, { contact: { email, message } }), 200, SUCCESS)
+    expect(await mailpitMessagesFrom(email)).toEqual([])
+  })
+
+  test('invio troppo veloce: rifiutato', async ({ request }) => {
+    // submitContact aggiunge 5 secondi: qui l'orologio della challenge è avanti di altrettanto
+    const envelope = await getProof(request, { offsetMs: 5000 })
+    await expectInvalid(await submitContact(request, { envelope }))
+  })
+
+  for (const [label, contact] of [
+    ['header injection nel nome', { name: 'Anna\r\nBcc: vittima@altro.test' }],
+    ['header injection nell’email', { email: 'anna@posta.test\r\nBcc: vittima@altro.test' }],
+    [
+      'troppi link',
+      { message: 'https://a.test https://b.test https://c.test https://d.test testo' },
+    ],
+    ['solo link', { message: 'https://a.test' }],
+    ['messaggio troppo lungo', { message: 'a'.repeat(5001) }],
+    ['dominio senza server di posta', { email: 'anna@senza-posta.test' }],
+    ['dominio che dichiara di non ricevere email', { email: 'anna@mx-nullo.test' }],
+    ['dominio inesistente', { email: 'anna@inesistente.test' }],
+    ['indirizzo IP come dominio', { email: 'anna@127.0.0.1' }],
+  ] as const) {
+    test(`rifiuta con la stessa risposta: ${label}`, async ({ request }) => {
+      await expectInvalid(await submitContact(request, { contact }))
+    })
+  }
+
+  test('HTML e intestazioni: tutto resta testo', async ({ request }) => {
+    const email = randomEmail()
+    const contact = { email, name: '<b>Anna</b>', message: '<img src=x onerror=alert(1)>' }
+    await expectReply(await submitContact(request, { contact }), 200, SUCCESS)
+    const [message] = await mailpitMessagesFrom(email)
+    expect(message!.HTML).not.toMatch(/<img|<b>/)
+    const headers = await mailpitHeaders(message!.ID)
+    expect(headers).not.toHaveProperty('Bcc')
+    expect(headers['Reply-To']).toEqual([`<${email}>`])
+  })
+})
+
+test.describe('limiti', () => {
+  test('per IP: intestazioni falsificate e indirizzi dello stesso /64 non aggirano il limite', async ({
+    request,
+  }) => {
+    const prefix = randomIp().replace('::1', '')
+    const send = (index: number, offsetMs = 0) =>
+      submitContact(request, {
+        ip: `${prefix}:${index}:a:b:c`,
+        headers: { 'X-Forwarded-For': `198.51.100.${index}`, 'X-Real-IP': `198.51.100.${index}` },
+        offsetMs,
+      })
+    for (let index = 1; index <= 3; index++) await expectReply(await send(index), 200, SUCCESS)
+    await expectLimited(await send(4))
+    // Passata la finestra si può scrivere di nuovo
+    await expectReply(await send(5, 11 * MINUTE), 200, SUCCESS)
+  })
+
+  test('per indirizzo: maiuscole e alias condividono il limite', async ({ request }) => {
+    const [name, domain] = randomEmail().split('@')
+    for (const local of [name!.toUpperCase(), name, `${name}+1`]) {
+      const contact = { email: `${local}@${domain}` }
+      await expectReply(await submitContact(request, { contact }), 200, SUCCESS)
+    }
+    const contact = { email: `${name}+2@${domain}` }
+    await expectLimited(await submitContact(request, { contact }))
+    await expectReply(
+      await submitContact(request, { contact, offsetMs: DAY + MINUTE }),
+      200,
+      SUCCESS,
+    )
+  })
+
+  test('raffiche: oltre 20 richieste al minuto dallo stesso IP, 429 immediato', async ({
+    request,
+  }) => {
+    const ip = randomIp()
+    const replies = await Promise.all(
+      Array.from({ length: 40 }, () => postJson(request, '/api/consent', {}, { ip })),
+    )
+    const limited = replies.filter((reply) => reply.status() === 429)
+    expect(limited.length).toBeGreaterThanOrEqual(15)
+    await expectLimited(limited[0]!)
+  })
+
+  for (const fault of ['quota-store', 'quota-timeout']) {
+    test(`quote non raggiungibili (${fault}): 503 e nessuna email`, async ({ request }) => {
+      const envelope = await getProof(request)
+      const email = randomEmail()
+      const started = Date.now()
+      const reply = await submitContact(request, {
+        envelope,
+        contact: { email },
+        headers: { 'x-test-fault': fault },
+      })
+      await expectReply(reply, 503, { error: 'unavailable' })
+      expect(Number(reply.headers()['retry-after'])).toBeGreaterThan(0)
+      expect(Date.now() - started).toBeLessThan(3000)
+      expect(await mailpitMessagesFrom(email)).toEqual([])
+    })
+  }
+})

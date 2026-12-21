@@ -11,8 +11,8 @@ File temporaneo: viene cancellato con l'ultimo commit, prima del riepilogo final
 - [x] 5. Segreti e `setup:dev`
 - [x] 6. Consenso cookie
 - [x] 7. Modulo anti-abuso
-- [ ] 8. Email e form di contatto
-- [ ] 9. Test e2e completi
+- [x] 8. Email e form di contatto
+- [x] 9. Test e2e completi
 - [ ] 10. Documentazione e template legali
 - [ ] 11. CI
 - [ ] 12. Revisori, correzioni, verifica da installazione pulita
@@ -37,7 +37,13 @@ File temporaneo: viene cancellato con l'ultimo commit, prima del riepilogo final
 - Schemi Zod separati dalle costanti usate nel browser (`shared/site/cookies.ts`, `media.ts`): JavaScript iniziale da 131 a 106 KB compressi.
 - Banner caricato dopo l'idratazione e solo se il registro ha cookie non tecnici.
 - `browsing-topics` tolto da Permissions-Policy: Chrome non la riconosce più e scrive un avviso in console.
+- `blockDisposable`: con `false` l'elenco non è nel bundle, con `true` il Worker pesa 396 KiB compressi (327 senza).
+- Widget ALTCHA in modalità invisibile, creato da `useAltcha()`: nessun elemento da aggiungere alla grafica.
+- `z.config({ jitless: true })`: senza, Zod prova `eval` e la CSP lo segnala.
+- Testo scritto prima dell'idratazione: il form lo conserva (`readTypedValues`).
+- Errore della giurisdizione UE: gestito come archivio non disponibile, quindi `503` e non `500`.
+- Avviso al titolare quando si raggiunge il tetto globale: non conta nel tetto.
 
 ## In sospeso
 
-- Fase 8: con `blockDisposable: true` verificare dimensione del Worker; con `false` elenco assente dal bundle (finché nessun endpoint usa `checkEmailDomain` la prova non dice nulla).
+- Nulla.

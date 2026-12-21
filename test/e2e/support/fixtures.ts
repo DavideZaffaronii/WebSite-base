@@ -1,0 +1,58 @@
+/** Estensioni comuni ai test e2e: IP diverso per ogni test e controllo automatico delle pagine. */
+import { randomBytes } from 'node:crypto'
+import { test as base, expect, type Page } from '@playwright/test'
+
+export { expect }
+
+const hex = () => randomBytes(2).toString('hex')
+/** Un IPv6 in un blocco /64 mai usato, così i limiti di un test non toccano gli altri. */
+export const randomIp = () => `2001:db8:${hex()}:${hex()}::1`
+export const randomEmail = (name = 'anna') => `${name}-${hex()}${hex()}@posta.test`
+
+export const CLOCK_HEADER = 'x-test-clock-offset'
+
+interface Fixtures {
+  clientIp: string
+  /** Sposta in avanti l'orologio del Worker per tutte le richieste del test (solo ambiente locale) */
+  clockOffsetMs: number
+  /** Violazioni della CSP, errori JavaScript e richieste verso altri domini */
+  pageProblems: string[]
+}
+
+async function watchPage(page: Page, origin: string, problems: string[]) {
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (event) => {
+      console.error(`CSP: ${event.violatedDirective} ${event.blockedURI}`)
+    })
+  })
+  page.on('console', (message) => {
+    const text = message.text()
+    // Una risposta 4xx/5xx attesa dal test non è un difetto della pagina
+    if (text.startsWith('Failed to load resource')) return
+    if (['error', 'warning'].includes(message.type())) problems.push(`console: ${text}`)
+  })
+  page.on('pageerror', (error) => problems.push(`errore: ${error.message}`))
+  page.on('request', (request) => {
+    const url = request.url()
+    if (!url.startsWith(`${origin}/`) && !/^(?:data|blob):/.test(url)) {
+      problems.push(`richiesta esterna: ${url}`)
+    }
+  })
+}
+
+export const test = base.extend<Fixtures>({
+  // eslint-disable-next-line no-empty-pattern
+  clientIp: async ({}, use) => use(randomIp()),
+  clockOffsetMs: [0, { option: true }],
+  extraHTTPHeaders: async ({ clientIp, clockOffsetMs }, use) =>
+    use({
+      'CF-Connecting-IP': clientIp,
+      ...(clockOffsetMs > 0 && { [CLOCK_HEADER]: String(clockOffsetMs) }),
+    }),
+  pageProblems: async ({ page, baseURL }, use) => {
+    const problems: string[] = []
+    await watchPage(page, baseURL ?? '', problems)
+    await use(problems)
+    expect(problems, 'problemi rilevati nella pagina').toEqual([])
+  },
+})

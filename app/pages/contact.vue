@@ -10,8 +10,18 @@ definePageMeta({ i18n: { paths: { it: '/contatti', en: '/contact' } } })
 const { t } = useI18n()
 const company = useCompany()
 const privacyLink = useLegalLink('privacy')
-const { values, honeypot, status, errors, errorMessage, maxLengths, isReady, prepare, submit } =
-  useContactForm()
+const {
+  formId,
+  values,
+  honeypot,
+  status,
+  errors,
+  errorMessage,
+  maxLengths,
+  isReady,
+  prepare,
+  submit,
+} = useContactForm()
 
 useSeoMeta({ title: () => t('contact.title'), description: () => t('contact.description') })
 
@@ -43,6 +53,7 @@ async function send() {
     <!-- Nessun `action`: si invia solo con JavaScript. `method="post"` evita, in ogni caso, che i
          dati finiscano nell'indirizzo della pagina -->
     <form
+      :id="formId"
       ref="form"
       method="post"
       novalidate

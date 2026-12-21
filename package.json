@@ -22,7 +22,8 @@
     "lint": "eslint . && prettier --check . && node scripts/check-config.ts",
     "format": "eslint . --fix && prettier --write .",
     "typecheck": "nuxt typecheck",
-    "test": "vitest run"
+    "test": "vitest run --project unit --project nuxt",
+    "test:e2e": "node scripts/e2e.ts"
   },
   "dependencies": {
     "@nuxt/fonts": "1.2.2",

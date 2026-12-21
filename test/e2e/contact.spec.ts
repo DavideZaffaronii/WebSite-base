@@ -1,0 +1,191 @@
+import type { Page } from '@playwright/test'
+import { company } from '../../site/company.ts'
+import { site } from '../../site/site.ts'
+import { localUrl, ports } from '../../scripts/lib/e2e-ports.ts'
+import { expect, randomEmail, test } from './support/fixtures.ts'
+import { mailpitMessagesFrom, resetBrevo } from './support/mail.ts'
+
+const DAY = 86_400_000
+
+async function fillForm(page: Page, email: string, message = 'Buongiorno, vorrei un preventivo.') {
+  await page.getByLabel('Nome').fill('Anna Verdi')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Messaggio').fill(message)
+}
+const send = (page: Page) => page.getByRole('button', { name: 'Invia' }).click()
+/** Zona degli esiti, letta dagli screen reader */
+const outcome = (page: Page) => page.locator('[aria-live]')
+
+test('invio valido: arriva l’email con il Reply-To di chi scrive', async ({
+  page,
+  pageProblems,
+}) => {
+  const email = randomEmail()
+  await page.goto('/it/contatti')
+  await fillForm(page, email)
+  await page.getByLabel(/Telefono/).fill('333 1234567')
+  await expect(page.getByRole('checkbox')).not.toBeChecked()
+  await send(page)
+  await expect(outcome(page)).toHaveText(/Messaggio inviato/, { timeout: 20_000 })
+  await expect(outcome(page)).toBeFocused()
+  await expect(page.getByLabel('Messaggio')).toHaveValue('')
+
+  const messages = await mailpitMessagesFrom(email)
+  expect(messages).toHaveLength(1)
+  expect(messages[0]).toMatchObject({
+    From: { Name: site.email.sender.name, Address: site.email.sender.address },
+    To: [{ Address: company.email }],
+    ReplyTo: [{ Name: '', Address: email }],
+    Subject: 'Nuovo messaggio dal sito',
+  })
+  expect(messages[0]!.Text).toContain('Buongiorno, vorrei un preventivo.')
+  expect(messages[0]!.Text).toContain('+393331234567')
+  expect(messages[0]!.Text).toContain('non inviare comunicazioni commerciali')
+  expect(pageProblems).toEqual([])
+})
+
+test('dopo un invio riuscito se ne può fare un altro, con una nuova verifica', async ({ page }) => {
+  const email = randomEmail()
+  await page.goto('/it/contatti')
+  for (let index = 1; index <= 2; index++) {
+    await fillForm(page, email)
+    await send(page)
+    await expect(outcome(page)).toHaveText(/Messaggio inviato/, { timeout: 20_000 })
+    expect(await mailpitMessagesFrom(email)).toHaveLength(index)
+  }
+})
+
+test('campi non validi: errori accanto ai campi, nulla viene inviato', async ({ page }) => {
+  const sent: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/contact')) sent.push(request.url())
+  })
+  await page.goto('/it/contatti')
+  await page.getByLabel('Email').fill('anna@')
+  await page
+    .getByLabel('Messaggio')
+    .fill('Vedi https://a.test https://b.test https://c.test https://d.test')
+  await send(page)
+
+  const name = page.getByLabel('Nome')
+  await expect(name).toHaveAttribute('aria-invalid', 'true')
+  await expect(name).toHaveAccessibleDescription('Compila questo campo.')
+  await expect(name).toBeFocused()
+  await expect(page.getByLabel('Email')).toHaveAccessibleDescription(/email valido/)
+  await expect(page.getByLabel('Messaggio')).toHaveAccessibleDescription(/massimo 3 link/)
+  await expect(outcome(page)).toHaveText('Controlla i campi segnalati.')
+  // Il testo scritto resta al suo posto
+  await expect(page.getByLabel('Email')).toHaveValue('anna@')
+  expect(sent).toEqual([])
+})
+
+test('ciò che si scrive prima che JavaScript sia pronto non va perso', async ({ page }) => {
+  let release: () => void = () => undefined
+  const scripts = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/_nuxt/*.js', async (route) => {
+    await scripts
+    await route.continue()
+  })
+  await page.goto('/it/contatti', { waitUntil: 'commit' })
+  const button = page.getByRole('button', { name: 'Invia' })
+  await expect(button).toBeDisabled()
+  await fillForm(page, 'anna@posta.test')
+  await page.getByRole('checkbox').check()
+  release()
+  await expect(button).toBeEnabled()
+  await expect(page.getByLabel('Nome')).toHaveValue('Anna Verdi')
+  await expect(page.getByLabel('Email')).toHaveValue('anna@posta.test')
+  await expect(page.getByLabel('Messaggio')).toHaveValue(/preventivo/)
+  await expect(page.getByRole('checkbox')).toBeChecked()
+})
+
+test('la pagina è adatta a tastiera, telefono e screen reader', async ({ page }) => {
+  await page.goto('/en/contact')
+  await expect(page.getByLabel('Name')).toHaveAttribute('autocomplete', 'name')
+  await expect(page.getByLabel('Email')).toHaveAttribute('type', 'email')
+  await expect(page.getByLabel(/Phone/)).toHaveAttribute('inputmode', 'tel')
+  await expect(page.getByRole('link', { name: 'Read the privacy policy' })).toHaveAttribute(
+    'href',
+    site.legalPages.privacy.en,
+  )
+  // Il campo trappola non deve essere raggiungibile
+  await expect(page.getByRole('textbox')).toHaveCount(4)
+  await page.getByLabel('Message').focus()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('checkbox')).toBeFocused()
+  await expect(page.getByRole('checkbox')).not.toBeChecked()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Send' })).toBeFocused()
+})
+
+test('troppi invii: messaggio comprensibile con i minuti di attesa', async ({ page }) => {
+  await page.route('**/api/contact', (route) =>
+    route.fulfill({
+      status: 429,
+      headers: { 'Retry-After': '540' },
+      json: { error: 'rate_limited' },
+    }),
+  )
+  await page.goto('/it/contatti')
+  await fillForm(page, randomEmail())
+  await send(page)
+  await expect(outcome(page)).toHaveText(/Riprova tra 9 minuti/, { timeout: 20_000 })
+  await expect(page.getByLabel('Messaggio')).not.toHaveValue('')
+})
+
+test('rete assente: errore chiaro, senza perdere il testo', async ({ page, context }) => {
+  await page.goto('/it/contatti')
+  await fillForm(page, randomEmail())
+  await context.setOffline(true)
+  await send(page)
+  await expect(outcome(page)).toHaveText(/Controlla la rete/, { timeout: 20_000 })
+  await expect(page.getByLabel('Messaggio')).not.toHaveValue('')
+})
+
+test.describe('senza JavaScript', () => {
+  test.use({ javaScriptEnabled: false })
+
+  test('il form non invia nulla e mostra i contatti diretti', async ({ page }) => {
+    const requests: string[] = []
+    page.on('request', (request) => {
+      if (request.method() !== 'GET') requests.push(request.url())
+    })
+    await page.goto('/it/contatti')
+    const notice = page.locator('noscript p')
+    await expect(notice).toContainText('richiede JavaScript')
+    await expect(notice.getByRole('link', { name: company.email })).toHaveAttribute(
+      'href',
+      `mailto:${company.email}`,
+    )
+    await expect(notice.getByRole('link', { name: company.telefono.display })).toHaveAttribute(
+      'href',
+      `tel:${company.telefono.e164}`,
+    )
+    await fillForm(page, 'anna@posta.test')
+    await expect(page.getByRole('button', { name: 'Invia' })).toBeDisabled()
+    // Anche Invio dalla tastiera non deve far partire il form
+    await page.getByLabel('Nome').press('Enter')
+    await expect(page).toHaveURL('/it/contatti')
+    expect(requests).toEqual([])
+  })
+})
+
+test.describe('provider email non raggiungibile', () => {
+  // Orologio lontano da quello degli altri test: il tetto giornaliero di questo build è basso
+  test.use({ baseURL: localUrl(ports.variant), clockOffsetMs: 10 * DAY })
+  test.afterEach(() => resetBrevo())
+
+  for (const mode of ['error', 'hang'] as const) {
+    test(`${mode}: errore con i contatti diretti, mai un falso "inviato"`, async ({ page }) => {
+      await resetBrevo(mode)
+      await page.goto('/it/contatti')
+      await page.getByRole('button', { name: 'Rifiuta tutti' }).click()
+      await fillForm(page, randomEmail())
+      await send(page)
+      await expect(outcome(page)).toHaveText(/Scrivici per email o chiamaci/, { timeout: 20_000 })
+      await expect(page.getByText('Messaggio inviato')).toHaveCount(0)
+      await expect(page.getByLabel('Messaggio')).not.toHaveValue('')
+      await expect(page.getByRole('link', { name: company.email })).toBeVisible()
+    })
+  }
+})

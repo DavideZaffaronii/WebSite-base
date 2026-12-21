@@ -1,0 +1,177 @@
+/**
+ * `yarn test:e2e`: prepara tutto, esegue i test sull'output compilato e quelli nel browser, poi ferma
+ * ciò che ha avviato. Serve solo `yarn install` e `yarn playwright install chromium`.
+ *
+ * Usa Mailpit se è già in ascolto, altrimenti lo avvia. Dati e log in .wrangler/e2e/.
+ *
+ *   yarn test:e2e --skip-build               riusa l'ultimo build
+ *   yarn test:e2e test/e2e/contact.spec.ts   gli altri argomenti vanno a Playwright
+ */
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import type { Server } from 'node:http'
+import { localUrl, ports } from './lib/e2e-ports.ts'
+import { startFakeServices } from './lib/fake-services.ts'
+import { isPortBusy, startProcess, stopProcesses, waitForUrl } from './lib/processes.ts'
+
+const STATE_DIR = '.wrangler/e2e'
+const VARIANT = 'variant'
+const args = process.argv.slice(2)
+const skipBuild = args.includes('--skip-build')
+const playwrightArgs = args.filter((arg) => arg !== '--skip-build')
+
+/** Immagini dal Worker locale: valgono anche per un progetto con il dominio dei media già scelto */
+const buildEnv = { ALLOW_EXAMPLE_DATA: 'true', MEDIA_LOCAL: 'true' }
+
+async function run(title: string, command: string, commandArgs: string[], env = {}) {
+  console.log(`\n▶ ${title}`)
+  // Mai spawnSync: fermerebbe anche i finti servizi, che girano in questo processo
+  const child = spawn(command, commandArgs, { stdio: 'inherit', env: { ...process.env, ...env } })
+  const [status] = (await once(child, 'exit')) as [number | null]
+  if (status !== 0) throw new Error(`${title}: non riuscito`)
+}
+const runNode = (title: string, nodeArgs: string[], env = {}) =>
+  run(title, process.execPath, nodeArgs, env)
+
+async function startMailpit() {
+  const url = localUrl(ports.mailpitHttp)
+  if (await isPortBusy(ports.mailpitHttp)) {
+    const info = await fetch(`${url}/api/v1/info`).catch(() => null)
+    if (info?.ok) return console.log(`Mailpit già in ascolto su ${url}`)
+    throw new Error(`La porta ${ports.mailpitHttp} è occupata: imposta MAILPIT_HTTP_PORT`)
+  }
+  const mailpit = startProcess(
+    'mailpit',
+    ['--listen', `127.0.0.1:${ports.mailpitHttp}`, '--smtp', `127.0.0.1:${ports.mailpitSmtp}`],
+    `${STATE_DIR}/mailpit.log`,
+  )
+  await waitForUrl(`${url}/api/v1/info`, mailpit, 10_000).catch(() => {
+    throw new Error('Mailpit non si avvia: è installato? Istruzioni in README.md')
+  })
+}
+
+interface Instance {
+  name: 'main' | 'variant' | 'production'
+  output: string
+  env: string
+  vars: Record<string, string>
+}
+
+const fakeServices = localUrl(ports.fakeServices)
+const instances: Instance[] = [
+  {
+    name: 'main',
+    output: '.output',
+    env: '',
+    vars: {
+      TEST_HOOKS: 'true',
+      TEST_DOH_URL: fakeServices,
+      MAILPIT_URL: localUrl(ports.mailpitHttp),
+    },
+  },
+  {
+    name: 'variant',
+    output: `.output-${VARIANT}`,
+    env: '',
+    vars: {
+      TEST_HOOKS: 'true',
+      TEST_DOH_URL: fakeServices,
+      TEST_BREVO_URL: fakeServices,
+      EMAIL_PROVIDER: 'brevo',
+      BREVO_API_KEY: 'valore-finto-per-i-test',
+    },
+  },
+  // Configurazione di produzione: qui gli agganci dei test non devono avere effetto
+  {
+    name: 'production',
+    output: '.output',
+    env: 'production',
+    vars: { BREVO_API_KEY: 'valore-finto-per-i-test' },
+  },
+]
+
+async function startWorker({ name, output, env, vars }: Instance) {
+  const persistTo = `${STATE_DIR}/${name}`
+  const logFile = `${STATE_DIR}/${name}.log`
+  const worker = startProcess(
+    process.execPath,
+    [
+      'node_modules/wrangler/bin/wrangler.js',
+      'dev',
+      `${output}/server/index.mjs`,
+      ...['--assets', `${output}/public`],
+      `--env=${env}`,
+      ...['--ip', '127.0.0.1', '--port', String(ports[name])],
+      ...['--inspector-port', String(ports[`${name}Inspector`])],
+      ...['--persist-to', persistTo],
+      ...Object.entries(vars).flatMap(([key, value]) => ['--var', `${key}:${value}`]),
+    ],
+    logFile,
+  )
+  await waitForUrl(`${localUrl(ports[name])}/robots.txt`, worker).catch((error: unknown) => {
+    console.error(readFileSync(logFile, 'utf8'))
+    throw error
+  })
+}
+
+async function checkPorts() {
+  for (const [name, port] of Object.entries(ports)) {
+    if (name.startsWith('mailpit')) continue
+    if (await isPortBusy(port)) {
+      throw new Error(`Porta ${port} già occupata (${name}). Porte modificabili: vedi README.md`)
+    }
+  }
+}
+
+async function main() {
+  await checkPorts()
+  await runNode('Segreti di sviluppo', ['scripts/setup-dev.ts', '--no-media'])
+
+  if (skipBuild && existsSync('.output') && existsSync(`.output-${VARIANT}`)) {
+    console.log('\n▶ Build: riuso quello esistente')
+  } else {
+    await run('Build', 'yarn', ['build'], buildEnv)
+    await run('Build della configurazione alternativa', 'yarn', ['build'], {
+      ...buildEnv,
+      BUILD_VARIANT: VARIANT,
+      SITE_DIR: 'test/fixtures/site-variant',
+    })
+  }
+
+  await run('Test sull’output compilato', 'yarn', ['vitest', 'run', '--project', 'output'])
+
+  rmSync(STATE_DIR, { recursive: true, force: true })
+  mkdirSync(STATE_DIR, { recursive: true })
+  for (const { name } of instances) {
+    await runNode(`Immagini di prova (${name})`, [
+      'scripts/media-sync.ts',
+      '--seed',
+      ...['--source', 'test/fixtures/media', '--persist-to', `${STATE_DIR}/${name}`],
+    ])
+  }
+
+  console.log('\n▶ Avvio di Mailpit, finti servizi e Worker')
+  await startMailpit()
+  const services: Server = await startFakeServices(ports.fakeServices)
+  try {
+    await Promise.all(instances.map(startWorker))
+    await run('Test nel browser', 'yarn', ['playwright', 'test', ...playwrightArgs])
+  } finally {
+    services.closeAllConnections()
+    services.close()
+  }
+}
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => void stopProcesses().then(() => process.exit(130)))
+}
+
+try {
+  await main()
+} catch (error) {
+  console.error(`\n✖ ${error instanceof Error ? error.message : String(error)}`)
+  process.exitCode = 1
+} finally {
+  await stopProcesses()
+}

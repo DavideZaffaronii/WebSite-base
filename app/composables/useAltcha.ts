@@ -32,8 +32,11 @@ async function solve(challenge: Challenge): Promise<string> {
   await loadWidget()
   const widget = document.createElement('altcha-widget')
   widget.hidden = true
+  // I metodi del widget esistono solo dopo questo evento
+  const mounted = new Promise((resolve) => widget.addEventListener('load', resolve, { once: true }))
   document.body.append(widget)
   try {
+    await mounted
     await widget.configure({
       challenge,
       display: 'invisible',

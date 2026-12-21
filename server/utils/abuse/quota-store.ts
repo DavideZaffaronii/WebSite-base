@@ -33,7 +33,7 @@ interface LimiterNamespace<Id> {
 
 /**
  * Fuori dallo sviluppo locale i contatori restano nella UE. In locale la giurisdizione non è
- * supportata: workerd risponde "Jurisdiction restrictions are not implemented in workerd".
+ * supportata: workerd risponde "Jurisdiction restrictions are not implemented in workerd."
  * La scelta dipende dall'ambiente, non da un tentativo fallito: in produzione un errore si vede.
  */
 export function openDurableQuotas<Id>(
@@ -41,9 +41,12 @@ export function openDurableQuotas<Id>(
   appEnv: AppEnv,
   { jurisdiction, locationHint }: Limits['quotaStore'],
 ): OpenQuotaObject {
-  const scoped =
-    appEnv !== 'development' && jurisdiction ? namespace.jurisdiction(jurisdiction) : namespace
-  return (name) => scoped.get(scoped.idFromName(name), locationHint ? { locationHint } : undefined)
+  const restricted = appEnv !== 'development' && jurisdiction
+  return (name) => {
+    // Qui dentro, e non prima: se la giurisdizione non fosse disponibile la richiesta riceve 503
+    const scoped = restricted ? namespace.jurisdiction(jurisdiction) : namespace
+    return scoped.get(scoped.idFromName(name), locationHint ? { locationHint } : undefined)
+  }
 }
 
 /** Chi viene contato. `key` è libera: id di un account, di un utente, di un endpoint… */

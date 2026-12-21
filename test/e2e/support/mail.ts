@@ -1,0 +1,48 @@
+import type { BrevoEmail, BrevoMode } from '../../../scripts/lib/fake-services.ts'
+import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
+
+interface MailpitAddress {
+  Name: string
+  Address: string
+}
+export interface MailpitMessage {
+  ID: string
+  From: MailpitAddress
+  To: MailpitAddress[]
+  ReplyTo: MailpitAddress[]
+  Subject: string
+  Text: string
+  HTML: string
+}
+
+const mailpit = localUrl(ports.mailpitHttp)
+
+async function getJson<T>(url: string): Promise<T> {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`${url}: ${response.status}`)
+  return (await response.json()) as T
+}
+
+/** Email ricevute da Mailpit con questo indirizzo nel Reply-To. */
+export async function mailpitMessagesFrom(replyTo: string): Promise<MailpitMessage[]> {
+  const { messages } = await getJson<{ messages: MailpitMessage[] }>(
+    `${mailpit}/api/v1/messages?limit=200`,
+  )
+  const found = messages.filter(({ ReplyTo }) => ReplyTo.some(({ Address }) => Address === replyTo))
+  return Promise.all(
+    found.map(({ ID }) => getJson<MailpitMessage>(`${mailpit}/api/v1/message/${ID}`)),
+  )
+}
+
+/** Tutte le intestazioni di un messaggio, come arrivano al destinatario. */
+export const mailpitHeaders = (id: string) =>
+  getJson<Record<string, string[]>>(`${mailpit}/api/v1/message/${id}/headers`)
+
+const fakeServices = localUrl(ports.fakeServices)
+
+/** Svuota il finto Brevo e sceglie come risponderà. */
+export async function resetBrevo(mode: BrevoMode = 'ok'): Promise<void> {
+  await fetch(`${fakeServices}/__test/reset`, { method: 'PUT', body: JSON.stringify({ mode }) })
+}
+
+export const brevoEmails = () => getJson<BrevoEmail[]>(`${fakeServices}/__test/emails`)

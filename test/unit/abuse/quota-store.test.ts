@@ -32,12 +32,17 @@ describe('giurisdizione dei Durable Object', () => {
     expect(calls.options).toEqual([{ locationHint: 'weur' }])
   })
 
-  it('un errore in produzione non viene nascosto con un ripiego', () => {
-    const { namespace } = fakeNamespace()
+  it('se non è disponibile la richiesta si ferma: nessun ripiego fuori dalla UE', async () => {
+    const { namespace, calls } = fakeNamespace()
     namespace.jurisdiction = () => {
       throw new Error('non disponibile')
     }
-    expect(() => openDurableQuotas(namespace, 'production', settings)).toThrow('non disponibile')
+    const open = openDurableQuotas(namespace, 'production', settings)
+    const store = new QuotaStore({ open, timeoutMs: 1000 })
+    await expect(store.run('soggetto', () => Promise.resolve(1))).rejects.toThrow(
+      QuotaUnavailableError,
+    )
+    expect(calls.names).toEqual([])
   })
 })
 

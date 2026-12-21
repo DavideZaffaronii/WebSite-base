@@ -17,6 +17,8 @@ export default defineConfig({
         },
         test: { name: 'unit', include: ['test/unit/**/*.test.ts'], environment: 'node' },
       },
+      // Controlli sul build già fatto: li esegue solo `yarn test:e2e`
+      { test: { name: 'output', include: ['test/output/**/*.test.ts'], environment: 'node' } },
       await defineVitestProject({
         test: {
           name: 'nuxt',

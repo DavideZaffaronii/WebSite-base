@@ -1,0 +1,192 @@
+import type { Page } from '@playwright/test'
+import { categoriesNeedingConsent, isRegisteredCookie } from '../../shared/site/cookies.ts'
+import { localUrl, ports } from '../../scripts/lib/e2e-ports.ts'
+import { cookies as registry } from '../../site/cookies.ts'
+import { cookies as variantRegistry } from '../fixtures/site-variant/cookies.ts'
+import { expect, randomEmail, test } from './support/fixtures.ts'
+
+const DAY_SECONDS = 86_400
+const banner = (page: Page) => page.getByRole('region', { name: 'Cookie e privacy' })
+const consentCookie = async (page: Page) =>
+  (await page.context().cookies()).find(({ name }) => name === 'cc_cookie')
+
+test.describe('solo cookie tecnici', () => {
+  test('nessun banner, e i cookie impostati sono tutti nel registro', async ({ page, context }) => {
+    test.skip(categoriesNeedingConsent(registry).length > 0, 'il progetto usa cookie non tecnici')
+    await page.goto('/')
+    await page.getByRole('link', { name: 'Contatti' }).click()
+    await page.getByLabel('Nome').fill('Anna')
+    await page.getByLabel('Email').fill(randomEmail())
+    await page.waitForLoadState('networkidle')
+    await expect(page.locator('#cc-main')).toHaveCount(0)
+
+    const names = (await context.cookies()).map(({ name }) => name)
+    expect(names.filter((name) => !isRegisteredCookie(registry, name))).toEqual([])
+    // Unica memoria usata oltre ai cookie: la posizione di scorrimento, fino alla chiusura della scheda
+    const stored = await page.evaluate(() => [
+      Object.keys(localStorage),
+      Object.keys(sessionStorage).filter((key) => key !== 'vue-router:scroll'),
+    ])
+    expect(stored).toEqual([[], []])
+  })
+})
+
+test.describe('con cookie non tecnici', () => {
+  test.use({ baseURL: localUrl(ports.variant) })
+
+  test('"Rifiuta" ha la stessa evidenza di "Accetta" e il sito resta usabile', async ({
+    page,
+    pageProblems,
+  }) => {
+    await page.goto('/it')
+    await expect(banner(page)).toBeVisible()
+    const look = (name: string) =>
+      page.getByRole('button', { name }).evaluate((button) => {
+        const { width, height } = button.getBoundingClientRect()
+        const { backgroundColor, color, fontSize, fontWeight, border } = getComputedStyle(button)
+        return { width, height, backgroundColor, color, fontSize, fontWeight, border }
+      })
+    expect(await look('Rifiuta tutti')).toEqual(await look('Accetta tutti'))
+    await expect(banner(page).getByRole('link', { name: 'Cookie policy' })).toHaveAttribute(
+      'href',
+      '/it/cookie',
+    )
+    // Nessun cookie prima della scelta, a parte quelli tecnici
+    expect(await consentCookie(page)).toBeUndefined()
+    await page.getByRole('link', { name: 'Contatti' }).click()
+    await expect(page).toHaveURL('/it/contatti')
+    expect(pageProblems).toEqual([])
+  })
+
+  for (const [choice, categories] of [
+    ['Accetta tutti', ['necessary', 'analytics']],
+    ['Rifiuta tutti', ['necessary']],
+    ['Chiudi e rifiuta i cookie non tecnici', ['necessary']],
+  ] as const) {
+    test(`"${choice}": il server rinnova il cookie e il banner non torna`, async ({ page }) => {
+      await page.goto('/it')
+      const renewal = page.waitForResponse('**/api/consent')
+      await page.getByRole('button', { name: choice }).click()
+      const response = await renewal
+      expect(response.status()).toBe(200)
+      expect((await response.allHeaders())['set-cookie']).toMatch(/^cc_cookie=.+Expires=.+GMT/)
+      await expect(banner(page)).toBeHidden()
+
+      const matching = (await page.context().cookies()).filter(({ name }) => name === 'cc_cookie')
+      expect(matching).toHaveLength(1)
+      const [cookie] = matching
+      expect(JSON.parse(decodeURIComponent(cookie!.value))).toMatchObject({
+        categories,
+        revision: 1,
+      })
+      const days = (cookie!.expires - Date.now() / 1000) / DAY_SECONDS
+      expect(Math.round(days)).toBe(182)
+      expect(isRegisteredCookie(variantRegistry, cookie!.name)).toBe(true)
+
+      await page.reload()
+      await page.waitForLoadState('networkidle')
+      await expect(banner(page)).toBeHidden()
+    })
+  }
+
+  test('se il rinnovo non riesce la scelta vale lo stesso', async ({ page }) => {
+    await page.route('**/api/consent', (route) => route.abort())
+    await page.goto('/it')
+    await page.getByRole('button', { name: 'Rifiuta tutti' }).click()
+    await expect(banner(page)).toBeHidden()
+    expect(await consentCookie(page)).toBeDefined()
+    await page.reload()
+    await page.waitForLoadState('networkidle')
+    await expect(banner(page)).toBeHidden()
+  })
+
+  test('una nuova versione delle informative richiede di nuovo il consenso', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await page.goto('/it')
+    const renewal = page.waitForResponse('**/api/consent')
+    await page.getByRole('button', { name: 'Accetta tutti' }).click()
+    await (await renewal).finished()
+    await expect(banner(page)).toBeHidden()
+    const cookie = (await consentCookie(page))!
+    const outdated = { ...JSON.parse(decodeURIComponent(cookie.value)), revision: 0 }
+    await context.addCookies([
+      { name: 'cc_cookie', value: encodeURIComponent(JSON.stringify(outdated)), url: baseURL },
+    ])
+    await page.reload()
+    await expect(banner(page)).toBeVisible()
+    await expect(banner(page)).toContainText('Le nostre informative sono cambiate')
+  })
+
+  test('preferenze: nulla di preselezionato, elenco dei cookie dal registro', async ({ page }) => {
+    await page.goto('/it')
+    await page.getByRole('button', { name: 'Scegli le preferenze' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Preferenze sui cookie' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('checkbox', { name: 'Statistiche' })).not.toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: /Tecnici/ })).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Statistiche' }).click()
+    await expect(dialog.getByRole('cell', { name: '_stats_*' })).toBeVisible()
+    await expect(dialog.getByRole('cell', { name: 'Conta le visite.' })).toBeVisible()
+  })
+
+  test('revocare il consenso cancella i cookie della categoria', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await page.goto('/it')
+    const renewal = page.waitForResponse('**/api/consent')
+    await page.getByRole('button', { name: 'Accetta tutti' }).click()
+    await (await renewal).finished()
+    await expect(banner(page)).toBeHidden()
+    await context.addCookies([{ name: '_stats_visita', value: '1', url: baseURL }])
+    // Il pulsante per riaprire le preferenze lo mette ogni progetto: qui si usa lo stesso evento
+    await page.evaluate(() => {
+      const root = document.querySelector('#__nuxt') as unknown as {
+        __vue_app__: { $nuxt: { callHook: (name: string) => void } }
+      }
+      root.__vue_app__.$nuxt.callHook('consent:show-preferences')
+    })
+    const dialog = page.getByRole('dialog', { name: 'Preferenze sui cookie' })
+    // La pagina si ricarica per fermare gli script già attivi
+    const reload = page.waitForEvent('load')
+    await dialog.getByRole('button', { name: 'Rifiuta tutti' }).click()
+    await reload
+    const names = (await context.cookies()).map(({ name }) => name)
+    expect(names).not.toContain('_stats_visita')
+    expect(JSON.parse(decodeURIComponent((await consentCookie(page))!.value))).toMatchObject({
+      categories: ['necessary'],
+    })
+  })
+})
+
+test.describe('"/" come file statico', () => {
+  test.use({ baseURL: localUrl(ports.variant), locale: 'en-GB' })
+
+  test('rileva la lingua nel browser, solo la prima volta', async ({
+    page,
+    context,
+    pageProblems,
+  }) => {
+    await page.goto('/')
+    await expect(page).toHaveURL('/en')
+    await page.waitForLoadState('networkidle')
+    const [cookie] = (await context.cookies()).filter(({ name }) => name === 'i18n_locale')
+    expect(cookie).toMatchObject({ value: 'en', sameSite: 'Lax' })
+    await context.addCookies([{ ...cookie!, value: 'it' }])
+    await page.goto('/')
+    await expect(page).toHaveURL('/it')
+    expect(pageProblems).toEqual([])
+  })
+
+  test.describe('senza JavaScript', () => {
+    test.use({ javaScriptEnabled: false })
+    test('porta alla lingua predefinita', async ({ page }) => {
+      await page.goto('/')
+      await expect(page).toHaveURL('/it')
+    })
+  })
+})

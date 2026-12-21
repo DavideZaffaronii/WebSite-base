@@ -17,6 +17,27 @@ const emptyValues = (): ContactInput => ({
   marketing: false,
 })
 
+/** `id` da dare al `<form>`: serve a ritrovare ciò che è stato scritto prima dell'idratazione. */
+const FORM_ID = 'contact-form'
+
+/**
+ * Su una rete lenta si può iniziare a scrivere (o usare la compilazione automatica) prima che
+ * JavaScript sia pronto: senza questo passaggio Vue svuoterebbe i campi. Richiede che l'attributo
+ * `name` di ogni campo sia uguale al nome in `values`.
+ */
+function readTypedValues(): Partial<ContactInput> {
+  const form = document.getElementById(FORM_ID)
+  if (!(form instanceof HTMLFormElement)) return {}
+  const typed: Partial<ContactInput> = {}
+  for (const [name, empty] of Object.entries(emptyValues())) {
+    const field = form.elements.namedItem(name)
+    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) continue
+    const value = typeof empty === 'boolean' ? (field as HTMLInputElement).checked : field.value
+    Object.assign(typed, { [name]: value })
+  }
+  return typed
+}
+
 /** Zod si scarica solo quando si usa il form: non pesa sul caricamento della pagina. */
 async function loadSchema() {
   const { createContactSchema } = await import('#shared/schemas/contact')
@@ -24,7 +45,11 @@ async function loadSchema() {
 }
 
 function toFormError(error: unknown): FormError {
-  if (!(error instanceof FetchError) || !error.response) return { type: 'network' }
+  if (!(error instanceof FetchError)) {
+    // TypeError: non è stato possibile scaricare un file del sito. Il resto è un guasto nostro
+    return { type: error instanceof TypeError ? 'network' : 'unavailable' }
+  }
+  if (!error.response) return { type: 'network' }
   const code = (error.data as ApiErrorBody | undefined)?.error
   if (code === 'rate_limited') {
     const seconds = Number(error.response.headers.get('Retry-After')) || 60
@@ -46,6 +71,10 @@ export function useContactForm() {
   const honeypot = ref('')
   const status = ref<ContactFormStatus>('idle')
   const isReady = ref(false)
+  const { isHydrating } = useNuxtApp()
+  onBeforeMount(() => {
+    if (isHydrating) Object.assign(values, readTypedValues())
+  })
   onMounted(() => {
     isReady.value = true
   })
@@ -129,6 +158,8 @@ export function useContactForm() {
   }
 
   return {
+    /** Da mettere come `id` del `<form>` */
+    formId: FORM_ID,
     /** Valori da collegare con `v-model` */
     values,
     honeypot,
