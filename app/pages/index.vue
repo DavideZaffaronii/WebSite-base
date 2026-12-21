@@ -1,6 +1,7 @@
 <!-- Pagina segnaposto, senza stile: prova che build, dati aziendali e immagini funzionano. -->
 <script setup lang="ts">
 const { t, n } = useI18n()
+const localePath = useLocalePath()
 const company = useCompany()
 
 useSeoMeta({ title: () => t('home.title'), description: () => t('home.description') })
@@ -10,6 +11,9 @@ useSeoMeta({ title: () => t('home.title'), description: () => t('home.descriptio
   <main>
     <h1>{{ t('home.title') }}</h1>
     <p>{{ t('home.intro') }}</p>
+    <p>
+      <NuxtLink :to="localePath('contact')">{{ t('home.contactLink') }}</NuxtLink>
+    </p>
 
     <h2>{{ t('home.imageHeading') }}</h2>
     <MediaImage name="esempio" sizes="(min-width: 768px) 640px, 100vw" priority />

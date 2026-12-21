@@ -1,0 +1,105 @@
+import type { Challenge } from 'altcha/types'
+import { formLimits } from '#site-public'
+
+/** Prova anti-bot da allegare a una richiesta. Vale per un solo invio. */
+export interface AltchaProof {
+  altcha: string
+  formToken: string
+}
+
+interface PendingProof {
+  proof: Promise<AltchaProof>
+  requestedAt: number
+}
+
+/** La challenge scade dopo 10 minuti: oltre gli 8 se ne chiede una nuova */
+const MAX_AGE_MS = 8 * 60_000
+/** Margine sul tempo minimo di compilazione, misurato dal server */
+const MIN_AGE_MS = formLimits.minSeconds * 1000 + 250
+
+/** Il widget e il suo worker pesano: si scaricano solo quando servono, dal nostro dominio. */
+async function loadWidget() {
+  const [, { default: Pbkdf2Worker }] = await Promise.all([
+    // Variante senza worker incorporati: quella normale richiederebbe blob: nella CSP
+    import('altcha/external'),
+    import('altcha/workers/pbkdf2?worker'),
+  ])
+  globalThis.$altcha.algorithms.set('PBKDF2/SHA-256', () => new Pbkdf2Worker())
+}
+
+/** Fa risolvere la challenge al widget ALTCHA, in modalità invisibile: nessun clic richiesto. */
+async function solve(challenge: Challenge): Promise<string> {
+  await loadWidget()
+  const widget = document.createElement('altcha-widget')
+  widget.hidden = true
+  document.body.append(widget)
+  try {
+    await widget.configure({
+      challenge,
+      display: 'invisible',
+      // Non raccoglie i movimenti di mouse e tastiera
+      humanInteractionSignature: false,
+      minDuration: 0,
+      workers: 2,
+    })
+    const result = await widget.verify()
+    if (!result) throw new Error('Verifica ALTCHA non riuscita')
+    return result.payload
+  } finally {
+    widget.remove()
+  }
+}
+
+/**
+ * Prova anti-bot per un endpoint protetto con ALTCHA. Non mostra nulla: `prepare()` va chiamata
+ * quando la persona inizia a compilare, così all'invio il calcolo è già pronto.
+ *
+ * `purpose` deve essere uno di `altcha.purposes` in site/limits.ts.
+ */
+export function useAltcha(purpose: string) {
+  let pending: PendingProof | null = null
+
+  async function request(): Promise<AltchaProof> {
+    const { challenge, formToken } = await $fetch<{ challenge: Challenge; formToken: string }>(
+      '/api/challenge',
+      { method: 'POST', body: { purpose }, retry: 0 },
+    )
+    return { altcha: await solve(challenge), formToken }
+  }
+
+  function start(): PendingProof {
+    const proof = request()
+    // L'errore lo riceve chi chiama getProof(); qui si evita solo l'avviso "unhandled rejection"
+    proof.catch(() => undefined)
+    return { proof, requestedAt: Date.now() }
+  }
+
+  const isFresh = ({ requestedAt }: PendingProof) => Date.now() - requestedAt < MAX_AGE_MS
+
+  /** Inizia il calcolo. Chiamarla più volte non ha effetto. */
+  function prepare(): void {
+    if (!pending || !isFresh(pending)) pending = start()
+  }
+
+  /** Dimentica la prova: va fatto dopo ogni risposta del server, perché vale una volta sola. */
+  function reset(): void {
+    pending = null
+  }
+
+  /** Prova pronta per l'invio, dopo il tempo minimo di compilazione. */
+  async function getProof(): Promise<AltchaProof> {
+    prepare()
+    const { proof, requestedAt } = pending!
+    try {
+      const result = await proof
+      const wait = requestedAt + MIN_AGE_MS - Date.now()
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+      return result
+    } catch (error) {
+      reset()
+      throw error
+    }
+  }
+
+  return { prepare, getProof, reset }
+}

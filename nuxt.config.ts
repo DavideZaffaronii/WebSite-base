@@ -88,6 +88,8 @@ export default defineNuxtConfig({
 
   i18n: {
     strategy: 'prefix',
+    // Percorsi tradotti dichiarati nelle pagine: definePageMeta({ i18n: { paths: { it, en } } })
+    customRoutes: 'meta',
     defaultLocale: site.defaultLocale,
     baseUrl: `https://${site.domain}`,
     // base.json: testi della base, da non modificare nelle derivate. project.json: testi del progetto
