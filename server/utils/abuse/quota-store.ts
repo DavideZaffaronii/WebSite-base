@@ -2,6 +2,7 @@
  * Accesso alle quote: un Durable Object per soggetto. Se non risponde entro il tempo massimo si
  * lancia `QuotaUnavailableError` e la richiesta riceve 503: mai proseguire senza controlli.
  */
+import { emailLimitKey } from '../../../shared/email-address'
 import type { Limits } from '../../../shared/site/limits-schema'
 import type { AppEnv } from '../app-env'
 import { hmac } from './hmac'
@@ -54,6 +55,8 @@ export type Subject = { ip: string } | { email: string } | { key: string }
  * ripartirebbero da zero.
  */
 export function subjectName(secret: string, subject: Subject): Promise<string> {
+  // Maiuscole e alias `+tag` contano come lo stesso indirizzo
+  if ('email' in subject) return hmac(secret, 'quota-email', emailLimitKey(subject.email))
   const [[kind, value] = ['', '']] = Object.entries(subject)
   return hmac(secret, `quota-${kind}`, value)
 }

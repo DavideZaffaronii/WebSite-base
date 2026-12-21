@@ -1,5 +1,5 @@
 /** Esegue un endpoint di `server/api/` in un test unitario, con binding di Cloudflare finti. */
-import { createApp, toWebHandler, type EventHandler } from 'h3'
+import { createApp, defineEventHandler, toWebHandler, type EventHandler } from 'h3'
 import { openDevQuotas } from '../../server/utils/abuse/dev-quotas.ts'
 import type { OpenQuotaObject } from '../../server/utils/abuse/quota-store.ts'
 
@@ -52,9 +52,15 @@ interface CallOptions {
 }
 
 export function serve(handler: EventHandler, env: Record<string, unknown> = createTestEnv()) {
-  const app = createApp().use(handler)
-  const handle = toWebHandler(app)
   const pending: Promise<unknown>[] = []
+  const app = createApp()
+    .use(
+      defineEventHandler((event) => {
+        event.waitUntil = (promise) => void pending.push(promise)
+      }),
+    )
+    .use(handler)
+  const handle = toWebHandler(app)
   return {
     /** Attende il lavoro avviato con `waitUntil`, dopo la risposta. */
     settle: () => Promise.all(pending),
@@ -68,10 +74,7 @@ export function serve(handler: EventHandler, env: Record<string, unknown> = crea
         },
         body: typeof body === 'string' ? body : JSON.stringify(body),
       })
-      const response = await handle(request, {
-        cloudflare: { env },
-        waitUntil: (promise: Promise<unknown>) => pending.push(promise),
-      })
+      const response = await handle(request, { cloudflare: { env } })
       const text = await response.text()
       return {
         status: response.status,

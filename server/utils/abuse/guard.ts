@@ -13,6 +13,7 @@ import { useRuntimeEnv, type RuntimeEnv } from '../env'
 import { useWorkerEnv } from '../worker-env'
 import { issueChallenge, selectLevel, verifyAltchaPayload, type AltchaResult } from './altcha'
 import { clientIpKey } from './client-ip'
+import { checkEmailDomain } from './email-domain'
 import { issueFormToken, verifyFormToken } from './form-token'
 import { hashForLog, logEvent } from './log'
 import type { LockResult, QuotaResult, QuotaWindow } from './quota-engine'
@@ -32,7 +33,7 @@ const REPLAY_SHARD_LENGTH = 1
 export interface GuardOptions {
   /** A cosa serve l'endpoint, es. "contact": compare nei log e lega le challenge ALTCHA */
   purpose: string
-  env: Pick<RuntimeEnv, 'ALTCHA_HMAC_KEY' | 'LOG_HMAC_KEY'>
+  env: Pick<RuntimeEnv, 'ALTCHA_HMAC_KEY' | 'LOG_HMAC_KEY' | 'TEST_DOH_URL'>
   ipKey: string
   hooks: RequestHooks
   openQuotas: OpenQuotaObject
@@ -164,6 +165,26 @@ export class AbuseGuard {
     const secret = this.#options.env.ALTCHA_HMAC_KEY
     const result = await verifyFormToken(token, secret, this.purpose, limits.form, this.now())
     if (!result.valid) throw new AbuseRejection(`form:${result.reason}`, 'invalid')
+  }
+
+  // --- Contenuto ---
+
+  /**
+   * Rifiuta gli indirizzi il cui dominio non può ricevere email. Fa una richiesta DNS: va chiamato
+   * solo dopo ALTCHA e quote. Se il resolver non risponde si prosegue.
+   */
+  async enforceEmailDomain(email: string): Promise<void> {
+    const { TEST_DOH_URL } = this.#options.env
+    const result = await checkEmailDomain(email, {
+      ...limits.emailDomain,
+      ...(TEST_DOH_URL && { resolverUrl: `${TEST_DOH_URL}/dns-query` }),
+    })
+    if (result === 'ok') return
+    if (result === 'unknown') {
+      logEvent({ event: 'dns_check_error', purpose: this.purpose })
+      return
+    }
+    throw new AbuseRejection(`email_domain:${result}`, 'invalid')
   }
 
   // --- Log ---

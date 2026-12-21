@@ -26,6 +26,11 @@ describe('nomi dei contatori', () => {
     expect(await subjectName(SECRET, { ip: IP })).toBe(await subjectName(SECRET, { ip: IP }))
   })
 
+  it('la stessa casella ha un solo contatore', async () => {
+    const expected = await subjectName(SECRET, { email: 'a@x.it' })
+    expect(await subjectName(SECRET, { email: 'A+1@x.it' })).toBe(expected)
+  })
+
   it('separano i tipi di soggetto e nascondono i valori', async () => {
     const names = await Promise.all([
       subjectName(SECRET, { ip: 'x' }),
