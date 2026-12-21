@@ -74,6 +74,8 @@ export const limitsSchema = z
       timeoutMs: z.int().min(500).max(20_000),
     }),
     altcha: z.strictObject({
+      /** Scopi per cui si può chiedere una challenge: vale solo per l'endpoint che dichiara lo stesso */
+      purposes: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/)).min(1),
       ttlSeconds: z.int().min(60).max(3600),
       /** Iterazioni PBKDF2 per tentativo. Su Workers il massimo è 100.000 */
       cost: z.int().min(1000).max(100_000),
@@ -82,10 +84,13 @@ export const limitsSchema = z
         .array(z.strictObject({ min: z.int().min(1), max: z.int().min(2).max(10_000) }))
         .min(1),
       escalation: z.strictObject({
-        windowSeconds: z.int().min(60).max(DAY_SECONDS),
-        /** Soglie di challenge oltre le quali si sale di un livello */
+        /** Challenge già chieste dallo stesso IP nella finestra di `challengePerIp` */
         perIp: z.array(z.int().min(1)),
-        perEndpoint: z.array(z.int().min(1)),
+        /** Challenge chieste da chiunque per lo stesso scopo */
+        perPurpose: z.strictObject({
+          windowSeconds: z.int().min(60).max(DAY_SECONDS),
+          thresholds: z.array(z.int().min(1)),
+        }),
       }),
     }),
     form: z.strictObject({

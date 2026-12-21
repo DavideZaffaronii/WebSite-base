@@ -10,7 +10,7 @@ File temporaneo: viene cancellato con l'ultimo commit, prima del riepilogo final
 - [x] 4. Immagini
 - [x] 5. Segreti e `setup:dev`
 - [ ] 6. Consenso cookie
-- [ ] 7. Modulo anti-abuso
+- [x] 7. Modulo anti-abuso
 - [ ] 8. Email e form di contatto
 - [ ] 9. Test e2e completi
 - [ ] 10. Documentazione e template legali
@@ -32,7 +32,9 @@ File temporaneo: viene cancellato con l'ultimo commit, prima del riepilogo final
 - `yarn media:sync --seed`: riempie il bucket locale per i test senza toccare il manifest; se la sorgente manca usa un segnaposto, così la CI delle derivate non dipende da `media/`.
 - `imageTransformations` in `site/site.ts` accende il provider `cloudflare` di @nuxt/image.
 - Segreti letti solo dai binding del Worker (`server/utils/env.ts`), non da `runtimeConfig`: nomi identici ovunque e impossibile metterli in `public`.
+- Fase 7 prima della 6: `POST /api/consent` usa il modulo anti-abuso.
+- IP mancante: risposta `429`, invece di una chiave comune condivisa.
 
 ## In sospeso
 
-- Nulla.
+- Fase 8: con `blockDisposable: true` verificare dimensione del Worker; con `false` elenco assente dal bundle (finché nessun endpoint usa `checkEmailDomain` la prova non dice nulla).

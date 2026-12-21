@@ -1,0 +1,212 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import challengeHandler from '../../../server/api/challenge.post.ts'
+import {
+  SUCCESS,
+  defineProtectedHandler,
+  type ProtectedContext,
+} from '../../../server/utils/abuse/protected-handler.ts'
+import { AbuseRejection } from '../../../server/utils/abuse/rejection.ts'
+import type { Challenge } from 'altcha-lib/types'
+import { solveAltcha } from '../../helpers/altcha.ts'
+import { createTestEnv, fakeNamespace, serve } from '../../helpers/worker.ts'
+
+const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+const logs = () =>
+  warn.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, string>)
+beforeEach(() => warn.mockClear())
+
+const protect = (handler: (context: ProtectedContext) => Promise<unknown>, purpose = 'contact') =>
+  defineProtectedHandler({ purpose, handler })
+
+describe('ogni endpoint che modifica dati', () => {
+  const files = ['server/api', 'server/routes'].flatMap((dir) =>
+    readdirSync(dir, { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.ts'))
+      .map((file) => join(dir, file)),
+  )
+
+  it('passa dal modulo anti-abuso', () => {
+    const unprotected = files
+      .filter((file) => !/\.(?:get|head)\.ts$/.test(file))
+      .filter((file) => !/export default defineProtectedHandler\(/.test(readFileSync(file, 'utf8')))
+    expect(files.length).toBeGreaterThan(0)
+    expect(unprotected).toEqual([])
+  })
+})
+
+describe('defineProtectedHandler', () => {
+  it('traduce i blocchi in risposte generiche e registra il motivo senza dati personali', async () => {
+    const cases = [
+      { response: 'invalid', status: 400, body: { error: 'invalid' }, retry: null },
+      { response: 'rate_limited', status: 429, body: { error: 'rate_limited' }, retry: '42' },
+      { response: 'unavailable', status: 503, body: { error: 'unavailable' }, retry: '42' },
+      { response: 'fake_success', status: 200, body: SUCCESS, retry: null },
+    ] as const
+    for (const { response, status, body, retry } of cases) {
+      warn.mockClear()
+      const retryAfter = retry ? 42 : undefined
+      const handler = protect(() =>
+        Promise.reject(new AbuseRejection('controllo-interno', response, retryAfter)),
+      )
+      const reply = await serve(handler).post()
+      expect(reply).toMatchObject({ status, body })
+      expect(reply.headers.get('Retry-After')).toBe(retry)
+      expect(logs()).toEqual([
+        {
+          event: 'abuse_block',
+          reason: 'controllo-interno',
+          purpose: 'contact',
+          ip: expect.stringMatching(/^[0-9a-f]{16}$/) as string,
+        },
+      ])
+    }
+  })
+
+  it('un successo finto è identico a uno vero', async () => {
+    const real = await serve(protect(() => Promise.resolve(SUCCESS))).post()
+    const fake = await serve(
+      protect(() => Promise.reject(new AbuseRejection('honeypot', 'fake_success'))),
+    ).post()
+    expect(fake.status).toBe(real.status)
+    expect(fake.body).toEqual(real.body)
+    expect([...fake.headers]).toEqual([...real.headers])
+  })
+
+  it('senza CF-Connecting-IP la richiesta viene rifiutata, non contata su una chiave comune', async () => {
+    const handler = vi.fn()
+    const { status } = await serve(protect(handler)).post({
+      ip: null,
+      headers: { 'X-Forwarded-For': '203.0.113.7' },
+    })
+    expect(status).toBe(429)
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('con una configurazione non valida o un binding mancante risponde 503', async () => {
+    const handler = vi.fn()
+    const invalid = createTestEnv({ ALTCHA_HMAC_KEY: 'corta' })
+    expect((await serve(protect(handler), invalid).post()).status).toBe(503)
+    expect(logs()[0]).toMatchObject({ event: 'config_error', detail: 'ALTCHA_HMAC_KEY' })
+    expect(handler).not.toHaveBeenCalled()
+
+    const consume = protect(({ guard }) => guard.enforceQuota('contactPerIp', guard.ip))
+    const unbound = createTestEnv({
+      LIMITER: fakeNamespace(() => {
+        throw new Error('Durable Object assente')
+      }).namespace,
+    })
+    const reply = await serve(consume, unbound).post()
+    expect(reply.status).toBe(503)
+    expect(reply.headers.has('Retry-After')).toBe(true)
+  })
+
+  it('un body non valido riceve 400 e nel log compaiono solo i nomi dei campi', async () => {
+    const schema = z.strictObject({ email: z.email() })
+    const app = serve(protect(({ readJson }) => readJson(schema)))
+    expect((await app.post({ body: '{' })).status).toBe(400)
+    expect((await app.post({ body: { email: 'mario rossi' } })).status).toBe(400)
+    expect(logs().map(({ reason }) => reason)).toEqual(['body:json', 'body:email'])
+    expect(JSON.stringify(logs())).not.toContain('mario')
+  })
+})
+
+describe('esiti interni', () => {
+  it('chi chiama sa quale limite è scattato e può rispondere in modo diverso', async () => {
+    // Come farà la web app: 429 se è l'IP a esagerare, successo finto se è il destinatario
+    const handler = protect(async ({ guard }) => {
+      await guard.enforceQuota('challengePerIp', guard.ip)
+      const recipient = await guard.consume('autoReplyPerRecipient', { email: 'a@x.it' })
+      return { recipient: recipient.allowed }
+    })
+    const app = serve(handler)
+    expect((await app.post({ ip: '203.0.113.1' })).body).toEqual({ recipient: true })
+    expect((await app.post({ ip: '203.0.113.2' })).body).toEqual({ recipient: false })
+  })
+
+  it('le quote per IP seguono CF-Connecting-IP, non le intestazioni falsificabili', async () => {
+    const app = serve(protect(({ guard }) => guard.enforceQuota('contactPerIp', guard.ip)))
+    const attempt = (ip: string, forged: string) =>
+      app.post({ ip, headers: { 'X-Forwarded-For': forged } }).then(({ status }) => status)
+    for (let index = 0; index < 3; index++) {
+      expect(await attempt('2001:db8:1:2::1', `198.51.100.${index}`)).not.toBe(429)
+    }
+    expect(await attempt('2001:db8:1:2::1', '198.51.100.9')).toBe(429)
+    expect(await attempt('2001:db8:1:2:ffff::9', '198.51.100.10')).toBe(429)
+    expect(await attempt('2001:db8:1:3::1', '198.51.100.9')).not.toBe(429)
+  })
+
+  it('una finestra a cavallo della mezzanotte UTC non riparte da zero', async () => {
+    const app = serve(protect(({ guard }) => guard.enforceQuota('contactPerIp', guard.ip)))
+    const day = 86_400_000
+    const midnight = (Math.floor(Date.now() / day) + 1) * day
+    const attempt = (at: number) =>
+      app
+        .post({ headers: { 'x-test-clock-offset': String(at - Date.now()) } })
+        .then(({ status }) => status)
+    for (let index = 0; index < 3; index++) {
+      expect(await attempt(midnight - 60_000)).not.toBe(429)
+    }
+    expect(await attempt(midnight + 60_000)).toBe(429)
+    expect(await attempt(midnight + 3_600_000)).not.toBe(429)
+  })
+
+  it('l’orologio di prova sposta le finestre solo con gli agganci attivi', async () => {
+    const handler = protect(async ({ guard }) => ({ now: guard.now() }))
+    const headers = { 'x-test-clock-offset': '86400000' }
+    const time = async (env: Record<string, unknown>) =>
+      ((await serve(handler, env).post({ headers })).body as { now: number }).now - Date.now()
+    expect(await time(createTestEnv())).toBeGreaterThan(86_000_000)
+    expect(await time(createTestEnv({ TEST_HOOKS: undefined }))).toBeLessThan(1000)
+    const production = {
+      APP_ENV: 'production',
+      EMAIL_PROVIDER: 'brevo',
+      BREVO_API_KEY: 'x',
+      TEST_HOOKS: undefined,
+    }
+    expect(await time(createTestEnv(production))).toBeLessThan(1000)
+  })
+})
+
+describe('challenge ALTCHA', () => {
+  const verify = protect(async ({ guard, readJson }) => {
+    const { altcha } = await readJson(z.object({ altcha: z.string().optional() }))
+    await guard.enforceAltcha(altcha)
+    return SUCCESS
+  })
+
+  async function solve(env: Record<string, unknown>) {
+    const { body } = await serve(challengeHandler, env).post({ body: { purpose: 'contact' } })
+    return solveAltcha((body as { challenge: Challenge }).challenge)
+  }
+
+  it(
+    'una soluzione vale una volta sola, anche con richieste contemporanee',
+    { timeout: 30_000 },
+    async () => {
+      const env = createTestEnv()
+      const altcha = await solve(env)
+      const app = serve(verify, env)
+      const replies = await Promise.all(
+        Array.from({ length: 5 }, () => app.post({ body: { altcha } })),
+      )
+      expect(replies.map(({ status }) => status).sort()).toEqual([200, 400, 400, 400, 400])
+      expect(logs().every(({ reason }) => reason === 'altcha:replay')).toBe(true)
+    },
+  )
+
+  it('oltre 30 richieste in 10 minuti dallo stesso IP risponde 429', async () => {
+    const app = serve(challengeHandler)
+    const request = () => app.post({ body: { purpose: 'contact' } }).then(({ status }) => status)
+    const statuses = await Promise.all(Array.from({ length: 31 }, request))
+    expect(statuses.filter((status) => status === 200)).toHaveLength(30)
+    expect(statuses.filter((status) => status === 429)).toHaveLength(1)
+  })
+
+  it('rifiuta uno scopo non dichiarato in site/limits.ts', async () => {
+    const reply = await serve(challengeHandler).post({ body: { purpose: 'altro' } })
+    expect(reply).toMatchObject({ status: 400, body: { error: 'invalid' } })
+  })
+})

@@ -7,10 +7,11 @@ export default defineConfig({
     allowOnly: false,
     projects: [
       {
-        // Nel Worker questo modulo lo crea modules/site/; qui si usa la configurazione di esempio
+        // Nel Worker questi moduli li crea modules/site/; qui si usa la configurazione di esempio
         resolve: {
           alias: {
             '#site-server': resolve('test/helpers/site-server.ts'),
+            '#disposable-domains': resolve('test/helpers/disposable-domains.ts'),
             '#site': resolve('site'),
           },
         },

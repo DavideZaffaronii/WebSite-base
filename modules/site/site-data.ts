@@ -1,5 +1,10 @@
 import { companySchema } from '../../shared/site/company-schema.ts'
-import { limitsSchema, type Limits, type Quota } from '../../shared/site/limits-schema.ts'
+import {
+  limitsSchema,
+  type Limits,
+  type Lockout,
+  type Quota,
+} from '../../shared/site/limits-schema.ts'
 import { LOCAL_MEDIA_BASE } from '../../shared/site/media-schema.ts'
 import { resolveCspDirectives } from '../../shared/security/csp.ts'
 import type { Site } from '../../shared/site/site-schema.ts'
@@ -63,13 +68,18 @@ export function publicSiteData(config: SiteConfig) {
   }
 }
 
-/** I nomi delle quote e delle classi di email restano controllati dai tipi. */
+/** I nomi scelti in site/limits.ts restano controllati dai tipi: un refuso è un errore. */
 type ProjectLimits = typeof projectLimits
-export type ServerLimits = Omit<Limits, 'quotas' | 'email'> & {
-  quotas: Record<keyof ProjectLimits['quotas'], Quota>
-  email: Omit<Limits['email'], 'ceilings'> & {
-    ceilings: Record<keyof ProjectLimits['email']['ceilings'], number>
-  }
+export type QuotaName = keyof ProjectLimits['quotas']
+export type LockoutName = keyof ProjectLimits['lockouts']
+export type EmailPriority = keyof ProjectLimits['email']['ceilings']
+export type AltchaPurpose = ProjectLimits['altcha']['purposes'][number]
+
+export type ServerLimits = Omit<Limits, 'quotas' | 'lockouts' | 'email' | 'altcha'> & {
+  quotas: Record<QuotaName, Quota>
+  lockouts: Record<LockoutName, Lockout>
+  email: Omit<Limits['email'], 'ceilings'> & { ceilings: Record<EmailPriority, number> }
+  altcha: Omit<Limits['altcha'], 'purposes'> & { purposes: AltchaPurpose[] }
 }
 
 /** Dati per il codice server (`#site-server`), già controllati e con i valori predefiniti. */

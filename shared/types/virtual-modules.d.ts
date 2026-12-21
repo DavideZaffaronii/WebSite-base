@@ -1,4 +1,4 @@
-/** Moduli creati durante il build da modules/worker/. */
+/** Moduli creati durante il build da modules/worker/ e modules/site/. */
 interface WorkerContext {
   waitUntil: (promise: Promise<unknown>) => void
   passThroughOnException: () => void
@@ -21,4 +21,9 @@ declare module '#nuxt-error-handler' {
 
   const handler: NitroErrorHandler
   export default handler
+}
+
+/** Elenco dei domini usa e getta: `null` se disattivato in site/limits.ts */
+declare module '#disposable-domains' {
+  export const loadDisposableCheck: (() => Promise<(domain: string) => boolean>) | null
 }

@@ -2,22 +2,61 @@
  * Punto d'ingresso del Worker. Avvolge quello generato da Nitro per tre motivi:
  * 1. esportare le classi Durable Object di server/durable/, cosa che Nitro 2 non permette in modo
  *    ufficiale (con Nuxt 5 si userà `server.ts`: vedi docs/BASE-COMUNE.md);
- * 2. controllare le richieste PRIMA che Nitro ne legga tutto il contenuto in memoria;
+ * 2. fermare le richieste non valide e le raffiche PRIMA che Nitro ne legga tutto il contenuto;
  * 3. mettere le intestazioni di sicurezza su ogni risposta, anche quelle che non passano da Nuxt.
  *
  * Lo collega modules/worker/. In `yarn dev` non è attivo: si prova con `yarn preview` e gli e2e.
  */
 import nitroHandler from '#preset-entry'
 import { limits, site } from '#site-server'
-import type { ApiErrorBody } from '../shared/api-errors'
-import { checkRequestHead, isReadMethod, readBodyWithin } from './utils/abuse/request-guard'
+import type { ApiErrorCode } from '../shared/api-errors'
+import { clientIpKey } from './utils/abuse/client-ip'
+import { hashForLog, logEvent } from './utils/abuse/log'
+import { errorReply } from './utils/abuse/rejection'
+import {
+  checkRequestHead,
+  isReadMethod,
+  normalizePathname,
+  readBodyWithin,
+} from './utils/abuse/request-guard'
 import { resolveAppEnv } from './utils/app-env'
+import { EnvError, getRuntimeEnv, type RuntimeEnv } from './utils/env'
 import { finalizeResponse } from './utils/http/security-headers'
 
 export * from '#durable-objects'
 
-const reject = (status: number, headers: Record<string, string> = {}) =>
-  Response.json({ error: 'invalid' } satisfies ApiErrorBody, { status, headers })
+const reply = (error: ApiErrorCode, retryAfter?: number, status?: number) => {
+  const { body, ...init } = errorReply(error, retryAfter, status)
+  return Response.json(body, init)
+}
+
+/** Configurazioni già controllate: un errore si registra una volta sola per istanza */
+const checkedEnvs = new WeakMap<Env, RuntimeEnv | null>()
+
+/** Controllo all'avvio. Con una configurazione non valida il sito resta visibile, senza invii. */
+function checkEnv(env: Env): RuntimeEnv | null {
+  const known = checkedEnvs.get(env)
+  if (known !== undefined) return known
+  let result: RuntimeEnv | null = null
+  try {
+    result = getRuntimeEnv(env)
+  } catch (error) {
+    const detail = error instanceof EnvError ? error.variables.join(',') : 'errore inatteso'
+    logEvent({ event: 'config_error', detail })
+  }
+  checkedEnvs.set(env, result)
+  return result
+}
+
+/** Livello 2: raffiche per IP e per endpoint. Se il controllo non funziona, la richiesta si ferma. */
+async function checkBurst(env: Env, key: string): Promise<'ok' | 'exceeded' | 'unavailable'> {
+  try {
+    const { success } = await env.BURST_LIMITER.limit({ key })
+    return success ? 'ok' : 'exceeded'
+  } catch {
+    return 'unavailable'
+  }
+}
 
 async function handle(
   request: Request,
@@ -25,19 +64,39 @@ async function handle(
   env: Env,
   context: WorkerContext,
 ): Promise<Response> {
-  const appEnv = resolveAppEnv(env.APP_ENV)
   const { method, headers } = request
-  const guard = checkRequestHead(
-    { method, pathname, headers },
-    { request: limits.request, site, appEnv },
-  )
-  if (!guard.ok) {
-    return reject(guard.status, guard.status === 405 ? { Allow: 'GET, HEAD, POST' } : {})
-  }
+  const runtimeEnv = checkEnv(env)
   if (isReadMethod(method)) return nitroHandler.fetch(request, env, context)
 
+  const path = normalizePathname(pathname)
+  const ipKey = clientIpKey(headers)
+  const block = async (reason: string, response: Response) => {
+    // Il percorso lo sceglie chi chiama: nel log va solo se è un endpoint dichiarato
+    const purpose = path in limits.request.endpoints ? path : 'altro'
+    const ip =
+      runtimeEnv && ipKey ? await hashForLog(runtimeEnv.LOG_HMAC_KEY, ipKey, Date.now()) : undefined
+    logEvent({ event: 'abuse_block', reason, purpose, ip })
+    return response
+  }
+
+  const guard = checkRequestHead(
+    { method, pathname, headers },
+    { request: limits.request, site, appEnv: resolveAppEnv(env.APP_ENV) },
+  )
+  if (!guard.ok) {
+    return block(`request:${guard.reason}`, reply('invalid', undefined, guard.status))
+  }
+  if (!runtimeEnv) return reply('unavailable')
+  if (!ipKey) return block('missing_ip', reply('rate_limited', limits.burst.periodSeconds))
+
+  const burst = await checkBurst(env, `${ipKey}|${path}`)
+  if (burst === 'unavailable') return block('burst:unavailable', reply('unavailable'))
+  if (burst === 'exceeded') {
+    return block('burst', reply('rate_limited', limits.burst.periodSeconds))
+  }
+
   const body = await readBodyWithin(request.body, guard.policy.maxBodyBytes)
-  if (!body) return reject(413)
+  if (!body) return block('request:body_size', reply('invalid', undefined, 413))
   return nitroHandler.fetch(new Request(request, { body }), env, context)
 }
 

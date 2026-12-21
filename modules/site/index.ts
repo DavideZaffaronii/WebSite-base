@@ -76,6 +76,16 @@ export default defineNuxtModule({
     addServerTemplate({ filename: '#site-server', getContents: () => toModule(serverData) })
     addModuleTypes('#site-server', 'types/site-server.d.ts', serverData, 'ServerSiteData')
 
+    // L'elenco dei domini usa e getta pesa oltre 200 KB: entra nel Worker solo se è attivo
+    addServerTemplate({
+      filename: '#disposable-domains',
+      getContents: () =>
+        serverData.limits.emailDomain.blockDisposable
+          ? `export const loadDisposableCheck = () =>
+  import('disposable-email-domains-js').then((module) => module.isDisposableEmailDomain)`
+          : 'export const loadDisposableCheck = null',
+    })
+
     for (const warning of findWarnings(config)) logger.warn(warning)
 
     let missingLegalPages: string[] = []

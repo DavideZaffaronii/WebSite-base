@@ -75,6 +75,8 @@ export const limits = defineLimits({
 
   /** Livello 4: proof-of-work. Il lavoro sul server è costante, cresce solo quello del dispositivo */
   altcha: {
+    // Un progetto aggiunge qui i suoi, es. 'register', 'login'
+    purposes: ['contact'],
     ttlSeconds: 10 * MINUTE,
     cost: 5000,
     levels: [
@@ -85,7 +87,11 @@ export const limits = defineLimits({
       // Tetto massimo: oltre, i telefoni lenti resterebbero esclusi
       { min: 2000, max: 3000 },
     ],
-    escalation: { windowSeconds: 10 * MINUTE, perIp: [5, 15], perEndpoint: [60, 300] },
+    // Oltre ogni soglia di challenge chieste si passa al livello successivo
+    escalation: {
+      perIp: [5, 15],
+      perPurpose: { windowSeconds: 10 * MINUTE, thresholds: [60, 300] },
+    },
   },
 
   /** Livello 5: tempi del form */
