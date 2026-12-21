@@ -6,7 +6,7 @@ export type ContactFormStatus = 'idle' | 'sending' | 'success' | 'error'
 
 type FormError =
   | { type: 'summary' | 'invalid' | 'unavailable' | 'network' }
-  | { type: 'rateLimited'; minutes: number }
+  | { type: 'rateLimited'; unit: 'minutes' | 'hours'; count: number }
 
 const emptyValues = (): ContactInput => ({
   name: '',
@@ -18,6 +18,9 @@ const emptyValues = (): ContactInput => ({
 
 /** Oltre questi tempi si mostra un errore: il server risponde sempre prima (limiti in site/limits.ts) */
 const SUBMIT_TIMEOUT_MS = 20_000
+
+/** Attesa oltre la quale il messaggio parla di ore */
+const MAX_WAIT_IN_MINUTES = 90
 
 /** `id` da dare al `<form>`: serve a ritrovare ciò che è stato scritto prima dell'idratazione. */
 const FORM_ID = 'contact-form'
@@ -62,8 +65,11 @@ function toFormError(error: unknown): FormError {
   if (!error.response) return { type: 'network' }
   const code = error.data?.error
   if (code === 'rate_limited') {
-    const seconds = Number(error.response.headers.get('Retry-After')) || 60
-    return { type: 'rateLimited', minutes: Math.max(1, Math.ceil(seconds / 60)) }
+    const minutes = Math.ceil((Number(error.response.headers.get('Retry-After')) || 60) / 60)
+    // I limiti giornalieri possono chiedere un giorno di attesa: "1440 minuti" non dice nulla
+    return minutes > MAX_WAIT_IN_MINUTES
+      ? { type: 'rateLimited', unit: 'hours', count: Math.ceil(minutes / 60) }
+      : { type: 'rateLimited', unit: 'minutes', count: Math.max(1, minutes) }
   }
   return { type: code === 'invalid' ? 'invalid' : 'unavailable' }
 }
@@ -116,7 +122,8 @@ export function useContactForm() {
     const error = formError.value
     if (!error) return ''
     if (error.type === 'rateLimited') {
-      return t('contact.errors.rateLimited', { minutes: error.minutes }, error.minutes)
+      const { unit, count } = error
+      return t(`contact.errors.rateLimited.${unit}`, { count }, count)
     }
     if (error.type === 'summary') {
       const count = Object.keys(fieldErrors.value).length

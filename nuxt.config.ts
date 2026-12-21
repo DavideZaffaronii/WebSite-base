@@ -14,7 +14,7 @@ const languages = {
 const variant = process.env.BUILD_VARIANT ? `-${process.env.BUILD_VARIANT}` : ''
 
 export default defineNuxtConfig({
-  // La cartella modules/ viene caricata da sola: site, worker, security-headers
+  // La cartella modules/ viene caricata da sola: site, worker
   modules: [
     '@nuxt/eslint',
     '@nuxtjs/i18n',

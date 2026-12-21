@@ -12,8 +12,8 @@ interface PendingProof {
   requestedAt: number
 }
 
-/** La challenge scade dopo 10 minuti: oltre gli 8 se ne chiede una nuova */
-const MAX_AGE_MS = 8 * 60_000
+/** Dopo l'80% della sua durata la challenge si chiede di nuovo: non deve scadere durante l'invio */
+const MAX_AGE_MS = formLimits.challengeTtlSeconds * 1000 * 0.8
 /** Margine sul tempo minimo di compilazione, misurato dal server */
 const MIN_AGE_MS = formLimits.minSeconds * 1000 + 250
 

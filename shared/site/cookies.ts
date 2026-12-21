@@ -8,8 +8,11 @@ export type ConsentCategory = (typeof CONSENT_CATEGORIES)[number]
 export const CONSENT_COOKIE_NAME = 'cc_cookie'
 export const LOCALE_COOKIE_NAME = 'i18n_locale'
 
-/** Sei mesi: prima di allora la richiesta non si ripete, salvo una nuova versione delle informative */
-export const CONSENT_DAYS = 182
+/**
+ * Sei mesi: prima di allora la richiesta non si ripete, salvo una nuova versione delle informative.
+ * 184 giorni è la durata massima di sei mesi di calendario (es. dal 1° marzo al 1° settembre).
+ */
+export const CONSENT_DAYS = 184
 
 export interface CookieEntry {
   /** Nome esatto, oppure con un `*` finale per i nomi variabili (es. `_ga_*`) */

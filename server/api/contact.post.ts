@@ -57,8 +57,11 @@ export default defineProtectedHandler({
     await guard.enforceEmailDomain(contact.email)
 
     const sentAt = new Intl.DateTimeFormat(site.defaultLocale === 'it' ? 'it-IT' : 'en-GB', {
-      dateStyle: 'short',
-      timeStyle: 'short',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
       timeZone: 'Europe/Rome',
     }).format(guard.now())
     await sendEmail(context, 'notification', {

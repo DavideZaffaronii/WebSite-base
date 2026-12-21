@@ -89,7 +89,7 @@ test.describe('con cookie non tecnici', () => {
         revision: 1,
       })
       const days = (cookie!.expires - Date.now() / 1000) / DAY_SECONDS
-      expect(Math.round(days)).toBe(182)
+      expect(Math.round(days)).toBe(184)
       expect(isRegisteredCookie(variantRegistry, cookie!.name)).toBe(true)
 
       await page.reload()

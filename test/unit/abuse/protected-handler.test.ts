@@ -12,7 +12,10 @@ import { AbuseRejection } from '../../../server/utils/abuse/rejection.ts'
 import { readTestHooks } from '../../../server/utils/abuse/test-hooks.ts'
 import type { Challenge } from 'altcha-lib/types'
 import { solveAltcha } from '../../helpers/altcha.ts'
+import { limits } from '../../helpers/site-server.ts'
 import { createTestEnv, fakeNamespace, serve } from '../../helpers/worker.ts'
+
+type Level = { min: number; max: number }
 
 const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 const logs = () =>
@@ -109,8 +112,28 @@ describe('defineProtectedHandler', () => {
     const app = serve(protect(({ readJson }) => readJson(schema)))
     expect((await app.post({ body: '{' })).status).toBe(400)
     expect((await app.post({ body: { email: 'mario rossi' } })).status).toBe(400)
-    expect(logs().map(({ reason }) => reason)).toEqual(['body:json', 'body:email'])
+    expect(logs().map(({ reason }) => reason)).toEqual(['body:format', 'body:email'])
     expect(JSON.stringify(logs())).not.toContain('mario')
+  })
+})
+
+describe('form classici (application/x-www-form-urlencoded)', () => {
+  const schema = z.strictObject({ code: z.string().min(1), state: z.string() })
+  const app = () => serve(protect(({ readForm }) => readForm(schema)))
+  const headers = { 'Content-Type': 'application/x-www-form-urlencoded' }
+
+  it('i campi arrivano decodificati e controllati dallo schema', async () => {
+    const reply = await app().post({ headers, body: 'code=a%2Bb+c&state=%C3%A8' })
+    expect(reply).toMatchObject({ status: 200, body: { code: 'a+b c', state: 'è' } })
+  })
+
+  it.each([
+    ['campo mancante', 'code=a'],
+    ['campo in più', 'code=a&state=b&altro=c'],
+    ['campo ripetuto', 'code=a&state=b&state=c'],
+    ['vuoto', ''],
+  ])('rifiuta: %s', async (_, body) => {
+    expect((await app().post({ headers, body })).status).toBe(400)
   })
 })
 
@@ -226,6 +249,59 @@ describe('challenge ALTCHA', () => {
     expect(statuses.filter((status) => status === 200)).toHaveLength(30)
     expect(statuses.filter((status) => status === 429)).toHaveLength(1)
   })
+
+  /** Tentativi necessari per risolvere la challenge ricevuta: è la difficoltà vera, non dichiarata. */
+  async function difficulty(app: ReturnType<typeof serve>, ip: string) {
+    const { status, body } = await app.post({ ip, body: { purpose: 'contact' } })
+    expect(status).toBe(200)
+    const payload = JSON.parse(
+      atob(await solveAltcha((body as { challenge: Challenge }).challenge)),
+    )
+    return (payload as { solution: { counter: number } }).solution.counter
+  }
+  const requestMany = async (
+    count: number,
+    app: ReturnType<typeof serve>,
+    ip: (n: number) => string,
+  ) => {
+    for (let index = 0; index < count; index++) {
+      const { status } = await app.post({ ip: ip(index), body: { purpose: 'contact' } })
+      expect(status).toBe(200)
+    }
+  }
+  const [normal, suspicious, highest] = limits.altcha.levels as [Level, Level, Level]
+  const expectLevel = (counter: number, { min, max }: Level) => {
+    expect(counter).toBeGreaterThanOrEqual(min)
+    expect(counter).toBeLessThanOrEqual(max)
+  }
+
+  it('diventa più difficile quando lo stesso IP ne chiede molte', { timeout: 60_000 }, async () => {
+    const app = serve(challengeHandler)
+    const ip = '203.0.113.60'
+    expectLevel(await difficulty(app, ip), normal)
+    await requestMany(4, app, () => ip)
+    // Sesta richiesta: oltre la prima soglia (5)
+    expectLevel(await difficulty(app, ip), suspicious)
+    await requestMany(9, app, () => ip)
+    // Sedicesima: oltre la seconda (15)
+    expectLevel(await difficulty(app, ip), highest)
+    // Gli altri non ne risentono
+    expectLevel(await difficulty(app, '203.0.113.61'), normal)
+  })
+
+  it(
+    'diventa più difficile per tutti quando le richieste arrivano da molti IP',
+    { timeout: 60_000 },
+    async () => {
+      const app = serve(challengeHandler)
+      const ip = (index: number) => `198.51.${100 + Math.floor(index / 250)}.${index % 250}`
+      await requestMany(59, app, ip)
+      expectLevel(await difficulty(app, '203.0.113.70'), normal)
+      expectLevel(await difficulty(app, '203.0.113.71'), suspicious)
+      await requestMany(239, app, (index) => ip(index + 500))
+      expectLevel(await difficulty(app, '203.0.113.72'), highest)
+    },
+  )
 
   it('rifiuta uno scopo non dichiarato in site/limits.ts', async () => {
     const reply = await serve(challengeHandler).post({ body: { purpose: 'altro' } })

@@ -13,30 +13,33 @@ import type { SiteConfig } from './load.ts'
 
 /**
  * Da dove si caricano le immagini: dal dominio del bucket R2 oppure, finché non è configurato,
- * dal Worker locale. MEDIA_LOCAL=true forza le immagini locali e serve ai test e2e: come i dati
- * di esempio, è ammessa solo insieme ad ALLOW_EXAMPLE_DATA=true.
+ * dal Worker locale. MEDIA_LOCAL=true forza le immagini locali: in `yarn dev` per vedere quelle non
+ * ancora pubblicate, nei build solo per i test, insieme ad ALLOW_EXAMPLE_DATA=true.
  */
 export function resolveMediaBase(
   mediaDomain: string | null,
   env: NodeJS.ProcessEnv = process.env,
 ): string {
-  if (env.MEDIA_LOCAL === 'true' && env.ALLOW_EXAMPLE_DATA !== 'true') {
-    throw new Error('MEDIA_LOCAL serve solo ai test: richiede anche ALLOW_EXAMPLE_DATA=true')
+  const isDev = env.NODE_ENV === 'development'
+  if (env.MEDIA_LOCAL === 'true' && !isDev && env.ALLOW_EXAMPLE_DATA !== 'true') {
+    throw new Error('Un build con MEDIA_LOCAL serve solo ai test: richiede ALLOW_EXAMPLE_DATA=true')
   }
   return mediaDomain && env.MEDIA_LOCAL !== 'true' ? `https://${mediaDomain}` : LOCAL_MEDIA_BASE
 }
 
-/** In locale le trasformazioni di Cloudflare non esistono: si usano le varianti già pronte. */
-export const usesImageTransformations = ({
-  imageTransformations,
-  mediaDomain,
-}: Pick<Site, 'imageTransformations' | 'mediaDomain'>): boolean =>
-  imageTransformations && resolveMediaBase(mediaDomain) !== LOCAL_MEDIA_BASE
+/** In `yarn dev` le trasformazioni di Cloudflare non esistono: si usano le varianti già pronte. */
+export const usesImageTransformations = (
+  { imageTransformations, mediaDomain }: Pick<Site, 'imageTransformations' | 'mediaDomain'>,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean =>
+  imageTransformations &&
+  env.NODE_ENV !== 'development' &&
+  resolveMediaBase(mediaDomain, env) !== LOCAL_MEDIA_BASE
 
 /** Solo questi dati finiscono nel browser: niente destinatario del form, limiti o nomi interni. */
 export function publicSiteData(config: SiteConfig) {
   const { site, company } = config
-  const { content, form } = limitsSchema.parse(config.limits)
+  const { altcha, content, form } = limitsSchema.parse(config.limits)
   const mediaBase = resolveMediaBase(site.mediaDomain)
   return {
     company: companySchema.parse(company),
@@ -64,6 +67,7 @@ export function publicSiteData(config: SiteConfig) {
       messageMaxLength: content.messageMaxLength,
       maxLinks: content.maxLinks,
       minSeconds: form.minSeconds,
+      challengeTtlSeconds: altcha.ttlSeconds,
     },
   }
 }

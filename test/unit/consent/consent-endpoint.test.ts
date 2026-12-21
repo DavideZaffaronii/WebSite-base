@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { CONSENT_DAYS } from '../../../shared/site/cookies.ts'
 import { site } from '../../helpers/site-server.ts'
 import { createTestEnv, serve } from '../../helpers/worker.ts'
 
@@ -20,7 +21,7 @@ const record = (overrides: object = {}) => ({
   services: { necessary: [], analytics: [] },
   languageCode: 'it',
   lastConsentTimestamp: '2026-12-21T10:00:00.000Z',
-  expirationTime: Date.now() + 182 * DAY,
+  expirationTime: Date.now() + CONSENT_DAYS * DAY,
   ...overrides,
 })
 

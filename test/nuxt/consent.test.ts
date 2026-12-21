@@ -27,7 +27,7 @@ describe('configurazione del banner', () => {
       mode: 'opt-in',
       revision: 3,
       disablePageInteraction: false,
-      cookie: { name: 'cc_cookie', expiresAfterDays: 182, sameSite: 'Lax', secure: true },
+      cookie: { name: 'cc_cookie', expiresAfterDays: 184, sameSite: 'Lax', secure: true },
       guiOptions: {
         consentModal: { equalWeightButtons: true },
         preferencesModal: { equalWeightButtons: true },

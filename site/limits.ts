@@ -17,7 +17,9 @@ export const limits = defineLimits({
     endpoints: {
       // 5000 caratteri di messaggio (fino a 4 byte l'uno in UTF-8) + soluzione ALTCHA
       '/api/contact': { contentTypes: ['application/json'], maxBodyBytes: 24 * KIB },
+      // Contiene solo il nome dello scopo
       '/api/challenge': { contentTypes: ['application/json'], maxBodyBytes: 1 * KIB },
+      // Categorie scelte, versione e date: meno di 1 KB, con margine per nuove categorie
       '/api/consent': { contentTypes: ['application/json'], maxBodyBytes: 4 * KIB },
     },
   },
@@ -77,7 +79,11 @@ export const limits = defineLimits({
   altcha: {
     // Un progetto aggiunge qui i suoi, es. 'register', 'login'
     purposes: ['contact'],
+    // Tempo per scrivere un messaggio; se scade, il form ne chiede un'altra da solo. Più è breve, meno
+    // vale raccogliere soluzioni in anticipo
     ttlSeconds: 10 * MINUTE,
+    // Rende lento ogni tentativo del dispositivo. Il Worker ne calcola uno solo per richiesta: tenerlo
+    // basso conta, perché il piano gratuito concede 10 ms di CPU
     cost: 5000,
     levels: [
       // Normale: meno di 1 secondo su un computer recente
@@ -89,7 +95,9 @@ export const limits = defineLimits({
     ],
     // Oltre ogni soglia di challenge chieste si passa al livello successivo
     escalation: {
+      // Una persona ne chiede una o due; un ufficio che condivide l'IP resta di solito sotto 5
       perIp: [5, 15],
+      // Più di 6 aperture del form al minuto, da tutto il mondo, sono anomale per un sito piccolo
       perPurpose: { windowSeconds: 10 * MINUTE, thresholds: [60, 300] },
     },
   },
@@ -104,17 +112,22 @@ export const limits = defineLimits({
 
   /** Livello 6: contenuto */
   content: {
+    // Basta per nome e ragione sociale, non per un testo pubblicitario
     nameMaxLength: 100,
     // Massimo previsto dagli standard per un indirizzo
     emailMaxLength: 254,
+    // Circa due pagine: oltre, conviene un'email con allegati
     messageMaxLength: 5000,
+    // Chi scrive può citare il proprio sito e un paio di esempi. Oltre, un errore invita a toglierli
     maxLinks: 3,
+    // Nessuna persona ne mette 10: è spam, scartato senza avvisare
     spamLinks: 10,
   },
   emailDomain: {
     checkMx: true,
     // Un solo resolver fisso: riceve soltanto il dominio, mai l'indirizzo completo
     resolverUrl: 'https://cloudflare-dns.com/dns-query',
+    // Il DNS risponde di solito molto prima. Oltre, l'indirizzo si accetta senza controllo
     timeoutMs: 1500,
     // true = rifiuta gli indirizzi usa e getta (elenco open source disposable-email-domains-js)
     blockDisposable: false,

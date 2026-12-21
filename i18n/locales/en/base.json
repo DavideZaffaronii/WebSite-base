@@ -53,7 +53,10 @@
     "errors": {
       "summary": "Fix the field with the error message. | Fix the {count} fields with an error message.",
       "invalid": "Your message could not be sent. Please try again or contact us directly.",
-      "rateLimited": "Too many requests in a short time. Try again in {minutes} minute, or contact us directly. | Too many requests in a short time. Try again in {minutes} minutes, or contact us directly.",
+      "rateLimited": {
+        "minutes": "Too many requests in a short time. Try again in {count} minute, or contact us directly. | Too many requests in a short time. Try again in {count} minutes, or contact us directly.",
+        "hours": "You have already sent several messages. Try again in {count} hour, or contact us directly. | You have already sent several messages. Try again in {count} hours, or contact us directly."
+      },
       "unavailable": "We cannot send your message right now. Please email or call us: we will be happy to reply.",
       "network": "Connection failed. Check your network and try again."
     },

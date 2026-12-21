@@ -22,6 +22,11 @@ export interface ProtectedContext {
   guard: AbuseGuard
   /** Legge il body JSON e lo controlla con lo schema; se non è valido risponde 400 generico. */
   readJson: <Schema extends z.ZodType>(schema: Schema) => Promise<z.output<Schema>>
+  /**
+   * Come `readJson`, per gli endpoint che in site/limits.ts dichiarano
+   * `application/x-www-form-urlencoded`. I valori sono testo; un campo ripetuto non è valido.
+   */
+  readForm: <Schema extends z.ZodType>(schema: Schema) => Promise<z.output<Schema>>
 }
 
 interface ProtectedHandlerOptions<Result> {
@@ -37,12 +42,26 @@ export const SUCCESS = { ok: true } as const
 const imitateDelivery = () =>
   new Promise((resolve) => setTimeout(resolve, 300 + Math.random() * 700))
 
-async function readJson<Schema extends z.ZodType>(event: H3Event, schema: Schema) {
+const parseJson = (text: string): unknown => JSON.parse(text)
+
+function parseForm(text: string): unknown {
+  const fields = [...new URLSearchParams(text)]
+  const body = Object.fromEntries(fields)
+  // Con due valori per lo stesso campo, chi controlla e chi usa potrebbero leggerne uno diverso
+  if (Object.keys(body).length !== fields.length) throw new Error('Campo ripetuto')
+  return body
+}
+
+async function readBody<Schema extends z.ZodType>(
+  event: H3Event,
+  schema: Schema,
+  parse: (text: string) => unknown,
+) {
   let body: unknown
   try {
-    body = JSON.parse((await readRawBody(event)) ?? '')
+    body = parse((await readRawBody(event)) ?? '')
   } catch {
-    throw new AbuseRejection('body:json', 'invalid')
+    throw new AbuseRejection('body:format', 'invalid')
   }
   const result = schema.safeParse(body)
   if (result.success) return result.data
@@ -85,7 +104,8 @@ export function defineProtectedHandler<Result>({
         event,
         env,
         guard,
-        readJson: (schema) => readJson(event, schema),
+        readJson: (schema) => readBody(event, schema, parseJson),
+        readForm: (schema) => readBody(event, schema, parseForm),
       })
     } catch (error) {
       if (error instanceof AbuseRejection) {

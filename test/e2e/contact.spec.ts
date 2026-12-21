@@ -36,7 +36,7 @@ test('invio valido: arriva l’email con il Reply-To di chi scrive', async ({
   expect(messages).toHaveLength(1)
   expect(messages[0]).toMatchObject({
     From: { Name: site.email.sender.name, Address: site.email.sender.address },
-    To: [{ Address: company.email }],
+    To: [{ Address: site.email.contactRecipient ?? company.email }],
     ReplyTo: [{ Name: '', Address: email }],
     Subject: 'Nuovo messaggio dal sito',
   })
@@ -138,20 +138,25 @@ test('chi usa uno screen reader sente quando l’invio parte e com’è finito',
   await expect(outcome(page)).toHaveText(/Messaggio inviato/, { timeout: 20_000 })
 })
 
-test('troppi invii: messaggio comprensibile con i minuti di attesa', async ({ page }) => {
-  await page.route('**/api/contact', (route) =>
-    route.fulfill({
-      status: 429,
-      headers: { 'Retry-After': '540' },
-      json: { error: 'rate_limited' },
-    }),
-  )
-  await page.goto('/it/contatti')
-  await fillForm(page, randomEmail())
-  await send(page)
-  await expect(outcome(page)).toHaveText(/Riprova tra 9 minuti/, { timeout: 20_000 })
-  await expect(page.getByLabel('Messaggio')).not.toHaveValue('')
-})
+for (const [retryAfter, wait] of [
+  ['540', 'tra 9 minuti'],
+  ['86400', 'tra 24 ore'],
+] as const) {
+  test(`troppi invii: messaggio comprensibile, riprova ${wait}`, async ({ page }) => {
+    await page.route('**/api/contact', (route) =>
+      route.fulfill({
+        status: 429,
+        headers: { 'Retry-After': retryAfter },
+        json: { error: 'rate_limited' },
+      }),
+    )
+    await page.goto('/it/contatti')
+    await fillForm(page, randomEmail())
+    await send(page)
+    await expect(outcome(page)).toContainText(`Riprova ${wait},`, { timeout: 20_000 })
+    await expect(page.getByLabel('Messaggio')).not.toHaveValue('')
+  })
+}
 
 test('rete assente: errore chiaro, senza perdere il testo', async ({ page, context }) => {
   await page.goto('/it/contatti')

@@ -53,7 +53,10 @@
     "errors": {
       "summary": "Correggi il campo con il messaggio di errore. | Correggi i {count} campi con un messaggio di errore.",
       "invalid": "Non è stato possibile inviare il messaggio. Riprova, oppure contattaci direttamente.",
-      "rateLimited": "Hai inviato troppe richieste in poco tempo. Riprova tra {minutes} minuto, oppure contattaci direttamente. | Hai inviato troppe richieste in poco tempo. Riprova tra {minutes} minuti, oppure contattaci direttamente.",
+      "rateLimited": {
+        "minutes": "Hai inviato troppe richieste in poco tempo. Riprova tra {count} minuto, oppure contattaci direttamente. | Hai inviato troppe richieste in poco tempo. Riprova tra {count} minuti, oppure contattaci direttamente.",
+        "hours": "Hai già inviato molti messaggi. Riprova tra {count} ora, oppure contattaci direttamente. | Hai già inviato molti messaggi. Riprova tra {count} ore, oppure contattaci direttamente."
+      },
       "unavailable": "In questo momento non riusciamo a inviare il messaggio. Scrivici per email o chiamaci: ti rispondiamo volentieri.",
       "network": "Connessione non riuscita. Controlla la rete e riprova."
     },

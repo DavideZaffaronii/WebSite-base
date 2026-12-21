@@ -83,7 +83,7 @@ export const companySchema = z
       .number()
       .positive('capitale sociale: deve essere maggiore di zero')
       .optional(),
-    /** Parte effettivamente versata, in euro */
+    /** true se il capitale sociale è interamente versato */
     interamenteVersato: z.boolean().optional(),
     socioUnico: z.boolean().default(false),
     inLiquidazione: z.boolean().default(false),

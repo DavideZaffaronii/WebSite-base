@@ -38,7 +38,7 @@ describe('invio valido', () => {
       Subject: 'Nuovo messaggio dal sito',
     })
     expect(email!.Text).toContain('+393331234567')
-    expect(email!.Text).toMatch(/Consenso marketing: sì, il \d{2}\/\d{2}\/\d{2}/)
+    expect(email!.Text).toMatch(/Consenso marketing: sì, il \d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}/)
     expect(network.dnsQueries).toHaveLength(1)
     expect(network.dnsQueries[0]).not.toContain('anna')
     expect(warn).not.toHaveBeenCalled()
