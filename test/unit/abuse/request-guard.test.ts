@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest'
+import {
+  checkRequestHead,
+  findEndpointPolicy,
+  isAllowedOrigin,
+  readBodyWithin,
+} from '../../../server/utils/abuse/request-guard.ts'
+import type { AppEnv } from '../../../server/utils/app-env.ts'
+import { limitsSchema } from '../../../shared/site/limits-schema.ts'
+import { limits as projectLimits } from '../../../site/limits.ts'
+import { site as projectSite } from '../../../site/site.ts'
+
+const limits = limitsSchema.parse(projectLimits)
+const site = {
+  ...projectSite,
+  domain: 'www.sito.example',
+  additionalDomains: ['sito.example'],
+  previewDomain: 'anteprima.sito.example',
+}
+const OWN_ORIGIN = 'https://www.sito.example'
+const json = { 'Content-Type': 'application/json' }
+
+function check(
+  headers: Record<string, string>,
+  {
+    method = 'POST',
+    pathname = '/api/contact',
+    appEnv = 'production' as AppEnv,
+    request = limits.request,
+  } = {},
+) {
+  const result = checkRequestHead(
+    { method, pathname, headers: new Headers(headers) },
+    { request, site, appEnv },
+  )
+  return result.ok ? 'ok' : result.reason
+}
+
+describe('origine', () => {
+  it('ammette solo i domini del sito, con corrispondenza esatta', () => {
+    expect(check({ ...json, Origin: OWN_ORIGIN })).toBe('ok')
+    expect(check({ ...json, Origin: 'https://sito.example' })).toBe('ok')
+    for (const origin of [
+      'https://altro.example',
+      'http://www.sito.example',
+      'https://www.sito.example.evil.example',
+      'https://www.sito.example:8443',
+      'https://evil-www.sito.example',
+      'null',
+      '',
+    ]) {
+      expect(check({ ...json, Origin: origin }), origin).toBe('origin')
+    }
+  })
+
+  it('senza Origin si affida a Sec-Fetch-Site: same-origin, altrimenti rifiuta', () => {
+    expect(check(json)).toBe('origin')
+    expect(check({ ...json, 'Sec-Fetch-Site': 'same-origin' })).toBe('ok')
+    expect(check({ ...json, 'Sec-Fetch-Site': 'same-site' })).toBe('origin')
+    expect(check({ ...json, 'Sec-Fetch-Site': 'cross-site' })).toBe('origin')
+    // Un Origin estraneo non è mai compensato dall'altra intestazione
+    expect(
+      check({ ...json, Origin: 'https://altro.example', 'Sec-Fetch-Site': 'same-origin' }),
+    ).toBe('origin')
+  })
+
+  it('ammette le origini locali solo in sviluppo e il dominio di anteprima solo in anteprima', () => {
+    for (const origin of ['http://localhost:3000', 'http://127.0.0.1:8787']) {
+      expect(isAllowedOrigin(origin, site, 'development')).toBe(true)
+      expect(isAllowedOrigin(origin, site, 'preview')).toBe(false)
+      expect(isAllowedOrigin(origin, site, 'production')).toBe(false)
+    }
+    expect(isAllowedOrigin('http://localhost.evil.example', site, 'development')).toBe(false)
+    expect(isAllowedOrigin('https://anteprima.sito.example', site, 'preview')).toBe(true)
+    expect(isAllowedOrigin('https://anteprima.sito.example', site, 'production')).toBe(false)
+  })
+
+  it('salta il controllo solo per gli endpoint esentati in modo esplicito', () => {
+    const request = {
+      ...limits.request,
+      endpoints: {
+        '/api/webhook': {
+          contentTypes: ['application/json' as const],
+          maxBodyBytes: 64 * 1024,
+          origin: { exempt: true as const, reason: 'Webhook autenticato con un segreto' },
+        },
+      },
+    }
+    expect(check(json, { pathname: '/api/webhook', request })).toBe('ok')
+    expect(check(json, { pathname: '/api/webhook/altro', request })).toBe('origin')
+  })
+})
+
+describe('metodo, tipo di contenuto e dimensione', () => {
+  const own = { Origin: OWN_ORIGIN }
+
+  it('controlla ogni metodo che modifica dati e rifiuta quelli sconosciuti', () => {
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+      expect(check(json, { method })).toBe('origin')
+    }
+    for (const method of ['GET', 'HEAD']) expect(check({}, { method })).toBe('ok')
+    for (const method of ['OPTIONS', 'TRACE', 'PROPFIND']) {
+      expect(check(own, { method })).toBe('method')
+    }
+  })
+
+  it('ammette solo i tipi dichiarati dall’endpoint', () => {
+    expect(check({ ...own, 'Content-Type': 'application/json; charset=utf-8' })).toBe('ok')
+    for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data']) {
+      expect(check({ ...own, 'Content-Type': type }), type).toBe('content_type')
+    }
+    expect(check(own)).toBe('content_type')
+    expect(check(own, { method: 'DELETE' })).toBe('ok')
+  })
+
+  it('rifiuta subito una dimensione dichiarata oltre il massimo dell’endpoint', () => {
+    const max = limits.request.endpoints['/api/contact']?.maxBodyBytes ?? 0
+    expect(check({ ...own, ...json, 'Content-Length': String(max) })).toBe('ok')
+    expect(check({ ...own, ...json, 'Content-Length': String(max + 1) })).toBe('body_size')
+  })
+})
+
+describe('regole per endpoint', () => {
+  const policy = (maxBodyBytes: number) => ({
+    contentTypes: ['application/json' as const],
+    maxBodyBytes,
+    origin: 'same-site' as const,
+  })
+  const request = {
+    defaults: policy(1),
+    endpoints: { '/api/a': policy(2), '/api/a/**': policy(3), '/api/a/b/**': policy(4) },
+  }
+
+  it.each([
+    ['/api/a', 2],
+    ['/api/a/', 2],
+    ['//api//a', 2],
+    ['/api/a/x', 3],
+    ['/api/a/b/c', 4],
+    ['/api/abc', 1],
+    ['/', 1],
+  ])('%s → %i', (pathname, maxBodyBytes) => {
+    expect(findEndpointPolicy(pathname, request).maxBodyBytes).toBe(maxBodyBytes)
+  })
+})
+
+describe('lettura del body', () => {
+  /** Body a pezzi, senza dimensione dichiarata: come una richiesta `chunked`. */
+  function chunked(chunks: number, size: number) {
+    let sent = 0
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (sent === chunks) return controller.close()
+          sent++
+          controller.enqueue(new Uint8Array(size).fill(sent))
+        },
+      },
+      { highWaterMark: 0 },
+    )
+    return { stream, sent: () => sent }
+  }
+
+  it('restituisce tutti i byte fino al massimo compreso', async () => {
+    const bytes = await readBodyWithin(chunked(4, 25).stream, 100)
+    expect(bytes).toHaveLength(100)
+    expect([bytes?.[0], bytes?.[99]]).toEqual([1, 4])
+    expect(await readBodyWithin(null, 100)).toHaveLength(0)
+  })
+
+  it('oltre il massimo si interrompe senza leggere il resto', async () => {
+    const body = chunked(1000, 30)
+    expect(await readBodyWithin(body.stream, 100)).toBeNull()
+    expect(body.sent()).toBe(4)
+  })
+})

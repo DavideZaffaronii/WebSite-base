@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { defineVitestProject } from '@nuxt/test-utils/config'
 import { defineConfig } from 'vitest/config'
 
@@ -5,7 +6,11 @@ export default defineConfig({
   test: {
     allowOnly: false,
     projects: [
-      { test: { name: 'unit', include: ['test/unit/**/*.test.ts'], environment: 'node' } },
+      {
+        // Nel Worker questo modulo lo crea modules/site/; qui si usa la configurazione di esempio
+        resolve: { alias: { '#site-server': resolve('test/helpers/site-server.ts') } },
+        test: { name: 'unit', include: ['test/unit/**/*.test.ts'], environment: 'node' },
+      },
       await defineVitestProject({
         test: {
           name: 'nuxt',

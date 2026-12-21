@@ -1,0 +1,115 @@
+import type { Unstable_Config } from 'wrangler'
+import { expectedWorkerNames, type Site } from '../../shared/site/site-schema.ts'
+import type { LimitsInput } from '../../shared/site/limits-schema.ts'
+
+/** Ambienti della base. Quelli in più, aggiunti da un progetto, passano gli stessi controlli. */
+export const LOCAL_ENV = ''
+export type WranglerEnvConfig = Pick<
+  Unstable_Config,
+  | 'name'
+  | 'vars'
+  | 'secrets'
+  | 'routes'
+  | 'ratelimits'
+  | 'durable_objects'
+  | 'r2_buckets'
+  | 'observability'
+  | 'workers_dev'
+>
+
+const BASE_SECRETS = ['ALTCHA_HMAC_KEY', 'LOG_HMAC_KEY']
+const SECRET_LIKE_NAME = /KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL/i
+/** Interruttori riservati ai test: si passano solo da riga di comando, mai da configurazione */
+const FORBIDDEN_VARS = ['TEST_HOOKS']
+
+function environmentProblems(env: string, config: WranglerEnvConfig, limits: LimitsInput) {
+  const problems: string[] = []
+  const vars = Object.keys(config.vars)
+
+  const appEnv = env === LOCAL_ENV ? 'development' : env
+  if (config.vars.APP_ENV !== appEnv) problems.push(`vars.APP_ENV deve essere "${appEnv}"`)
+  for (const name of vars.filter((name) => SECRET_LIKE_NAME.test(name))) {
+    problems.push(`vars.${name} sembra un segreto: usa \`wrangler secret put\` (docs/SEGRETI.md)`)
+  }
+  for (const name of vars.filter((name) => FORBIDDEN_VARS.includes(name))) {
+    problems.push(`vars.${name} serve solo ai test e non può stare in wrangler.jsonc`)
+  }
+
+  const required = config.secrets?.required ?? []
+  const expected =
+    config.vars.EMAIL_PROVIDER === 'brevo' ? [...BASE_SECRETS, 'BREVO_API_KEY'] : BASE_SECRETS
+  for (const name of expected.filter((name) => !required.includes(name))) {
+    problems.push(`secrets.required non contiene ${name}`)
+  }
+
+  const burst = config.ratelimits.find(({ name }) => name === 'BURST_LIMITER')
+  const { limit, periodSeconds } = limits.burst
+  if (burst?.simple.limit !== limit || burst.simple.period !== periodSeconds) {
+    problems.push(
+      `ratelimits.BURST_LIMITER deve coincidere con burst in site/limits.ts (${limit} ogni ${periodSeconds} secondi)`,
+    )
+  }
+  if (!config.durable_objects.bindings.some(({ name }) => name === 'LIMITER')) {
+    problems.push('manca il binding Durable Object LIMITER')
+  }
+  const media = config.r2_buckets.find(({ binding }) => binding === 'MEDIA')
+  if (media?.jurisdiction !== 'eu') {
+    problems.push('r2_buckets: MEDIA deve esistere con "jurisdiction": "eu"')
+  }
+  if (config.observability?.logs?.invocation_logs !== false) {
+    problems.push('observability.logs.invocation_logs deve essere false (docs/ANTI-ABUSO.md)')
+  }
+  return problems
+}
+
+const routePatterns = ({ routes }: WranglerEnvConfig) =>
+  (routes ?? []).map((route) => (typeof route === 'string' ? route : route.pattern))
+
+const duplicates = (values: (string | undefined)[]) =>
+  values.filter((value, index) => value !== undefined && values.indexOf(value) !== index)
+
+/** Incongruenze tra wrangler.jsonc (file statico) e la configurazione in `site/`. */
+export function findWranglerProblems(
+  configs: Record<string, WranglerEnvConfig>,
+  { site, limits }: { site: Site; limits: LimitsInput },
+): string[] {
+  const names = expectedWorkerNames(site.workerName)
+  const expectedNames: Record<string, string> = {
+    [LOCAL_ENV]: names.local,
+    production: names.production,
+    preview: names.preview,
+  }
+  const problems = Object.entries(configs).flatMap(([env, config]) => {
+    const own = environmentProblems(env, config, limits)
+    const expected = expectedNames[env]
+    if (expected && config.name !== expected) {
+      own.unshift(`name è "${config.name}", ma da site/site.ts deve essere "${expected}"`)
+    }
+    return own.map((problem) => `${env || 'primo livello (locale)'} → ${problem}`)
+  })
+
+  const { production, preview } = configs
+  if (!production) problems.push('manca env.production')
+  else if (!routePatterns(production).includes(site.domain)) {
+    problems.push(`production → routes deve contenere il dominio di site/site.ts (${site.domain})`)
+  }
+  if (preview) {
+    const patterns = routePatterns(preview)
+    if (patterns.includes(site.domain)) {
+      problems.push('preview → routes contiene il dominio di produzione')
+    }
+    if (site.previewDomain && !patterns.includes(site.previewDomain)) {
+      problems.push(`preview → routes deve contenere previewDomain (${site.previewDomain})`)
+    }
+  }
+
+  const all = Object.values(configs)
+  const shared = [
+    ...duplicates(all.flatMap(({ ratelimits }) => ratelimits.map((item) => item.namespace_id))),
+    ...duplicates(all.flatMap(({ r2_buckets }) => r2_buckets.map((item) => item.bucket_name))),
+  ]
+  if (shared.length > 0) {
+    problems.push(`valori condivisi tra ambienti diversi, che vanno separati: ${shared.join(', ')}`)
+  }
+  return problems
+}

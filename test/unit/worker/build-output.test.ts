@@ -1,0 +1,94 @@
+import { describe, expect, it, vi } from 'vitest'
+import { WORKERS_DEV_ORIGIN, mergeHeadersFile } from '../../../modules/worker/headers-file.ts'
+import { assertDurableExports } from '../../../modules/worker/index.ts'
+import { renderRootPage, renderRootScript } from '../../../modules/worker/root-page.ts'
+import { findDurableClasses } from '../../../scripts/lib/durable-classes.ts'
+
+describe('_headers', () => {
+  const headers = { 'X-Content-Type-Options': 'nosniff' }
+
+  it('aggiunge le intestazioni senza togliere le regole di Nitro', () => {
+    const content = mergeHeadersFile('/_nuxt/*\n  cache-control: public\n', {
+      headers,
+      noindexOrigins: [WORKERS_DEV_ORIGIN],
+    })
+    expect(content).toContain('/_nuxt/*\n  cache-control: public')
+    expect(content).toContain('/*\n  X-Content-Type-Options: nosniff')
+    expect(content).toContain('https://:worker.:account.workers.dev/*\n  X-Robots-Tag: noindex')
+  })
+
+  it('evita due durate di cache sullo stesso file', () => {
+    const current =
+      '/_nuxt/builds/*\n  cache-control: public, max-age=1\n/_nuxt/*\n  cache-control: x'
+    const content = mergeHeadersFile(current, { headers, noindexOrigins: [] })
+    expect(content).toContain('/_nuxt/builds/*\n  ! Cache-Control\n  cache-control: public')
+    expect(content).toContain('/_nuxt/*\n  cache-control: x')
+  })
+
+  it('si ferma se supera i limiti di Cloudflare', () => {
+    const long = { 'Content-Security-Policy': 'x'.repeat(2000) }
+    expect(() => mergeHeadersFile('', { headers: long, noindexOrigins: [] })).toThrow(/2000/)
+    const many = Array.from({ length: 100 }, (_, index) => `/p${index}\n  X-A: 1`).join('\n')
+    expect(() => mergeHeadersFile(many, { headers, noindexOrigins: [] })).toThrow(/101 regole/)
+  })
+})
+
+describe('classi Durable Object', () => {
+  const chunk = (exports: string[]) => ({
+    'index.mjs': { type: 'chunk', isEntry: true, exports },
+    'altro.mjs': { type: 'chunk', isEntry: false, exports: ['Limiter'] },
+  })
+
+  it('trova quelle in server/durable/', () => {
+    expect(findDurableClasses('.').map(({ className }) => className)).toContain('Limiter')
+  })
+
+  it('ferma il build se il punto d’ingresso non le esporta', () => {
+    const { generateBundle } = assertDurableExports(['Limiter'])
+    expect(() => generateBundle({}, chunk(['default', 'Limiter']))).not.toThrow()
+    expect(() => generateBundle({}, chunk(['default']))).toThrow(/Limiter/)
+    expect(() => generateBundle({}, {})).toThrow(/Limiter/)
+  })
+})
+
+describe('pagina "/" statica', () => {
+  const options = {
+    domain: 'www.sito.example',
+    projectName: 'Rossi & <Figli>',
+    locales: ['it', 'en'] as const,
+    defaultLocale: 'it' as const,
+  }
+
+  it('non ha script inline e senza JavaScript va alla lingua di default', () => {
+    const html = renderRootPage(options)
+    expect(html).not.toMatch(/<script(?![^>]*src=)/)
+    expect(html).toContain('<noscript><meta http-equiv="refresh" content="0; url=/it"></noscript>')
+    expect(html).toContain('Rossi &#38; &#60;Figli&#62;')
+    expect(html).toContain('hreflang="en" href="https://www.sito.example/en"')
+  })
+
+  function visit({ cookie = '', languages = ['de-DE'], search = '', hash = '' }) {
+    const document = { cookie }
+    const replace = vi.fn()
+    const run = new Function('document', 'navigator', 'location', renderRootScript(options))
+    run(document, { languages }, { search, hash, replace })
+    return { target: replace.mock.calls[0]?.[0], cookie: document.cookie }
+  }
+
+  it('al primo accesso usa la lingua del browser e la ricorda', () => {
+    const { target, cookie } = visit({ languages: ['de-DE', 'en-GB', 'it'], search: '?a=1' })
+    expect(target).toBe('/en?a=1')
+    expect(cookie).toBe('i18n_locale=en; Path=/; Max-Age=31536000; SameSite=Lax; Secure')
+  })
+
+  it('poi vale la scelta ricordata', () => {
+    const { target, cookie } = visit({ cookie: 'a=b; i18n_locale=it', languages: ['en-US'] })
+    expect(target).toBe('/it')
+    expect(cookie).toBe('a=b; i18n_locale=it')
+  })
+
+  it('ignora valori non previsti: niente redirect aperti', () => {
+    expect(visit({}).target).toBe('/it')
+    expect(visit({ cookie: 'i18n_locale=//evil.example' }).target).toBe('/it')
+  })
+})

@@ -12,8 +12,12 @@
   "scripts": {
     "dev": "nuxt dev --port ${DEV_PORT:-3000}",
     "build": "nuxt build",
+    "preview": "wrangler dev --env= --port ${WRANGLER_PORT:-8787} --inspector-port ${WRANGLER_INSPECTOR_PORT:-9229} --var MAILPIT_URL:http://127.0.0.1:${MAILPIT_HTTP_PORT:-8025}",
+    "deploy": "yarn build && wrangler deploy --env production",
+    "cf:types": "node scripts/cf-types.ts",
+    "cf:check": "node scripts/cf-check.ts",
     "postinstall": "nuxt prepare && node scripts/install-hooks.ts",
-    "lint": "eslint . && prettier --check .",
+    "lint": "eslint . && prettier --check . && node scripts/check-config.ts",
     "format": "eslint . --fix && prettier --write .",
     "typecheck": "nuxt typecheck",
     "test": "vitest run"

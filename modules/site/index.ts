@@ -3,9 +3,13 @@
  * pubblicabile e rende disponibile al browser solo ciò che è pubblico (`#build/site-public`).
  */
 import { resolve } from 'node:path'
-import { addTemplate, addTypeTemplate, defineNuxtModule, useLogger } from '@nuxt/kit'
-import { limitsSchema } from '../../shared/site/limits-schema.ts'
-import { companySchema } from '../../shared/site/company-schema.ts'
+import {
+  addServerTemplate,
+  addTemplate,
+  addTypeTemplate,
+  defineNuxtModule,
+  useLogger,
+} from '@nuxt/kit'
 import {
   findConfigProblems,
   findMissingLegalPages,
@@ -13,42 +17,21 @@ import {
   findWarnings,
   type RoutePage,
 } from './checks.ts'
-import { loadSiteConfig, type SiteConfig } from './load.ts'
+import { loadSiteConfig } from './load.ts'
+import { publicSiteData, serverSiteData } from './site-data.ts'
 
 const list = (items: string[]) => items.map((item) => `  - ${item}`).join('\n')
 
-/** Solo questi dati finiscono nel browser: niente destinatario del form, limiti o nomi interni. */
-function publicSiteData(config: SiteConfig) {
-  const { site, company } = config
-  const { content, form } = limitsSchema.parse(config.limits)
-  return {
-    company: companySchema.parse(company),
-    site: {
-      projectName: site.projectName,
-      domain: site.domain,
-      locales: site.locales,
-      defaultLocale: site.defaultLocale,
-      themeColor: site.themeColor,
-      policyVersion: site.policyVersion,
-      legalPages: site.legalPages,
-      thirdPartyServices: site.thirdPartyServices.map(({ id, name, category }) => ({
-        id,
-        name,
-        category,
-      })),
-    },
-    cookies: config.cookies,
-    formLimits: {
-      nameMaxLength: content.nameMaxLength,
-      emailMaxLength: content.emailMaxLength,
-      messageMaxLength: content.messageMaxLength,
-      maxLinks: content.maxLinks,
-      minSeconds: form.minSeconds,
-    },
-  }
-}
+const toModule = (data: object) =>
+  Object.entries(data)
+    .map(([name, value]) => `export const ${name} = ${JSON.stringify(value, null, 2)}`)
+    .join('\n')
 
-export type PublicSiteData = ReturnType<typeof publicSiteData>
+const toTypes = (data: object, type: string) =>
+  [
+    `import type { ${type} } from '../modules/site/site-data.ts'`,
+    ...Object.keys(data).map((name) => `export declare const ${name}: ${type}['${name}']`),
+  ].join('\n')
 
 export default defineNuxtModule({
   meta: { name: 'site' },
@@ -69,24 +52,30 @@ export default defineNuxtModule({
       if (changed.startsWith(`${config.dir}/`)) await nuxt.callHook('restart', { hard: true })
     })
 
-    const data = publicSiteData(config)
-    addTemplate({
-      filename: 'site-public.mjs',
-      getContents: () =>
-        Object.entries(data)
-          .map(([name, value]) => `export const ${name} = ${JSON.stringify(value, null, 2)}`)
-          .join('\n'),
-    })
+    const publicData = publicSiteData(config)
+    addTemplate({ filename: 'site-public.mjs', getContents: () => toModule(publicData) })
     addTypeTemplate({
       filename: 'site-public.d.ts',
-      getContents: () =>
-        [
-          "import type { PublicSiteData } from '../modules/site/index.ts'",
-          ...Object.keys(data).map(
-            (name) => `export declare const ${name}: PublicSiteData['${name}']`,
-          ),
-        ].join('\n'),
+      getContents: () => toTypes(publicData, 'PublicSiteData'),
     })
+
+    const serverData = serverSiteData(config)
+    addServerTemplate({ filename: '#site-server', getContents: () => toModule(serverData) })
+    addTypeTemplate(
+      {
+        filename: 'types/site-server.d.ts',
+        getContents: () =>
+          [
+            "declare module '#site-server' {",
+            "  import type { ServerSiteData } from '../../modules/site/site-data.ts'",
+            ...Object.keys(serverData).map(
+              (name) => `  export const ${name}: ServerSiteData['${name}']`,
+            ),
+            '}',
+          ].join('\n'),
+      },
+      { nitro: true, nuxt: true },
+    )
 
     for (const warning of findWarnings(config)) logger.warn(warning)
 

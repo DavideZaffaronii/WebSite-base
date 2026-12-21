@@ -1,0 +1,35 @@
+import { cspDirectives, securityHeaders } from '#site-server'
+import { serializeCsp } from '../../../shared/security/csp'
+import type { AppEnv } from '../app-env'
+
+export const CSP_HEADER = 'Content-Security-Policy'
+
+/** Intestazioni di ogni risposta del Worker. Gli hash servono solo alle pagine HTML. */
+export function buildSecurityHeaders(scriptHashes: readonly string[] = []): Record<string, string> {
+  return { ...securityHeaders, [CSP_HEADER]: serializeCsp(cspDirectives, scriptHashes) }
+}
+
+/**
+ * Ultimo passaggio su ogni risposta del Worker, comprese quelle che non passano da Nuxt (richieste
+ * rifiutate, file mancanti) e gli errori JSON, ai quali Nitro mette intestazioni proprie.
+ */
+export function finalizeResponse(pathname: string, response: Response, appEnv: AppEnv): Response {
+  // 101: passaggio a WebSocket, la risposta non si può ricreare
+  if (response.status === 101) return response
+  const result = new Response(response.body, response)
+  const isHtml = result.headers.get('Content-Type')?.startsWith('text/html') ?? false
+  for (const [name, value] of Object.entries(buildSecurityHeaders())) {
+    // La CSP di una pagina contiene già gli hash dei suoi script
+    if (name === CSP_HEADER && isHtml && result.headers.has(name)) continue
+    result.headers.set(name, value)
+  }
+  const isApi = pathname.startsWith('/api/')
+  if (isApi && (!response.ok || !result.headers.has('Cache-Control'))) {
+    result.headers.set('Cache-Control', 'no-store')
+  }
+  // Un file mancante non deve restare in cache un anno come se esistesse
+  if (pathname.startsWith('/_nuxt/') && !response.ok)
+    result.headers.set('Cache-Control', 'no-store')
+  if (appEnv === 'preview') result.headers.set('X-Robots-Tag', 'noindex')
+  return result
+}

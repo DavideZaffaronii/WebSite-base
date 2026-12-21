@@ -1,0 +1,93 @@
+{
+  // Configurazione del Worker. File statico: i nomi seguono `workerName` di site/site.ts e
+  // `yarn lint` controlla che coincidano. Nessun segreto qui: solo valori pubblici.
+  //
+  // Primo livello = SOLO sviluppo locale (yarn dev, yarn preview, test). Per pubblicare serve
+  // sempre `--env production` o `--env preview`: docs/DEPLOY.md.
+  //
+  // vars, secrets, durable_objects, r2_buckets e ratelimits NON si ereditano tra ambienti:
+  // ogni aggiunta va ripetuta in tutti e tre i blocchi.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "web-base-local",
+  "main": ".output/server/index.mjs",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "send_metrics": false,
+  "dependencies_instrumentation": { "enabled": false },
+  "workers_dev": false,
+  "preview_urls": false,
+
+  "assets": {
+    "directory": ".output/public",
+    "binding": "ASSETS",
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "none",
+  },
+
+  // Nei log finiscono solo gli eventi scritti dal codice: niente URL, intestazioni o IP
+  "observability": {
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false, "head_sampling_rate": 1 },
+    "traces": { "enabled": false },
+  },
+
+  // Classi Durable Object di server/durable/ (ereditate dagli ambienti).
+  // Dopo il primo deploy non si può tornare al vecchio blocco `migrations`.
+  "exports": {
+    "Limiter": { "type": "durable-object", "storage": "sqlite" },
+  },
+
+  // --- Sviluppo locale ---
+  "vars": { "APP_ENV": "development", "EMAIL_PROVIDER": "mailpit" },
+  "secrets": { "required": ["ALTCHA_HMAC_KEY", "LOG_HMAC_KEY"] },
+  "durable_objects": { "bindings": [{ "name": "LIMITER", "class_name": "Limiter" }] },
+  "ratelimits": [
+    { "name": "BURST_LIMITER", "namespace_id": "1000", "simple": { "limit": 20, "period": 60 } },
+  ],
+  "r2_buckets": [
+    { "binding": "MEDIA", "bucket_name": "web-base-media-local", "jurisdiction": "eu" },
+  ],
+  // Aggiunte del progetto (D1, altri bucket, cron…): da qui in poi
+
+  "env": {
+    // --- Produzione ---
+    "production": {
+      "name": "web-base",
+      "routes": [{ "pattern": "www.azienda.example", "custom_domain": true }],
+      "vars": { "APP_ENV": "production", "EMAIL_PROVIDER": "brevo" },
+      "secrets": { "required": ["ALTCHA_HMAC_KEY", "LOG_HMAC_KEY", "BREVO_API_KEY"] },
+      "durable_objects": { "bindings": [{ "name": "LIMITER", "class_name": "Limiter" }] },
+      "ratelimits": [
+        {
+          "name": "BURST_LIMITER",
+          "namespace_id": "1001",
+          "simple": { "limit": 20, "period": 60 },
+        },
+      ],
+      "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "web-base-media", "jurisdiction": "eu" }],
+      // Aggiunte del progetto: da qui in poi
+    },
+
+    // --- Anteprima (facoltativa) ---
+    "preview": {
+      "name": "web-base-preview",
+      // Con `previewDomain` in site/site.ts: [{ "pattern": "<previewDomain>", "custom_domain": true }]
+      "routes": [],
+      "workers_dev": true,
+      "vars": { "APP_ENV": "preview", "EMAIL_PROVIDER": "brevo" },
+      "secrets": { "required": ["ALTCHA_HMAC_KEY", "LOG_HMAC_KEY", "BREVO_API_KEY"] },
+      "durable_objects": { "bindings": [{ "name": "LIMITER", "class_name": "Limiter" }] },
+      "ratelimits": [
+        {
+          "name": "BURST_LIMITER",
+          "namespace_id": "1002",
+          "simple": { "limit": 20, "period": 60 },
+        },
+      ],
+      "r2_buckets": [
+        { "binding": "MEDIA", "bucket_name": "web-base-media-preview", "jurisdiction": "eu" },
+      ],
+      // Aggiunte del progetto: da qui in poi
+    },
+  },
+}

@@ -6,7 +6,7 @@ File temporaneo: viene cancellato con l'ultimo commit, prima del riepilogo final
 
 - [x] 1. Setup, lint, test, hook
 - [x] 2. `site/`, validazioni e blocchi del build
-- [ ] 3. Worker, Durable Object, intestazioni e CSP
+- [x] 3. Worker, Durable Object, intestazioni e CSP
 - [ ] 4. Immagini
 - [ ] 5. Segreti e `setup:dev`
 - [ ] 6. Consenso cookie
@@ -24,6 +24,11 @@ File temporaneo: viene cancellato con l'ultimo commit, prima del riepilogo final
 - `worker-src 'self'` senza `blob:` (ALTCHA `external` non lo richiede), più stretto del prompt.
 - `'unsafe-inline'` solo in `style-src-attr`, per `v-show` e `:style` renderizzati dal server.
 - `prettier` e ESLint convivono con una sola regola disattivata, senza `eslint-config-prettier`.
+- `exports` di Wrangler al posto di `migrations`, come consiglia la documentazione attuale.
+- Controllo del body in `server/worker-entry.ts`: Nitro legge tutto il contenuto prima di passarlo a h3.
+- Log degli errori riscritto (`server/error-handler.ts`): quello di Nitro riporta query string e messaggio.
+- `nuxt-security` non usato: gli hash richiedono poche righe e i valori restano solo in `site/security.ts`.
+- Tipi `ProcessEnv` generati da Wrangler rimossi: i segreti si leggono solo dai binding.
 
 ## In sospeso
 

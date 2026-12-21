@@ -34,9 +34,31 @@ export default defineNuxtConfig({
 
   compatibilityDate: '2026-12-01',
 
-  nitro: { output: { dir: `.output${variant}` } },
+  nitro: {
+    preset: 'cloudflare_module',
+    output: { dir: `.output${variant}` },
+    // main e assets sono in wrangler.jsonc: la configurazione generata da Nitro non ammette ambienti
+    cloudflare: { deployConfig: false },
+    prerender: {
+      // La base prerenderizza solo la homepage; i progetti aggiungono qui o in routeRules
+      routes: ['/robots.txt', ...site.locales.map((locale) => `/${locale}`)],
+      crawlLinks: false,
+      failOnError: true,
+      // it.html invece di it/index.html: /it risponde subito, senza redirect a /it/
+      autoSubfolderIndex: false,
+      // "/" dipende dalla lingua di chi visita: vedi rootPage in site/site.ts
+      ignore: [/^\/$/],
+    },
+  },
 
   vite: { plugins: [tailwindcss()] },
+
+  sitemap: {
+    // Creata al build, come file statici
+    zeroRuntime: true,
+    credits: false,
+    exclude: [/^\/$/],
+  },
 
   telemetry: false,
 

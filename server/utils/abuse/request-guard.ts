@@ -1,0 +1,112 @@
+/**
+ * Livello 0: controlli sulla richiesta prima di leggerne il contenuto. Vale per ogni richiesta che
+ * modifica dati, qualunque sia l'endpoint: lo applica server/worker-entry.ts, quindi nessun
+ * endpoint può dimenticarlo. Regole per endpoint: `request` in site/limits.ts.
+ */
+import type { EndpointPolicy, Limits } from '../../../shared/site/limits-schema'
+import type { Site } from '../../../shared/site/site-schema'
+import type { AppEnv } from '../app-env'
+
+export type RequestRejection = 'method' | 'origin' | 'content_type' | 'body_size'
+
+export interface RequestHead {
+  method: string
+  pathname: string
+  headers: Headers
+}
+
+export type GuardResult =
+  | { ok: true; policy: EndpointPolicy }
+  | { ok: false; status: 403 | 405 | 413 | 415; reason: RequestRejection }
+
+const READ_METHODS = ['GET', 'HEAD']
+const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE']
+const LOCAL_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/
+
+export const isReadMethod = (method: string) => READ_METHODS.includes(method)
+
+/** `/api/contact/` e `//api/contact` sono lo stesso endpoint di `/api/contact`. */
+export function normalizePathname(pathname: string): string {
+  return pathname.replace(/\/{2,}/g, '/').replace(/(?<=.)\/$/, '')
+}
+
+/** Regola del percorso esatto, poi quella `/**` più specifica, poi i valori predefiniti. */
+export function findEndpointPolicy(
+  pathname: string,
+  { defaults, endpoints }: Limits['request'],
+): EndpointPolicy {
+  const path = normalizePathname(pathname)
+  const exact = endpoints[path]
+  if (exact) return exact
+  const [match] = Object.entries(endpoints)
+    .filter(([pattern]) => pattern.endsWith('/**') && path.startsWith(pattern.slice(0, -2)))
+    .sort(([a], [b]) => b.length - a.length)
+  return match?.[1] ?? defaults
+}
+
+export function isAllowedOrigin(origin: string, site: Site, appEnv: AppEnv): boolean {
+  if (appEnv === 'development' && LOCAL_ORIGIN.test(origin)) return true
+  const domains = [site.domain, ...site.additionalDomains]
+  if (appEnv === 'preview' && site.previewDomain) domains.push(site.previewDomain)
+  return domains.some((domain) => origin === `https://${domain}`)
+}
+
+function hasTrustedOrigin(headers: Headers, site: Site, appEnv: AppEnv): boolean {
+  const origin = headers.get('Origin')
+  // Senza Origin decide il browser, che non lascia falsificare Sec-Fetch-Site alle pagine
+  if (origin === null) return headers.get('Sec-Fetch-Site') === 'same-origin'
+  return isAllowedOrigin(origin, site, appEnv)
+}
+
+export function checkRequestHead(
+  { method, pathname, headers }: RequestHead,
+  context: { request: Limits['request']; site: Site; appEnv: AppEnv },
+): GuardResult {
+  const policy = findEndpointPolicy(pathname, context.request)
+  if (isReadMethod(method)) return { ok: true, policy }
+  if (!WRITE_METHODS.includes(method)) return { ok: false, status: 405, reason: 'method' }
+
+  if (policy.origin === 'same-site' && !hasTrustedOrigin(headers, context.site, context.appEnv)) {
+    return { ok: false, status: 403, reason: 'origin' }
+  }
+
+  const contentType = headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() ?? ''
+  const mayBeEmpty = method === 'DELETE' && !contentType
+  if (!mayBeEmpty && !policy.contentTypes.some((allowed) => allowed === contentType)) {
+    return { ok: false, status: 415, reason: 'content_type' }
+  }
+
+  // Controllo rapido: la dimensione dichiarata può mancare o mentire, quella vera si conta leggendo
+  if (Number(headers.get('Content-Length') ?? 0) > policy.maxBodyBytes) {
+    return { ok: false, status: 413, reason: 'body_size' }
+  }
+  return { ok: true, policy }
+}
+
+/** Legge il body contando i byte ricevuti; oltre il massimo smette subito e restituisce null. */
+export async function readBodyWithin(
+  body: ReadableStream<Uint8Array> | null,
+  maxBytes: number,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!body) return new Uint8Array()
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => undefined)
+      return null
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
+}

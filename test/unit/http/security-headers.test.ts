@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest'
+import { resolveAppEnv } from '../../../server/utils/app-env.ts'
+import { describeError } from '../../../server/utils/http/describe-error.ts'
+import { finalizeResponse } from '../../../server/utils/http/security-headers.ts'
+import {
+  hashInlineScripts,
+  resolveCspDirectives,
+  serializeCsp,
+} from '../../../shared/security/csp.ts'
+import { security } from '../../../site/security.ts'
+
+describe('CSP', () => {
+  it('non ammette script inline o eval', () => {
+    const csp = serializeCsp(security.csp)
+    expect(csp).toMatch(/script-src 'self'(;|$)/)
+    expect(csp).not.toContain('unsafe-eval')
+    // Unica eccezione documentata: gli attributi style
+    expect(csp.match(/'unsafe-inline'/g)).toHaveLength(1)
+    expect(csp).toContain("style-src-attr 'unsafe-inline'")
+  })
+
+  it('si estende con i servizi attivi e il dominio delle immagini', () => {
+    const directives = resolveCspDirectives(security.csp, {
+      mediaOrigin: 'https://media.sito.example',
+      services: [
+        {
+          id: 'mappe',
+          name: 'Mappe',
+          category: 'preferences',
+          csp: {
+            'frame-src': ['https://mappe.example'],
+            'script-src': ['https://mappe.example'],
+          },
+        },
+      ],
+    })
+    expect(directives['img-src']).toEqual(["'self'", 'data:', 'https://media.sito.example'])
+    expect(directives['script-src']).toEqual(["'self'", 'https://mappe.example'])
+    expect(directives['frame-src']).toEqual(["'self'", 'https://mappe.example'])
+    expect(security.csp['script-src']).toEqual(["'self'"])
+  })
+
+  it('calcola gli hash dei soli script inline eseguibili', async () => {
+    const hashes = await hashInlineScripts([
+      '<script>alert(1)</script><script src="/a.js"></script>',
+      '<script type="application/json">{"a":1}</script>',
+      '<script type="importmap">{}</script>',
+    ])
+    expect(hashes).toHaveLength(2)
+    // printf 'alert(1)' | openssl dgst -sha256 -binary | base64
+    expect(hashes).toContain("'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='")
+  })
+})
+
+describe('intestazioni finali del Worker', () => {
+  const html = (headers: Record<string, string> = {}, status = 200) =>
+    new Response('x', { status, headers: { 'Content-Type': 'text/html', ...headers } })
+
+  it('le mette su ogni risposta e sostituisce quelle di Nitro negli errori JSON', () => {
+    const response = finalizeResponse(
+      '/api/x',
+      Response.json({}, { status: 500, headers: { 'Referrer-Policy': 'no-referrer' } }),
+      'production',
+    )
+    for (const [name, value] of Object.entries(security.headers)) {
+      expect(response.headers.get(name)).toBe(value)
+    }
+    expect(response.headers.get('Content-Security-Policy')).toBe(serializeCsp(security.csp))
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+  })
+
+  it('conserva la CSP con gli hash delle pagine HTML', () => {
+    const csp = "script-src 'self' 'sha256-abc'"
+    const response = finalizeResponse('/it', html({ 'Content-Security-Policy': csp }), 'production')
+    expect(response.headers.get('Content-Security-Policy')).toBe(csp)
+    expect(
+      finalizeResponse('/it', html(), 'production').headers.get('Content-Security-Policy'),
+    ).toBe(serializeCsp(security.csp))
+  })
+
+  it('non lascia in cache un file mancante', () => {
+    const cached = { 'Cache-Control': 'public, max-age=31536000, immutable' }
+    const missing = finalizeResponse('/_nuxt/a.js', html(cached, 404), 'production')
+    expect(missing.headers.get('Cache-Control')).toBe('no-store')
+    const found = finalizeResponse('/_nuxt/a.js', html(cached), 'production')
+    expect(found.headers.get('Cache-Control')).toBe(cached['Cache-Control'])
+  })
+
+  it('tiene fuori dai motori di ricerca solo l’anteprima', () => {
+    expect(finalizeResponse('/', html(), 'preview').headers.get('X-Robots-Tag')).toBe('noindex')
+    expect(finalizeResponse('/', html(), 'production').headers.has('X-Robots-Tag')).toBe(false)
+  })
+})
+
+describe('ambiente', () => {
+  it('se manca o è sconosciuto vale produzione', () => {
+    expect(resolveAppEnv('development')).toBe('development')
+    expect(resolveAppEnv('preview')).toBe('preview')
+    for (const value of [undefined, null, '', 'dev', 'Development', 'staging', 1, {}]) {
+      expect(resolveAppEnv(value)).toBe('production')
+    }
+  })
+})
+
+describe('describeError', () => {
+  it('non riporta mai il messaggio, che può contenere dati personali', () => {
+    const cause = new TypeError('utente mario@rossi.example non valido')
+    const result = describeError(new Error('mario@rossi.example', { cause }))
+    expect(result.type).toBe('TypeError')
+    expect(result.stack.length).toBeGreaterThan(0)
+    expect(JSON.stringify(result)).not.toContain('mario')
+    expect(describeError('mario@rossi.example')).toEqual({ type: 'string', stack: [] })
+  })
+})
