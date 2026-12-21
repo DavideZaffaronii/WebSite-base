@@ -120,7 +120,7 @@ async function startWorker(instance: Instance) {
       ...['--ip', '127.0.0.1', '--port', String(ports[name])],
       ...['--inspector-port', String(ports[`${name}Inspector`])],
       ...['--persist-to', persistTo],
-      ...Object.entries(vars).flatMap(([key, value]) => ['--var', `${key}:${value}`]),
+      ...vars.flatMap(([key, value]) => ['--var', `${key}:${value}`]),
     ],
     logFile,
   )

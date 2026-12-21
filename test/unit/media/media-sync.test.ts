@@ -86,7 +86,9 @@ describe('privacy', () => {
 describe('manifest', () => {
   it('coincide con quello committato, quindi con quello generato in CI', async () => {
     const { info } = await inspectSource(FIXTURE)
-    const committed = JSON.parse(readFileSync('site/media.json', 'utf8')) as MediaManifest
+    const committed = JSON.parse(
+      readFileSync('test/fixtures/site-example/media.json', 'utf8'),
+    ) as MediaManifest
     expect(committed.esempio).toMatchObject({ ...info })
   })
 

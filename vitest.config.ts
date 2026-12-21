@@ -2,6 +2,9 @@ import { resolve } from 'node:path'
 import { defineVitestProject } from '@nuxt/test-utils/config'
 import { defineConfig } from 'vitest/config'
 
+// Anche i componenti si provano con la configurazione fissa, non con i dati del progetto in site/
+process.env.SITE_DIR = 'test/fixtures/site-example'
+
 export default defineConfig({
   test: {
     allowOnly: false,

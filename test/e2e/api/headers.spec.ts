@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
+import { LOCAL_MEDIA_BASE, mediaKeys, type MediaManifest } from '../../../shared/site/media.ts'
 import { security } from '../../../site/security.ts'
 import { site } from '../../../site/site.ts'
 import { expect, test } from '../support/fixtures.ts'
@@ -37,6 +39,7 @@ const EXPECTED_DIFFERENCES = [
 ]
 
 const CSP = 'content-security-policy'
+const media = JSON.parse(readFileSync('site/media.json', 'utf8')) as MediaManifest
 const names = Object.keys(security.headers).map((name) => name.toLowerCase())
 
 /** Toglie gli hash, l'unica parte che può cambiare da una pagina all'altra. */
@@ -106,8 +109,11 @@ test('cache: lunga per i file con hash, mai per API ed errori', async ({ request
   const latest = (await request.get('/_nuxt/builds/latest.json')).headers()['cache-control']
   expect(latest?.match(/max-age/g)).toHaveLength(1)
   expect(latest).toContain('max-age=1,')
-  const image = /\/_media\/img\/[^\s"]+\/320\.avif/.exec(html)![0]
-  expect((await request.get(image)).headers()['cache-control']).toMatch(/immutable/)
+  for (const [name, image] of Object.entries(media).slice(0, 1)) {
+    const response = await request.get(`${LOCAL_MEDIA_BASE}/${mediaKeys(name, image)[0]!.key}`)
+    expect(response.status()).toBe(200)
+    expect(response.headers()['cache-control']).toMatch(/immutable/)
+  }
   expect((await request.get('/_nuxt/inesistente.js')).headers()['cache-control']).toBe('no-store')
   expect((await request.get('/api/inesistente')).headers()['cache-control']).toBe('no-store')
   const api = await postJson(request, '/api/challenge', { purpose: 'contact' })

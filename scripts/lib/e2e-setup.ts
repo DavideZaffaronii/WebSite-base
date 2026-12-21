@@ -28,7 +28,7 @@ export interface FakeReply {
 
 export interface E2eSetup {
   /** Variabili in più per ogni Worker. `fakeServices` è l'indirizzo dei finti servizi */
-  vars?: (instance: E2eInstance, urls: { fakeServices: string }) => Record<string, string>
+  vars?: (instance: E2eInstance, urls: { fakeServices: string }) => Partial<Record<string, string>>
   /** Risponde al posto di un servizio esterno; null = richiesta non prevista (404) */
   fakeService?: (request: FakeRequest) => FakeReply | null | Promise<FakeReply | null>
   /**
@@ -45,6 +45,7 @@ export function instanceVars(
   setup: E2eSetup,
   { name, env, vars }: E2eInstance & { vars: Record<string, string> },
   fakeServices: string,
-): Record<string, string> {
-  return { ...setup.vars?.({ name, env }, { fakeServices }), ...vars }
+): [name: string, value: string][] {
+  const all = { ...setup.vars?.({ name, env }, { fakeServices }), ...vars }
+  return Object.entries(all).filter((entry): entry is [string, string] => entry[1] !== undefined)
 }
