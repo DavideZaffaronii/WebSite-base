@@ -16,6 +16,7 @@
     "deploy": "yarn build && wrangler deploy --env production",
     "cf:types": "node scripts/cf-types.ts",
     "cf:check": "node scripts/cf-check.ts",
+    "media:sync": "node scripts/media-sync.ts",
     "postinstall": "nuxt prepare && node scripts/install-hooks.ts",
     "lint": "eslint . && prettier --check . && node scripts/check-config.ts",
     "format": "eslint . --fix && prettier --write .",

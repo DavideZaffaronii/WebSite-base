@@ -18,6 +18,11 @@ export const site = defineSite({
    * null = immagini servite dal Worker in locale: ammesso solo con i dati di esempio.
    */
   mediaDomain: null,
+  /**
+   * true = ridimensiona le immagini con Cloudflare Image Transformations invece di usare le varianti
+   * già pronte. Quota gratuita mensile limitata: leggi docs/IMMAGINI.md prima di attivarlo.
+   */
+  imageTransformations: false,
 
   locales: ['it', 'en'],
   defaultLocale: 'it',

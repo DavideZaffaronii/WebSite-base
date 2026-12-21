@@ -1,4 +1,4 @@
-import { site } from '#build/site-public'
+import { site } from '#site-public'
 
 /** Percorso di una pagina legale nella lingua corrente, letto da `site/site.ts`. */
 export function useLegalLink(page: string) {

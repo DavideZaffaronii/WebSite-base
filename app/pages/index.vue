@@ -11,6 +11,9 @@ useSeoMeta({ title: () => t('home.title'), description: () => t('home.descriptio
     <h1>{{ t('home.title') }}</h1>
     <p>{{ t('home.intro') }}</p>
 
+    <h2>{{ t('home.imageHeading') }}</h2>
+    <MediaImage name="esempio" sizes="(min-width: 768px) 640px, 100vw" priority />
+
     <h2>{{ t('home.companyHeading') }}</h2>
     <dl>
       <dt>{{ t('company.name') }}</dt>

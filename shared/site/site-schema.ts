@@ -60,6 +60,7 @@ export const siteSchema = z
     additionalDomains: z.array(hostname),
     previewDomain: hostname.nullable(),
     mediaDomain: hostname.nullable(),
+    imageTransformations: z.boolean(),
     locales: z.array(z.enum(LOCALES)).min(1),
     defaultLocale: z.enum(LOCALES),
     rootPage: z.enum(['worker', 'static']),

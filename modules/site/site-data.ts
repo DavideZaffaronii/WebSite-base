@@ -2,6 +2,7 @@ import { companySchema } from '../../shared/site/company-schema.ts'
 import { limitsSchema, type Limits, type Quota } from '../../shared/site/limits-schema.ts'
 import { LOCAL_MEDIA_BASE } from '../../shared/site/media-schema.ts'
 import { resolveCspDirectives } from '../../shared/security/csp.ts'
+import type { Site } from '../../shared/site/site-schema.ts'
 import type { limits as projectLimits } from '../../site/limits.ts'
 import type { SiteConfig } from './load.ts'
 
@@ -20,10 +21,18 @@ export function resolveMediaBase(
   return mediaDomain && env.MEDIA_LOCAL !== 'true' ? `https://${mediaDomain}` : LOCAL_MEDIA_BASE
 }
 
+/** In locale le trasformazioni di Cloudflare non esistono: si usano le varianti già pronte. */
+export const usesImageTransformations = ({
+  imageTransformations,
+  mediaDomain,
+}: Pick<Site, 'imageTransformations' | 'mediaDomain'>): boolean =>
+  imageTransformations && resolveMediaBase(mediaDomain) !== LOCAL_MEDIA_BASE
+
 /** Solo questi dati finiscono nel browser: niente destinatario del form, limiti o nomi interni. */
 export function publicSiteData(config: SiteConfig) {
   const { site, company } = config
   const { content, form } = limitsSchema.parse(config.limits)
+  const mediaBase = resolveMediaBase(site.mediaDomain)
   return {
     company: companySchema.parse(company),
     site: {
@@ -42,7 +51,8 @@ export function publicSiteData(config: SiteConfig) {
     },
     cookies: config.cookies,
     media: config.media,
-    mediaBase: resolveMediaBase(site.mediaDomain),
+    mediaBase,
+    imageTransformations: usesImageTransformations(site),
     formLimits: {
       nameMaxLength: content.nameMaxLength,
       emailMaxLength: content.emailMaxLength,

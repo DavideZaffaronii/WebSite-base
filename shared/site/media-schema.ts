@@ -19,7 +19,10 @@ export const mediaImageSchema = z.strictObject({
   alt: z.strictObject({ it: z.string(), en: z.string() }),
 })
 
-export const mediaManifestSchema = z.record(z.string(), mediaImageSchema)
+export const mediaManifestSchema = z.record(
+  z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'nome: solo minuscole, numeri e trattini'),
+  mediaImageSchema,
+)
 
 export type MediaImage = z.output<typeof mediaImageSchema>
 export type MediaManifest = z.output<typeof mediaManifestSchema>
@@ -27,6 +30,16 @@ export type MediaManifest = z.output<typeof mediaManifestSchema>
 /** Chiave dell'oggetto su R2. L'hash rende ogni versione immutabile. */
 export function mediaKey(name: string, hash: string, width: number, format: MediaFormat): string {
   return `img/${name}.${hash}/${width}.${format}`
+}
+
+/** Forma di una chiave valida: nessun altro oggetto può essere richiesto o cancellato. */
+export const MEDIA_KEY = /^img\/[a-z0-9]+(?:-[a-z0-9]+)*\.[0-9a-f]{16}\/\d+\.(avif|webp)$/
+
+/** Tutte le chiavi delle varianti di un'immagine. */
+export function mediaKeys(name: string, { hash, widths }: Pick<MediaImage, 'hash' | 'widths'>) {
+  return MEDIA_FORMATS.flatMap((format) =>
+    widths.map((width) => ({ key: mediaKey(name, hash, width, format), width, format })),
+  )
 }
 
 /** Immagini senza testo alternativo in una delle lingue. */

@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite'
 import { loadSiteConfig } from './modules/site/load'
+import { usesImageTransformations } from './modules/site/site-data'
 import { LOCALE_COOKIE_NAME } from './shared/site/cookies-schema'
 
 const { site } = await loadSiteConfig(import.meta.dirname)
@@ -63,6 +64,14 @@ export default defineNuxtConfig({
   telemetry: false,
 
   typescript: { strict: true, typeCheck: 'build' },
+
+  image: {
+    // Varianti già pronte su R2 (yarn media:sync): nessuna trasformazione a runtime
+    // Alternativa disattivata, si accende con imageTransformations in site/site.ts
+    provider: usesImageTransformations(site) ? 'cloudflare' : 'media',
+    providers: { media: { name: 'media', provider: '~/providers/media.ts' } },
+    cloudflare: { baseURL: '/' },
+  },
 
   // Solo font locali (public/fonts/): nessun download da servizi esterni
   fonts: {

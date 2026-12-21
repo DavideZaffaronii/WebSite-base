@@ -1,6 +1,6 @@
 /**
  * Collega la cartella `site/` all'app: ne controlla i dati, blocca il build se il sito non è
- * pubblicabile e rende disponibile al browser solo ciò che è pubblico (`#build/site-public`).
+ * pubblicabile e rende disponibile al browser solo ciò che è pubblico (`#site-public`).
  */
 import { resolve } from 'node:path'
 import {
@@ -27,11 +27,24 @@ const toModule = (data: object) =>
     .map(([name, value]) => `export const ${name} = ${JSON.stringify(value, null, 2)}`)
     .join('\n')
 
-const toTypes = (data: object, type: string) =>
-  [
-    `import type { ${type} } from '../modules/site/site-data.ts'`,
-    ...Object.keys(data).map((name) => `export declare const ${name}: ${type}['${name}']`),
-  ].join('\n')
+/** Tipi del modulo virtuale, visibili dall'app, dal server e dagli strumenti. */
+function addModuleTypes(
+  name: string,
+  filename: `${string}.d.ts`,
+  data: object,
+  type: 'PublicSiteData' | 'ServerSiteData',
+) {
+  // import() e non `import type`: dentro `declare module` un percorso relativo varrebbe `any`
+  const source = `import('../../modules/site/site-data.ts').${type}`
+  const members = Object.keys(data).map((key) => `  export const ${key}: ${source}['${key}']`)
+  addTypeTemplate(
+    {
+      filename,
+      getContents: () => [`declare module '${name}' {`, ...members, '}'].join('\n'),
+    },
+    { nuxt: true, nitro: true, node: true, shared: true },
+  )
+}
 
 export default defineNuxtModule({
   meta: { name: 'site' },
@@ -53,29 +66,16 @@ export default defineNuxtModule({
     })
 
     const publicData = publicSiteData(config)
-    addTemplate({ filename: 'site-public.mjs', getContents: () => toModule(publicData) })
-    addTypeTemplate({
-      filename: 'site-public.d.ts',
-      getContents: () => toTypes(publicData, 'PublicSiteData'),
+    const { dst } = addTemplate({
+      filename: 'site-public.mjs',
+      getContents: () => toModule(publicData),
     })
+    nuxt.options.alias['#site-public'] = dst
+    addModuleTypes('#site-public', 'types/site-public.d.ts', publicData, 'PublicSiteData')
 
     const serverData = serverSiteData(config)
     addServerTemplate({ filename: '#site-server', getContents: () => toModule(serverData) })
-    addTypeTemplate(
-      {
-        filename: 'types/site-server.d.ts',
-        getContents: () =>
-          [
-            "declare module '#site-server' {",
-            "  import type { ServerSiteData } from '../../modules/site/site-data.ts'",
-            ...Object.keys(serverData).map(
-              (name) => `  export const ${name}: ServerSiteData['${name}']`,
-            ),
-            '}',
-          ].join('\n'),
-      },
-      { nitro: true, nuxt: true },
-    )
+    addModuleTypes('#site-server', 'types/site-server.d.ts', serverData, 'ServerSiteData')
 
     for (const warning of findWarnings(config)) logger.warn(warning)
 

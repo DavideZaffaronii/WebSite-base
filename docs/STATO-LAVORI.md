@@ -7,7 +7,7 @@ File temporaneo: viene cancellato con l'ultimo commit, prima del riepilogo final
 - [x] 1. Setup, lint, test, hook
 - [x] 2. `site/`, validazioni e blocchi del build
 - [x] 3. Worker, Durable Object, intestazioni e CSP
-- [ ] 4. Immagini
+- [x] 4. Immagini
 - [ ] 5. Segreti e `setup:dev`
 - [ ] 6. Consenso cookie
 - [ ] 7. Modulo anti-abuso
@@ -29,6 +29,8 @@ File temporaneo: viene cancellato con l'ultimo commit, prima del riepilogo final
 - Log degli errori riscritto (`server/error-handler.ts`): quello di Nitro riporta query string e messaggio.
 - `nuxt-security` non usato: gli hash richiedono poche righe e i valori restano solo in `site/security.ts`.
 - Tipi `ProcessEnv` generati da Wrangler rimossi: i segreti si leggono solo dai binding.
+- `yarn media:sync --seed`: riempie il bucket locale per i test senza toccare il manifest; se la sorgente manca usa un segnaposto, così la CI delle derivate non dipende da `media/`.
+- `imageTransformations` in `site/site.ts` accende il provider `cloudflare` di @nuxt/image.
 
 ## In sospeso
 
