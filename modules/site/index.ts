@@ -57,7 +57,6 @@ export default defineNuxtModule({
       throw new Error(`Configurazione del progetto non valida:\n${list(problems)}`)
     }
 
-    nuxt.options.alias['#site'] = config.dir
     // In sviluppo una modifica in site/ riavvia il server da zero, così i dati vengono riletti
     nuxt.options.watch.push(config.dir)
     nuxt.hook('builder:watch', async (_event, path) => {

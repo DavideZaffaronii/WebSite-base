@@ -4,13 +4,13 @@
  * compare il suo nome, mai il valore.
  *
  * Esempio:
- *   export const projectEnvSchema = z.object({
+ *   import { z } from 'zod'
+ *
+ *   export const projectEnv = {
  *     BETTER_AUTH_SECRET: z.string().min(32),
- *   })
+ *   }
  *
  * Ogni nuovo segreto va aggiunto anche in .dev.vars.example, in `secrets.required` di
  * wrangler.jsonc e in docs/SEGRETI.md.
  */
-import { z } from 'zod'
-
-export const projectEnvSchema = z.object({})
+export const projectEnv = {}

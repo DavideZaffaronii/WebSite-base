@@ -8,7 +8,12 @@ export default defineConfig({
     projects: [
       {
         // Nel Worker questo modulo lo crea modules/site/; qui si usa la configurazione di esempio
-        resolve: { alias: { '#site-server': resolve('test/helpers/site-server.ts') } },
+        resolve: {
+          alias: {
+            '#site-server': resolve('test/helpers/site-server.ts'),
+            '#site': resolve('site'),
+          },
+        },
         test: { name: 'unit', include: ['test/unit/**/*.test.ts'], environment: 'node' },
       },
       await defineVitestProject({

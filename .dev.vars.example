@@ -1,0 +1,22 @@
+# Segreti per lo sviluppo locale. NON scrivere valori qui: questo file è nel repository.
+#
+#   yarn setup:dev    crea .dev.vars da questo file e genera i valori segnati con @generate,
+#                     senza mostrarli e senza toccare un .dev.vars già esistente
+#
+# Valori diversi in ogni ambiente. In produzione si usa `wrangler secret put … --env production`.
+# Elenco completo, dove si ottengono e come si ruotano: docs/SEGRETI.md
+
+# --- Base comune ---
+
+# Firma le challenge ALTCHA e i token del form
+# @generate
+ALTCHA_HMAC_KEY=
+
+# Nasconde IP ed email nei log e nei contatori anti-abuso
+# @generate
+LOG_HMAC_KEY=
+
+# Chiave API di Brevo. In locale non serve: le email vanno a Mailpit
+BREVO_API_KEY=
+
+# --- Segreti del progetto: aggiungili da qui in poi ---

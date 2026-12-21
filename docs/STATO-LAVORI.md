@@ -8,7 +8,7 @@ File temporaneo: viene cancellato con l'ultimo commit, prima del riepilogo final
 - [x] 2. `site/`, validazioni e blocchi del build
 - [x] 3. Worker, Durable Object, intestazioni e CSP
 - [x] 4. Immagini
-- [ ] 5. Segreti e `setup:dev`
+- [x] 5. Segreti e `setup:dev`
 - [ ] 6. Consenso cookie
 - [ ] 7. Modulo anti-abuso
 - [ ] 8. Email e form di contatto
@@ -31,6 +31,7 @@ File temporaneo: viene cancellato con l'ultimo commit, prima del riepilogo final
 - Tipi `ProcessEnv` generati da Wrangler rimossi: i segreti si leggono solo dai binding.
 - `yarn media:sync --seed`: riempie il bucket locale per i test senza toccare il manifest; se la sorgente manca usa un segnaposto, così la CI delle derivate non dipende da `media/`.
 - `imageTransformations` in `site/site.ts` accende il provider `cloudflare` di @nuxt/image.
+- Segreti letti solo dai binding del Worker (`server/utils/env.ts`), non da `runtimeConfig`: nomi identici ovunque e impossibile metterli in `public`.
 
 ## In sospeso
 

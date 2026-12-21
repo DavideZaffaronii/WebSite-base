@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(**/.dev.vars)",
+      "Read(**/.dev.vars.[!e]*)",
+      "Read(**/.env)",
+      "Read(**/.env.[!e]*)",
+      "Read(**/*.pem)",
+      "Read(**/*.p8)",
+      "Read(**/*.key)",
+      "Bash(*.dev.vars)",
+      "Bash(*.dev.vars *)",
+      "Bash(*.dev.vars\"*)",
+      "Bash(*.dev.vars'*)",
+      "Bash(*.dev.vars.production*)",
+      "Bash(*.dev.vars.preview*)",
+      "Bash(*.dev.vars.local*)",
+      "Bash(*.dev.vars\\**)",
+      "Bash(* .env)",
+      "Bash(* .env *)",
+      "Bash(*/.env)",
+      "Bash(*/.env *)",
+      "Bash(*.env.production*)",
+      "Bash(*.env.preview*)",
+      "Bash(*.env.local*)",
+      "Bash(*.pem)",
+      "Bash(*.pem *)",
+      "Bash(*.p8)",
+      "Bash(*.p8 *)",
+      "Bash(*.key)",
+      "Bash(*.key *)",
+      "Bash(printenv)",
+      "Bash(printenv *)",
+      "Bash(env)",
+      "Bash(env | *)",
+      "Bash(export -p*)",
+      "Bash(declare -x*)"
+    ]
+  }
+}
