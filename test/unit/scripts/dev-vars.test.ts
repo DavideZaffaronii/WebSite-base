@@ -23,8 +23,9 @@ describe('.dev.vars', () => {
   it('genera solo i valori segnati, tutti diversi', () => {
     let count = 0
     const content = fillGeneratedValues(example, () => `valore-${++count}`)
-    expect(content).toContain('ALTCHA_HMAC_KEY=valore-1')
-    expect(content).toContain('LOG_HMAC_KEY=valore-2')
+    expect(content).toMatch(/^ALTCHA_HMAC_KEY=valore-\d+$/m)
+    expect(content).toMatch(/^LOG_HMAC_KEY=valore-\d+$/m)
+    expect(count).toBe(generatedNames(example).length)
     expect(content).toMatch(/^BREVO_API_KEY=$/m)
     const [first, second] = [fillGeneratedValues(example), fillGeneratedValues(example)]
     expect(first === second).toBe(false)
@@ -32,7 +33,11 @@ describe('.dev.vars', () => {
 
   it('distingue le variabili vuote e quelle da generare', () => {
     expect(emptyVariables('A=\nB=x\n# C=\nD= ')).toEqual(['A', 'D'])
-    expect(generatedNames(example)).toEqual(['ALTCHA_HMAC_KEY', 'LOG_HMAC_KEY'])
+    expect(generatedNames('# @generate\nA=\nB=\n# commento\n# @generate\nC=')).toEqual(['A', 'C'])
+    // Un progetto può aggiungerne altre
+    expect(generatedNames(example)).toEqual(
+      expect.arrayContaining(['ALTCHA_HMAC_KEY', 'LOG_HMAC_KEY']),
+    )
   })
 
   it('non sostituisce un valore già presente', () => {

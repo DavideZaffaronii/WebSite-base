@@ -17,7 +17,8 @@ const secret = z.string().min(32)
 const LOCAL_URL = /^http:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}$/
 const localUrl = z.string().regex(LOCAL_URL)
 
-const TEST_VARIABLES = ['TEST_HOOKS', 'TEST_DOH_URL', 'TEST_BREVO_URL'] as const
+/** Riservate ai test, comprese quelle aggiunte da un progetto: fuori dallo sviluppo non sono ammesse */
+const TEST_VARIABLE = /^TEST_/
 
 const envSchema = z
   .object({
@@ -38,10 +39,7 @@ const envSchema = z
     const reject = (name: string) =>
       context.addIssue({ code: 'custom', path: [name], message: 'non ammessa in questo ambiente' })
     // Un ambiente mancante o sconosciuto vale produzione
-    if (env.APP_ENV !== 'development') {
-      if (env.EMAIL_PROVIDER !== 'brevo') reject('EMAIL_PROVIDER')
-      for (const name of TEST_VARIABLES) if (env[name] !== undefined) reject(name)
-    }
+    if (env.APP_ENV !== 'development' && env.EMAIL_PROVIDER !== 'brevo') reject('EMAIL_PROVIDER')
     if (env.EMAIL_PROVIDER === 'brevo' && !env.BREVO_API_KEY) reject('BREVO_API_KEY')
     if (env.ALTCHA_HMAC_KEY === env.LOG_HMAC_KEY) reject('LOG_HMAC_KEY')
   })
@@ -59,10 +57,16 @@ export class EnvError extends Error {
 }
 
 export function parseRuntimeEnv(source: Record<string, unknown>): RuntimeEnv {
-  const result = envSchema.safeParse({ ...source, APP_ENV: resolveAppEnv(source.APP_ENV) })
-  if (result.success) return result.data
+  const APP_ENV = resolveAppEnv(source.APP_ENV)
+  // Si controllano qui e non nello schema, che ignora le variabili che non conosce
+  const forbidden = Object.keys(source).filter(
+    (name) => APP_ENV !== 'development' && TEST_VARIABLE.test(name) && source[name] !== undefined,
+  )
+  const result = envSchema.safeParse({ ...source, APP_ENV })
+  if (result.success && forbidden.length === 0) return result.data
   // I messaggi di Zod possono citare il valore ricevuto: si usa solo il nome
-  const names = result.error.issues.map(({ path }) => String(path[0]))
+  const invalid = result.error?.issues.map(({ path }) => String(path[0])) ?? []
+  const names = [...forbidden, ...invalid]
   throw new EnvError([...new Set(names)])
 }
 

@@ -7,6 +7,8 @@ function build(extraEnv: Record<string, string>) {
   const env: Record<string, string | undefined> = {
     ...process.env,
     BUILD_VARIANT: 'blocked',
+    // Dati di esempio fissi: site/ in un progetto vero è già completo
+    SITE_DIR: 'test/fixtures/site-example',
   }
   delete env.ALLOW_EXAMPLE_DATA
   // Variabili di Vitest: farebbero credere a Nuxt di essere in un test
@@ -31,7 +33,7 @@ describe('yarn build senza ALLOW_EXAMPLE_DATA', () => {
     expect(result.status).not.toBe(0)
     expect(output).toContain('Build bloccato')
     expect(output).toContain('dati di esempio')
-    expect(output).toContain('/it/privacy (privacy)')
+    expect(output).toContain('/it/prova-privacy (privacy)')
     expect(existsSync('.output-blocked')).toBe(false)
   })
 })

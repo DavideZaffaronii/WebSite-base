@@ -59,7 +59,7 @@ Per ogni file: controlla formato e dimensioni; applica la rotazione della fotoca
 
 | Opzione               | Effetto                                                                                   |
 | --------------------- | ----------------------------------------------------------------------------------------- |
-| _(nessuna)_           | Bucket locale, usato da `yarn dev` e `yarn preview`                                       |
+| _(nessuna)_           | Bucket locale                                                                             |
 | `--remote`            | Bucket di produzione. Con `--env preview`, quello di anteprima                            |
 | `--dry-run`           | Mostra cosa farebbe, senza scrivere nulla                                                 |
 | `--prune`             | Elimina dal bucket le immagini non più nel manifest, dopo conferma (`--yes` negli script) |
@@ -68,7 +68,14 @@ Per ogni file: controlla formato e dimensioni; applica la rotazione della fotoca
 
 `--prune` tocca solo oggetti con la forma dei nomi creati dallo script. Eseguilo **dopo** il deploy e con `site/media.json` aggiornato (`git pull`): con un manifest vecchio eliminerebbe immagini ancora usate dal sito online.
 
-In locale, finché `mediaDomain` è vuoto, le immagini le serve il Worker da `/_media/…`. In produzione quella strada non esiste.
+Finché `mediaDomain` è vuoto, in locale le immagini le serve il Worker da `/_media/…`. In produzione quella strada non esiste.
+
+Quando `mediaDomain` è impostato, anche `yarn dev` e `yarn preview` mostrano le immagini **pubblicate**: così chi lavora al progetto le vede senza avere gli originali. Per vedere quelle appena preparate e non ancora pubblicate:
+
+```sh
+MEDIA_LOCAL=true yarn dev
+MEDIA_LOCAL=true ALLOW_EXAMPLE_DATA=true yarn preview    # solo per provare: questo build non va pubblicato
+```
 
 ## Preparare la produzione
 
@@ -108,4 +115,4 @@ Può servire se le dimensioni necessarie non sono note in anticipo. Per attivarl
 2. Tra le origini consentite aggiungi `mediaDomain`.
 3. `site/site.ts`: `imageTransformations: true`.
 
-Il piano gratuito comprende 5.000 trasformazioni uniche al mese: ogni combinazione di immagine, larghezza e formato conta una volta. Oltre, le nuove combinazioni danno errore finché non inizia il mese dopo. In locale si continuano a usare le varianti pronte.
+Il piano gratuito comprende 5.000 trasformazioni uniche al mese: ogni combinazione di immagine, larghezza e formato conta una volta. Oltre, le nuove combinazioni danno errore finché non inizia il mese dopo. In `yarn dev` si continuano a usare le varianti pronte; `yarn preview` è un build di produzione, quindi chiede le trasformazioni, che in locale non esistono: provalo con `MEDIA_LOCAL=true` come sopra.

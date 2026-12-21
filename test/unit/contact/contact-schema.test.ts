@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createContactSchema } from '../../../shared/schemas/contact.ts'
 import { countLinks, hasOnlyLinks } from '../../../shared/text.ts'
-import { limits } from '../../../site/limits.ts'
+import { limits } from '../../fixtures/site-example/limits.ts'
 
 const schema = createContactSchema(limits.content)
 const valid = {

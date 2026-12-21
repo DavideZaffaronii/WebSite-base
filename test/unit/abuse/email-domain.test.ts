@@ -4,7 +4,7 @@ import {
   hasMailServer,
   toPublicHostname,
 } from '../../../server/utils/abuse/email-domain.ts'
-import { limits } from '../../../site/limits.ts'
+import { limits } from '../../fixtures/site-example/limits.ts'
 
 const config = { ...limits.emailDomain, blockedDomains: ['spam.example'] }
 

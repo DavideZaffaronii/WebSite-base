@@ -7,8 +7,8 @@ import {
 } from '../../../server/utils/abuse/request-guard.ts'
 import type { AppEnv } from '../../../server/utils/app-env.ts'
 import { limitsSchema } from '../../../shared/site/limits-schema.ts'
-import { limits as projectLimits } from '../../../site/limits.ts'
-import { site as projectSite } from '../../../site/site.ts'
+import { limits as projectLimits } from '../../fixtures/site-example/limits.ts'
+import { site as projectSite } from '../../fixtures/site-example/site.ts'
 
 const limits = limitsSchema.parse(projectLimits)
 const site = {

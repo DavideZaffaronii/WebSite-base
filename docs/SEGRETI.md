@@ -4,12 +4,13 @@ Un segreto è un valore che dà accesso a qualcosa: chiavi API, token, password,
 
 ## Regole
 
-1. **Mai** in un file committato, in `wrangler.jsonc`, nei log, in uno screenshot o **in chat con un agente AI**.
+1. **Mai** in un file committato, in `wrangler.jsonc`, nei log, nei messaggi d'errore, in uno screenshot o **in chat con un agente AI**.
 2. In locale stanno in `.dev.vars` (letto dal Worker) e `.env` (letto dagli script). Git ignora entrambi: nella repo ci sono solo `.dev.vars.example` e `.env.example`, senza valori.
 3. In produzione si inseriscono con `wrangler secret put`, **sempre con `--env`**. Senza, il segreto finirebbe sul Worker sbagliato.
 4. Valori **diversi per ogni ambiente**.
 5. Gli originali si conservano in un password manager, ad esempio [Bitwarden](https://bitwarden.com) (open source, gratuito). Le chiavi generate con i comandi qui sotto non serve conservarle: si rigenerano.
 6. Permessi minimi e, dove possibile, una scadenza.
+7. In CI solo tramite **GitHub Actions Secrets**, con permessi minimi e scadenza. Mai stamparne il valore, nemmeno trasformato (es. in base64), e mai elencare le variabili d'ambiente in un passo del workflow (`env`, `printenv`).
 
 **Per gli agenti AI:** non chiedere mai di incollare un segreto; non leggere, stampare o scrivere valori; quando ne serve uno, fermarsi e dare il comando con cui il titolare lo inserisce da solo; se se ne vede uno esposto, fermarsi e dirlo subito.
 
@@ -36,7 +37,7 @@ openssl rand -base64 32 | npx wrangler secret put ALTCHA_HMAC_KEY --env producti
 openssl rand -base64 32 | npx wrangler secret put LOG_HMAC_KEY --env production
 ```
 
-La chiave di Brevo va incollata quando il comando la chiede (mentre scrivi non si vede nulla, è normale):
+La chiave di Brevo va incollata quando il comando la chiede (al posto del valore compaiono degli asterischi):
 
 ```sh
 npx wrangler secret put BREVO_API_KEY --env production
@@ -75,7 +76,7 @@ Consideralo compromesso anche se il file è stato cancellato: la storia di git, 
 
 - **gitleaks** controlla ogni commit (hook) e tutta la storia in CI, con regole aggiuntive per le chiavi di Brevo e i file `.pem`/`.p8`. L'hook non va mai aggirato con `--no-verify`.
 - **`.claude/settings.json`** vieta agli agenti AI di leggere i file dei segreti, anche con comandi da terminale. È una rete in più e non copre ogni modo possibile di leggere un file: non sostituisce le regole.
-- **`yarn lint`** rifiuta in `wrangler.jsonc` le variabili con un nome da segreto.
+- **`yarn lint`** rifiuta in `wrangler.jsonc` le variabili con un nome da segreto. Se una è davvero pubblica (es. l'identificativo di una chiave) si dichiara in `publicVars` di `site/env.ts`.
 - **Un test** cerca nel codice inviato al browser i nomi e i valori dei segreti.
 - I segreti si leggono solo da `useRuntimeEnv(event)` (`server/utils/env.ts`), che li controlla con Zod. Non passano da `runtimeConfig`, quindi non possono finire per errore nella parte pubblica.
 

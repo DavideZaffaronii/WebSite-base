@@ -22,20 +22,38 @@ const SECRET_LIKE_NAME = /KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL/i
 /** Riservate ai test (TEST_HOOKS, TEST_*_URL): si passano solo da riga di comando */
 const TEST_VAR = /^TEST_/
 
-function environmentProblems(env: string, config: WranglerEnvConfig, limits: LimitsInput) {
+interface ProjectConfig {
+  site: Site
+  limits: LimitsInput
+  /** Da site/env.ts: variabili pubbliche con un nome da segreto */
+  publicVars: readonly string[]
+}
+
+function environmentProblems(
+  env: string,
+  config: WranglerEnvConfig,
+  { limits, publicVars }: ProjectConfig,
+) {
   const problems: string[] = []
   const vars = Object.keys(config.vars)
 
   const appEnv = env === LOCAL_ENV ? 'development' : env
   if (config.vars.APP_ENV !== appEnv) problems.push(`vars.APP_ENV deve essere "${appEnv}"`)
-  for (const name of vars.filter((name) => SECRET_LIKE_NAME.test(name))) {
-    problems.push(`vars.${name} sembra un segreto: si imposta come in docs/SEGRETI.md`)
+  for (const name of vars.filter(
+    (name) => SECRET_LIKE_NAME.test(name) && !publicVars.includes(name),
+  )) {
+    problems.push(
+      `vars.${name} sembra un segreto: si imposta come in docs/SEGRETI.md. Se non lo è, dichiaralo in publicVars di site/env.ts`,
+    )
+  }
+  const required = config.secrets?.required ?? []
+  for (const name of publicVars.filter((name) => required.includes(name))) {
+    problems.push(`${name} è in secrets.required: non può stare in publicVars di site/env.ts`)
   }
   for (const name of vars.filter((name) => TEST_VAR.test(name))) {
     problems.push(`vars.${name} serve solo ai test e non può stare in wrangler.jsonc`)
   }
 
-  const required = config.secrets?.required ?? []
   const expected =
     config.vars.EMAIL_PROVIDER === 'brevo' ? [...BASE_SECRETS, 'BREVO_API_KEY'] : BASE_SECRETS
   for (const name of expected.filter((name) => !required.includes(name))) {
@@ -77,8 +95,9 @@ const duplicates = (values: (string | undefined)[]) =>
 /** Incongruenze tra wrangler.jsonc (file statico) e la configurazione in `site/`. */
 export function findWranglerProblems(
   configs: Record<string, WranglerEnvConfig>,
-  { site, limits }: { site: Site; limits: LimitsInput },
+  project: ProjectConfig,
 ): string[] {
+  const { site } = project
   const names = expectedWorkerNames(site.workerName)
   const expectedNames: Record<string, string> = {
     [LOCAL_ENV]: names.local,
@@ -86,7 +105,7 @@ export function findWranglerProblems(
     preview: names.preview,
   }
   const problems = Object.entries(configs).flatMap(([env, config]) => {
-    const own = environmentProblems(env, config, limits)
+    const own = environmentProblems(env, config, project)
     const expected = expectedNames[env]
     if (expected && config.name !== expected) {
       own.unshift(`name è "${config.name}", ma da site/site.ts deve essere "${expected}"`)

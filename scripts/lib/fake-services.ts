@@ -1,8 +1,10 @@
 /**
  * Finti servizi esterni per i test e2e: resolver DNS e API di Brevo. I test non toccano Internet.
- * Sotto `/__test` si leggono le email ricevute e si simulano i guasti.
+ * Sotto `/__test` si leggono le email ricevute e si simulano i guasti. Quelli del progetto si
+ * aggiungono in test/e2e/project-setup.ts.
  */
 import { createServer, type IncomingMessage, type Server } from 'node:http'
+import type { E2eSetup } from './e2e-setup.ts'
 
 /** Come risponde il finto Brevo: accetta, rifiuta con errore 500 oppure non risponde mai */
 export type BrevoMode = 'ok' | 'error' | 'hang'
@@ -27,13 +29,17 @@ function dnsAnswer(domain: string) {
   return { Status: 0, Answer: [{ type: MX_RECORD, data: `10 mail.${domain}.` }] }
 }
 
-async function readJson<T>(request: IncomingMessage): Promise<T> {
+async function readText(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = []
   for await (const chunk of request) chunks.push(chunk as Buffer)
-  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as T
+  return Buffer.concat(chunks).toString('utf8')
 }
+const readJson = async <T>(request: IncomingMessage) => JSON.parse(await readText(request)) as T
 
-export function startFakeServices(port: number): Promise<Server> {
+export function startFakeServices(
+  port: number,
+  fakeService?: E2eSetup['fakeService'],
+): Promise<Server> {
   let mode: BrevoMode = 'ok'
   let emails: BrevoEmail[] = []
   /** Richieste di invio arrivate, comprese quelle a cui si risponde con un guasto */
@@ -41,8 +47,8 @@ export function startFakeServices(port: number): Promise<Server> {
 
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
-    const reply = (status: number, body: unknown) => {
-      response.writeHead(status, { 'Content-Type': 'application/json' })
+    const reply = (status: number, body: unknown, extra: Record<string, string> = {}) => {
+      response.writeHead(status, { 'Content-Type': 'application/json', ...extra })
       response.end(JSON.stringify(body))
     }
     const handle = async () => {
@@ -66,8 +72,20 @@ export function startFakeServices(port: number): Promise<Server> {
           emails = []
           attempts = 0
           return reply(200, {})
-        default:
-          return reply(404, {})
+        default: {
+          const { method = 'GET', headers } = request
+          const custom = await fakeService?.({
+            method,
+            url,
+            headers,
+            body: await readText(request),
+          })
+          if (!custom) return reply(404, {})
+          if (typeof custom.body !== 'string')
+            return reply(custom.status, custom.body, custom.headers)
+          response.writeHead(custom.status, custom.headers)
+          return response.end(custom.body)
+        }
       }
     }
     handle().catch(() => reply(400, {}))

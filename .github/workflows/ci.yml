@@ -80,7 +80,9 @@ jobs:
 
       - name: Build
         env:
-          ALLOW_EXAMPLE_DATA: 'true' # senza effetto quando site/company.ts contiene dati veri
+          # Solo per il template. In un sito vero TOGLI questo blocco `env`: lascia passare anche pagine
+          # legali e dominio delle immagini mancanti, che la CI deve invece segnalare
+          ALLOW_EXAMPLE_DATA: 'true'
         run: yarn build
 
       - name: Prova di deploy per ogni ambiente

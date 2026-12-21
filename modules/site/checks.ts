@@ -88,8 +88,17 @@ export function findMissingLegalPages(site: Site, pages: readonly RoutePage[]): 
 }
 
 /** Mancanze ammesse nel template, che però impediscono di pubblicare un sito vero. */
-export function findPublishBlockers(config: SiteConfig, missingLegalPages: string[]): string[] {
+export function findPublishBlockers(
+  config: SiteConfig,
+  missingLegalPages: string[],
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
   const blockers: string[] = []
+  if (env.SITE_DIR) {
+    blockers.push(
+      `SITE_DIR=${env.SITE_DIR}: una configurazione diversa da site/ serve solo ai test`,
+    )
+  }
   if (config.company.isExample) {
     blockers.push(
       'site/company.ts contiene ancora i dati di esempio: compilalo e imposta isExample: false',

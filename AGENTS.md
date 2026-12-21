@@ -20,7 +20,7 @@ Valgono per persone e agenti AI, in questa repo e in quelle derivate. Cosa conti
 Regole complete e procedura in caso di esposizione: [docs/SEGRETI.md](docs/SEGRETI.md).
 
 - Mai un segreto in file committati, `wrangler.jsonc`, codice, log, test o **chat**.
-- In locale solo `.dev.vars` e `.env`, generati da `yarn setup:dev` e ignorati da git. In produzione `wrangler secret put`, **sempre con `--env`**.
+- In locale solo `.dev.vars`, generato da `yarn setup:dev`, e `.env`, creato a mano solo per pubblicare le immagini. Git li ignora entrambi. In produzione `wrangler secret put`, **sempre con `--env`**.
 - Un agente non legge, non stampa e non chiede mai il valore di un segreto. Quando ne serve uno si ferma e dà il comando con cui il titolare lo inserisce da solo.
 - Un segreto nuovo si dichiara in `site/env.ts`, `wrangler.jsonc` e `docs/SEGRETI.md`. Sul server si legge con le funzioni di `server/utils/env.ts`, mai da `runtimeConfig.public`.
 - Se vedi un segreto esposto, fermati e dillo subito.
@@ -33,6 +33,13 @@ Regole complete e procedura in caso di esposizione: [docs/SEGRETI.md](docs/SEGRE
 - Mai indebolire, saltare o togliere un test per farlo passare. Se qualcosa non funziona, scrivilo.
 - Una dipendenza nuova va giustificata: licenza libera, mantenuta, senza script di installazione.
 - **Prima di usare una libreria controlla la documentazione della versione installata** (Context7, skill `documentation-lookup` o sito ufficiale), non la memoria: qui cambiano spesso Nuxt, Nitro, Wrangler, i18n, vanilla-cookieconsent, ALTCHA, Brevo e Cloudflare. Se contraddice una decisione del progetto, fermati e proponi l'alternativa più vicina.
+
+### Lavori lunghi (una repo nuova, una funzione che tocca molte parti)
+
+1. **Checkpoint prima di installare dipendenze**: mostra la struttura delle cartelle e l'elenco delle dipendenze con versione, licenza e motivo. Aspetta l'OK.
+2. **Lavora per fasi.** Ogni fase finisce con i test verdi e un commit.
+3. **Tieni aggiornato `docs/STATO-LAVORI.md`**: fasi fatte e da fare, decisioni minori, problemi aperti. Serve a riprendere se la sessione si interrompe. Si elimina con l'ultimo commit.
+4. **Chiudi con un riepilogo**: esito reale di ogni comando, cosa non funziona o non si è potuto verificare, decisioni minori, dipendenze aggiunte, cosa deve fare il titolare a mano.
 
 ## Quando fermarsi e chiedere
 

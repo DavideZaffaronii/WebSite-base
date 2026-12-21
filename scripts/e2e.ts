@@ -2,6 +2,7 @@
  * `yarn test:e2e`: prepara tutto, esegue i test sull'output compilato e quelli nel browser, poi ferma
  * ciò che ha avviato. Serve solo `yarn install` e `yarn playwright install chromium`.
  *
+ * Le aggiunte di un progetto (variabili, finti servizi, dati) vanno in test/e2e/project-setup.ts.
  * Usa Mailpit se è già in ascolto, altrimenti lo avvia. Dati e log in .wrangler/e2e/.
  *
  *   yarn test:e2e --skip-build               riusa l'ultimo build
@@ -11,7 +12,9 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import type { Server } from 'node:http'
+import { projectSetup } from '../test/e2e/project-setup.ts'
 import { localUrl, ports } from './lib/e2e-ports.ts'
+import { instanceVars, type E2eInstance } from './lib/e2e-setup.ts'
 import { startFakeServices } from './lib/fake-services.ts'
 import {
   isPortBusy,
@@ -63,10 +66,8 @@ async function startMailpit() {
   })
 }
 
-interface Instance {
-  name: 'main' | 'variant' | 'production'
+interface Instance extends E2eInstance {
   output: string
-  env: string
   vars: Record<string, string>
 }
 
@@ -103,7 +104,9 @@ const instances: Instance[] = [
   },
 ]
 
-async function startWorker({ name, output, env, vars }: Instance) {
+async function startWorker(instance: Instance) {
+  const { name, output, env } = instance
+  const vars = instanceVars(projectSetup, instance, fakeServices)
   const persistTo = `${STATE_DIR}/${name}`
   const logFile = `${STATE_DIR}/${name}.log`
   const worker = startProcess(
@@ -155,17 +158,19 @@ async function main() {
 
   rmSync(STATE_DIR, { recursive: true, force: true })
   mkdirSync(STATE_DIR, { recursive: true })
-  for (const { name } of instances) {
+  for (const { name, env } of instances) {
+    const persistTo = `${STATE_DIR}/${name}`
     await runNode(`Immagini di prova (${name})`, [
       'scripts/media-sync.ts',
       '--seed',
-      ...['--source', 'test/fixtures/media', '--persist-to', `${STATE_DIR}/${name}`],
+      ...['--source', 'test/fixtures/media', '--persist-to', persistTo],
     ])
+    await projectSetup.prepare?.({ name, env, persistTo })
   }
 
   console.log('\n▶ Avvio di Mailpit, finti servizi e Worker')
   await startMailpit()
-  const services: Server = await startFakeServices(ports.fakeServices)
+  const services: Server = await startFakeServices(ports.fakeServices, projectSetup.fakeService)
   try {
     await Promise.all(instances.map(startWorker))
     await run('Test nel browser', 'yarn', ['playwright', 'test', ...playwrightArgs])

@@ -4,7 +4,7 @@ import {
   isValidPartitaIva,
   isValidPersonalCodiceFiscale,
 } from '../../../shared/site/italian-codes.ts'
-import { company as example } from '../../../site/company.ts'
+import { company as example } from '../../fixtures/site-example/company.ts'
 
 const issuesOf = (changes: Partial<CompanyInput>) => {
   const result = companySchema.safeParse({ ...example, ...changes })

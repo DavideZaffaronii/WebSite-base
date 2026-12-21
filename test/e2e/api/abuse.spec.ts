@@ -101,14 +101,11 @@ test.describe('ALTCHA', () => {
     await expectInvalid(await submitContact(request, { envelope }))
   })
 
-  test('chiedere molte challenge le rende più difficili, poi scatta il limite', async ({
-    request,
-  }) => {
+  // L'aumento della difficoltà è verificato in test/unit/abuse/protected-handler.test.ts
+  test('chiederne molte di seguito fa scattare il limite delle raffiche', async ({ request }) => {
     const ip = randomIp()
     const statuses: number[] = []
-    // Oltre 20 al minuto fermerebbe prima il controllo delle raffiche
-    const { limit } = limits.quotas.challengePerIp.windows[0]
-    for (let index = 0; index <= Math.min(limit, limits.burst.limit); index++) {
+    for (let index = 0; index <= limits.burst.limit; index++) {
       const reply = await postJson(request, '/api/challenge', { purpose: 'contact' }, { ip })
       statuses.push(reply.status())
     }
@@ -144,7 +141,7 @@ test.describe('contenuto', () => {
       { message: 'https://a.test https://b.test https://c.test https://d.test testo' },
     ],
     ['solo link', { message: 'https://a.test' }],
-    ['messaggio troppo lungo', { message: 'a'.repeat(5001) }],
+    ['messaggio troppo lungo', { message: 'a'.repeat(limits.content.messageMaxLength + 1) }],
     ['dominio senza server di posta', { email: 'anna@senza-posta.test' }],
     ['dominio che dichiara di non ricevere email', { email: 'anna@mx-nullo.test' }],
     ['dominio inesistente', { email: 'anna@inesistente.test' }],
@@ -178,19 +175,22 @@ test.describe('limiti', () => {
         headers: { 'X-Forwarded-For': `198.51.100.${index}`, 'X-Real-IP': `198.51.100.${index}` },
         offsetMs,
       })
-    for (let index = 1; index <= 3; index++) await expectReply(await send(index), 200, SUCCESS)
-    await expectLimited(await send(4))
+    const { limit, seconds } = limits.quotas.contactPerIp.windows[0]
+    for (let index = 1; index <= limit; index++) await expectReply(await send(index), 200, SUCCESS)
+    await expectLimited(await send(limit + 1))
     // Passata la finestra si può scrivere di nuovo
-    await expectReply(await send(5, 11 * MINUTE), 200, SUCCESS)
+    await expectReply(await send(limit + 2, seconds * 1000 + MINUTE), 200, SUCCESS)
   })
 
   test('per indirizzo: maiuscole e alias condividono il limite', async ({ request }) => {
     const [name, domain] = randomEmail().split('@')
-    for (const local of [name!.toUpperCase(), name, `${name}+1`]) {
+    const { limit } = limits.quotas.contactPerSender.windows[0]
+    for (let index = 0; index < limit; index++) {
+      const local = [name!.toUpperCase(), name][index] ?? `${name}+${index}`
       const contact = { email: `${local}@${domain}` }
       await expectReply(await submitContact(request, { contact }), 200, SUCCESS)
     }
-    const contact = { email: `${name}+2@${domain}` }
+    const contact = { email: `${name}+altro@${domain}` }
     await expectLimited(await submitContact(request, { contact }))
     await expectReply(
       await submitContact(request, { contact, offsetMs: DAY + MINUTE }),

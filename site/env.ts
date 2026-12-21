@@ -14,3 +14,11 @@
  * wrangler.jsonc e in docs/SEGRETI.md.
  */
 export const projectEnv = {}
+
+/**
+ * Variabili NON segrete di wrangler.jsonc il cui nome sembra quello di un segreto (contiene KEY,
+ * TOKEN…): senza questa dichiarazione `yarn lint` le rifiuta. Mai un segreto vero.
+ *
+ * Esempio, l'identificativo pubblico di una chiave: ['APPLE_KEY_ID']
+ */
+export const publicVars: string[] = []

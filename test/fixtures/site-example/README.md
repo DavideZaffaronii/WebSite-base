@@ -1,0 +1,1 @@
+Configurazione di esempio **fissa**, usata dai test al posto di `site/`: così continuano a valere quando un progetto inserisce i propri dati e cambia i limiti. Quote, endpoint e scopi aggiunti dal progetto in `site/limits.ts` restano disponibili anche qui.

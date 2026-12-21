@@ -4,6 +4,7 @@ import { findWranglerProblems } from '../../../scripts/lib/wrangler-config.ts'
 import { readGzipSize } from '../../../scripts/lib/worker-size.ts'
 import type { LimitsInput } from '../../../shared/site/limits-schema.ts'
 import { limits } from '../../../site/limits.ts'
+import { publicVars } from '../../../site/env.ts'
 import { site } from '../../../site/site.ts'
 
 const configs = readWranglerConfigs()
@@ -14,10 +15,15 @@ function problemsAfter(
   change: (configs: Configs) => void,
   siteChanges = {},
   projectLimits: LimitsInput = limits,
+  declaredVars: string[] = publicVars,
 ) {
   const copy = structuredClone(configs)
   change(copy)
-  const project = { site: { ...site, ...siteChanges }, limits: projectLimits }
+  const project = {
+    site: { ...site, ...siteChanges },
+    limits: projectLimits,
+    publicVars: declaredVars,
+  }
   return findWranglerProblems(copy, project).join('\n')
 }
 
@@ -55,6 +61,18 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     expect(problems).toContain('production → vars.BREVO_API_KEY sembra un segreto')
     expect(problems).toContain('preview → vars.TEST_HOOKS')
     expect(problems).toContain('production → vars.TEST_BREVO_URL')
+  })
+
+  it('accetta una variabile pubblica con un nome da segreto solo se è dichiarata', () => {
+    const addKeyId = (all: Configs) => {
+      all.production!.vars.PROVA_KEY_ID = 'ABC123'
+    }
+    expect(problemsAfter(addKeyId)).toContain('vars.PROVA_KEY_ID sembra un segreto')
+    expect(problemsAfter(addKeyId, {}, limits, [...publicVars, 'PROVA_KEY_ID'])).toBe('')
+    // Dichiarare pubblico un segreto vero è un errore
+    expect(problemsAfter(() => undefined, {}, limits, [...publicVars, 'LOG_HMAC_KEY'])).toContain(
+      'LOG_HMAC_KEY è in secrets.required',
+    )
   })
 
   it('segnala un limite di raffiche proprio di un endpoint che manca in un ambiente', () => {
@@ -104,8 +122,9 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
       all.preview!.r2_buckets = structuredClone(all.production!.r2_buckets)
       all.preview!.ratelimits = structuredClone(all.production!.ratelimits)
     })
-    expect(problems).toContain('web-base-media')
-    expect(problems).toContain('1001')
+    const { r2_buckets, ratelimits } = configs.production!
+    expect(problems).toContain(r2_buckets[0]!.bucket_name)
+    expect(problems).toContain(ratelimits[0]!.namespace_id)
   })
 })
 

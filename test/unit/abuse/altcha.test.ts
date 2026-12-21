@@ -6,7 +6,7 @@ import {
 } from '../../../server/utils/abuse/altcha.ts'
 import { issueFormToken, verifyFormToken } from '../../../server/utils/abuse/form-token.ts'
 import { limitsSchema } from '../../../shared/site/limits-schema.ts'
-import { limits as projectLimits } from '../../../site/limits.ts'
+import { limits as projectLimits } from '../../fixtures/site-example/limits.ts'
 import { solveAltcha } from '../../helpers/altcha.ts'
 
 const SECRET = 'segreto-altcha-di-prova'

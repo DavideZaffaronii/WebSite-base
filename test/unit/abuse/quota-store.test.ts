@@ -5,7 +5,7 @@ import {
   QuotaUnavailableError,
   openDurableQuotas,
 } from '../../../server/utils/abuse/quota-store.ts'
-import { limits } from '../../../site/limits.ts'
+import { limits } from '../../fixtures/site-example/limits.ts'
 import { fakeNamespace } from '../../helpers/worker.ts'
 
 describe('giurisdizione dei Durable Object', () => {

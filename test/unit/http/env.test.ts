@@ -62,6 +62,10 @@ describe('variabili d’ambiente', () => {
         expect(rejected({ ...env, TEST_BREVO_URL: 'http://127.0.0.1:1' })).toEqual([
           'TEST_BREVO_URL',
         ])
+        // Anche quelle di un progetto, che la base non conosce
+        expect(rejected({ ...env, TEST_ALTRO_URL: 'http://127.0.0.1:1' })).toEqual([
+          'TEST_ALTRO_URL',
+        ])
         expect(rejected({ ...env, EMAIL_PROVIDER: 'mailpit' })).toEqual(['EMAIL_PROVIDER'])
         expect(rejected({ ...env, EMAIL_PROVIDER: 'console' })).toEqual(['EMAIL_PROVIDER'])
       })

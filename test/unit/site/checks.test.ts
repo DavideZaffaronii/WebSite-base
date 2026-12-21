@@ -6,6 +6,8 @@ import {
   findWarnings,
 } from '../../../modules/site/checks.ts'
 import { resolveSiteDir } from '../../../modules/site/load.ts'
+import { resolveMediaBase, usesImageTransformations } from '../../../modules/site/site-data.ts'
+import { LOCAL_MEDIA_BASE } from '../../../shared/site/media.ts'
 import { exampleConfig as config } from '../../helpers/site-config.ts'
 
 const legalPaths = Object.values(config.site.legalPages).flatMap(({ it, en }) => [it, en])
@@ -108,11 +110,17 @@ describe('findPublishBlockers', () => {
   }
 
   it('non blocca un sito completo', () => {
-    expect(findPublishBlockers(ready, [])).toEqual([])
+    expect(findPublishBlockers(ready, [], {})).toEqual([])
   })
 
   it('blocca dati di esempio, pagine legali mancanti e dominio delle immagini assente', () => {
-    expect(findPublishBlockers(config, ['/it/privacy (privacy)'])).toHaveLength(3)
+    expect(findPublishBlockers(config, ['/it/privacy (privacy)'], {})).toHaveLength(3)
+  })
+
+  it('blocca un build con una configurazione diversa da site/, anche se completa', () => {
+    expect(findPublishBlockers(ready, [], { SITE_DIR: 'altro' })).toEqual([
+      expect.stringContaining('SITE_DIR'),
+    ])
   })
 })
 
@@ -136,7 +144,33 @@ describe('findWarnings', () => {
 describe('resolveSiteDir', () => {
   it('usa sempre site/, salvo nei test espliciti', () => {
     expect(resolveSiteDir('/p', {})).toBe('/p/site')
-    expect(() => resolveSiteDir('/p', { SITE_DIR: 'altro' })).toThrow('ALLOW_EXAMPLE_DATA')
-    expect(resolveSiteDir('/p', { SITE_DIR: 'altro', ALLOW_EXAMPLE_DATA: 'true' })).toBe('/p/altro')
+    expect(resolveSiteDir('/p', { SITE_DIR: 'altro' })).toBe('/p/altro')
+  })
+})
+
+describe('origine delle immagini', () => {
+  const domain = 'media.azienda.example'
+  const site = { mediaDomain: domain, imageTransformations: true }
+
+  it('è il dominio del bucket, oppure il Worker locale se non è configurato', () => {
+    expect(resolveMediaBase(domain, {})).toBe(`https://${domain}`)
+    expect(resolveMediaBase(null, {})).toBe(LOCAL_MEDIA_BASE)
+  })
+
+  it('MEDIA_LOCAL vale in sviluppo e nei test, mai in un build da pubblicare', () => {
+    const local = { MEDIA_LOCAL: 'true' }
+    expect(resolveMediaBase(domain, { ...local, NODE_ENV: 'development' })).toBe(LOCAL_MEDIA_BASE)
+    expect(resolveMediaBase(domain, { ...local, ALLOW_EXAMPLE_DATA: 'true' })).toBe(
+      LOCAL_MEDIA_BASE,
+    )
+    expect(() => resolveMediaBase(domain, { ...local, NODE_ENV: 'production' })).toThrow(
+      'ALLOW_EXAMPLE_DATA',
+    )
+  })
+
+  it('le trasformazioni di Cloudflare restano spente in sviluppo', () => {
+    expect(usesImageTransformations(site, { NODE_ENV: 'production' })).toBe(true)
+    expect(usesImageTransformations(site, { NODE_ENV: 'development' })).toBe(false)
+    expect(usesImageTransformations({ ...site, mediaDomain: null }, {})).toBe(false)
   })
 })

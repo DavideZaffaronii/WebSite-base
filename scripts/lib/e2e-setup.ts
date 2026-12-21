@@ -1,0 +1,50 @@
+/**
+ * Ciò che un progetto può aggiungere ai test e2e senza modificare scripts/e2e.ts: variabili dei
+ * Worker, finti servizi esterni, preparazione dei dati. Si compila test/e2e/project-setup.ts.
+ */
+export interface E2eInstance {
+  /**
+   * `main`: build normale. `variant`: configurazione alternativa. `production`: configurazione di
+   * produzione, dove le variabili `TEST_*` non sono ammesse.
+   */
+  name: 'main' | 'variant' | 'production'
+  /** Ambiente di wrangler.jsonc, vuoto per quello locale */
+  env: string
+}
+
+export interface FakeRequest {
+  method: string
+  url: URL
+  headers: Record<string, string | string[] | undefined>
+  body: string
+}
+
+export interface FakeReply {
+  status: number
+  /** Un oggetto viene inviato come JSON, un testo così com'è */
+  body: unknown
+  headers?: Record<string, string>
+}
+
+export interface E2eSetup {
+  /** Variabili in più per ogni Worker. `fakeServices` è l'indirizzo dei finti servizi */
+  vars?: (instance: E2eInstance, urls: { fakeServices: string }) => Record<string, string>
+  /** Risponde al posto di un servizio esterno; null = richiesta non prevista (404) */
+  fakeService?: (request: FakeRequest) => FakeReply | null | Promise<FakeReply | null>
+  /**
+   * Eseguita per ogni Worker dopo la creazione dei dati di prova e prima dell'avvio, es. per applicare
+   * le migrazioni D1: `wrangler d1 migrations apply … --local --persist-to <persistTo>`
+   */
+  prepare?: (instance: E2eInstance & { persistTo: string }) => void | Promise<void>
+}
+
+export const defineE2eSetup = (setup: E2eSetup): E2eSetup => setup
+
+/** Variabili del Worker: quelle della base vincono, così un progetto non le può alterare per sbaglio. */
+export function instanceVars(
+  setup: E2eSetup,
+  { name, env, vars }: E2eInstance & { vars: Record<string, string> },
+  fakeServices: string,
+): Record<string, string> {
+  return { ...setup.vars?.({ name, env }, { fakeServices }), ...vars }
+}

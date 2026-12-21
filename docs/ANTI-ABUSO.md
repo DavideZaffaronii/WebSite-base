@@ -103,6 +103,10 @@ Nel browser: `const { prepare, getProof, reset } = useAltcha('register')`.
 
 **3. Test**: almeno "il limite scatta al numero giusto" e "senza ALTCHA viene rifiutato". Esempi in `test/unit/contact/contact-endpoint.test.ts`.
 
+### Form classici e altri formati
+
+`readJson(schema)` legge il JSON. Un endpoint che deve ricevere un form HTML classico (es. il ritorno di un accesso con un servizio esterno) lo dichiara in `site/limits.ts` con `contentTypes: ['application/x-www-form-urlencoded']` e usa `readForm(schema)`: stessi controlli e stessa risposta generica. I valori arrivano come testo e un campo ripetuto rende la richiesta non valida. Per i file si legge il body con le funzioni di h3, dopo le quote.
+
 ### I metodi di `guard`
 
 Quelli `enforce…` interrompono la richiesta con la risposta generica; gli altri restituiscono l'esito e lasciano decidere.

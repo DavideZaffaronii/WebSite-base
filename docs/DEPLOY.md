@@ -223,7 +223,7 @@ Valori letti sulla documentazione Cloudflare a dicembre 2026. Quelli giornalieri
 | Regole WAF di rate limiting | 1                                                                       | —                                                                      |
 
 - **Rate Limiting binding**: la documentazione non dichiara né un costo né la disponibilità sul piano gratuito. Se il deploy lo rifiutasse, segnalalo prima di toglierlo: è il primo filtro contro le raffiche.
-- **Consumo del form**: ogni apertura del form usa 1 richiesta al Worker e 2 al Durable Object; ogni invio 1 richiesta e fino a 4 (dettagli in [ANTI-ABUSO.md](ANTI-ABUSO.md#quanto-costa-un-invio)).
+- **Consumo del form**: ogni apertura del form usa 1 richiesta al Worker e 2 al Durable Object; ogni invio 1 richiesta e di norma 4 al Durable Object, 6 con la risposta automatica (dettagli in [ANTI-ABUSO.md](ANTI-ABUSO.md#quanto-costa-un-invio)).
 - Per R2 imposta un avviso di consumo: dashboard → Notifications → Add → Usage Based Billing.
 
 ## Privacy

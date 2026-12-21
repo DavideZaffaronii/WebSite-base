@@ -20,15 +20,11 @@ export interface SiteConfig {
 }
 
 /**
- * Cartella della configurazione: sempre `site/`. I test e2e ne usano una alternativa tramite
- * SITE_DIR, ammessa solo insieme ad ALLOW_EXAMPLE_DATA=true: non può servire per un sito reale.
+ * Cartella della configurazione: sempre `site/`. I test ne usano una alternativa tramite SITE_DIR,
+ * che blocca la pubblicazione (`findPublishBlockers`): non può servire per un sito reale.
  */
 export function resolveSiteDir(rootDir: string, env: NodeJS.ProcessEnv = process.env): string {
-  if (!env.SITE_DIR) return resolve(rootDir, 'site')
-  if (env.ALLOW_EXAMPLE_DATA !== 'true') {
-    throw new Error('SITE_DIR serve solo ai test: richiede anche ALLOW_EXAMPLE_DATA=true')
-  }
-  return resolve(rootDir, env.SITE_DIR)
+  return resolve(rootDir, env.SITE_DIR || 'site')
 }
 
 export async function loadSiteConfig(rootDir: string): Promise<SiteConfig> {
