@@ -1,12 +1,40 @@
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { security } from '../../../site/security.ts'
+import { site } from '../../../site/site.ts'
 import { expect, test } from '../support/fixtures.ts'
 import { postJson } from '../support/contact.ts'
 
 /** Servita come file, con le intestazioni di `_headers` */
 const STATIC_PAGE = '/it'
-/** Renderizzata dal Worker, con le intestazioni messe dal codice */
-const WORKER_PAGE = '/it/contatti'
+/**
+ * Renderizzata dal Worker, con le intestazioni messe dal codice. Una pagina inesistente lo è sempre,
+ * anche in un sito tutto prerenderizzato
+ */
+const WORKER_PAGE = '/it/pagina-inesistente'
+
+/** Le uniche differenze ammesse tra le due strade. Ogni altra intestazione deve essere uguale */
+const EXPECTED_DIFFERENCES = [
+  // Identificano il file: una pagina creata al momento non li ha
+  'etag',
+  'cf-cache-status',
+  // Le pagine statiche si riconvalidano a ogni visita, quelle del Worker non si conservano
+  'cache-control',
+  // Stesso tipo, scritto con o senza uno spazio
+  'content-type',
+  // La lingua visitata, ricordata solo dal Worker (cookie tecnico, nel registro)
+  'set-cookie',
+  // Indicazioni di @nuxtjs/robots: valgono quanto la loro assenza
+  'x-robots-tag',
+  // Aggiunta da Nitro alle pagine di errore; per tutte vale già `frame-ancestors 'none'` della CSP
+  'x-frame-options',
+  // Scritte da Nuxt e dal server HTTP di Wrangler
+  'x-powered-by',
+  'content-length',
+  'transfer-encoding',
+  'content-encoding',
+  'date',
+  'vary',
+]
 
 const CSP = 'content-security-policy'
 const names = Object.keys(security.headers).map((name) => name.toLowerCase())
@@ -24,11 +52,14 @@ function parseCsp(csp = ''): Record<string, string[]> {
 test('le pagine statiche e quelle del Worker hanno le stesse intestazioni', async ({ request }) => {
   const staticHeaders = (await request.get(STATIC_PAGE)).headers()
   const workerHeaders = (await request.get(WORKER_PAGE)).headers()
-  for (const name of names) {
-    expect(staticHeaders[name], name).toBeTruthy()
-    expect(workerHeaders[name], name).toBe(staticHeaders[name])
-  }
-  expect(parseCsp(workerHeaders[CSP])).toEqual(parseCsp(staticHeaders[CSP]))
+  const comparable = (headers: Record<string, string>) => ({
+    ...Object.fromEntries(
+      Object.entries(headers).filter(([name]) => !EXPECTED_DIFFERENCES.includes(name)),
+    ),
+    [CSP]: parseCsp(headers[CSP]),
+  })
+  expect(comparable(workerHeaders)).toEqual(comparable(staticHeaders))
+  expect(Object.keys(staticHeaders)).toEqual(expect.arrayContaining([...names, CSP]))
   // Le due pagine arrivano davvero da strade diverse
   expect(staticHeaders).toHaveProperty('etag')
   expect(workerHeaders).not.toHaveProperty('etag')
@@ -52,7 +83,7 @@ for (const [label, path, status] of [
   ['pagina inesistente', '/it/inesistente', 404],
   ['file mancante', '/_nuxt/inesistente.js', 404],
   ['immagine', '/_media/img/inesistente.0000000000000000/320.avif', 404],
-  ['redirect', '/', 302],
+  ['pagina iniziale', '/', site.rootPage === 'worker' ? 302 : 200],
   ['robots.txt', '/robots.txt', 200],
 ] as const) {
   test(`intestazioni di sicurezza anche su: ${label}`, async ({ request }) => {
@@ -71,6 +102,10 @@ test('cache: lunga per i file con hash, mai per API ed errori', async ({ request
   expect((await request.get(asset)).headers()['cache-control']).toMatch(
     /max-age=31536000, immutable/,
   )
+  // Una sola durata: Cloudflare unirebbe quelle di due regole che valgono per lo stesso file
+  const latest = (await request.get('/_nuxt/builds/latest.json')).headers()['cache-control']
+  expect(latest?.match(/max-age/g)).toHaveLength(1)
+  expect(latest).toContain('max-age=1,')
   const image = /\/_media\/img\/[^\s"]+\/320\.avif/.exec(html)![0]
   expect((await request.get(image)).headers()['cache-control']).toMatch(/immutable/)
   expect((await request.get('/_nuxt/inesistente.js')).headers()['cache-control']).toBe('no-store')

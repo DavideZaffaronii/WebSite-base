@@ -17,12 +17,23 @@ describe('_headers', () => {
     expect(content).toContain('https://:worker.:account.workers.dev/*\n  X-Robots-Tag: noindex')
   })
 
-  it('evita due durate di cache sullo stesso file', () => {
-    const current =
-      '/_nuxt/builds/*\n  cache-control: public, max-age=1\n/_nuxt/*\n  cache-control: x'
+  it('dal generale allo specifico: chi viene dopo sostituisce, non aggiunge', () => {
+    const current = [
+      '/_nuxt/builds/meta/*\n  cache-control: a',
+      '/_nuxt/builds/*\n  Cache-Control: b',
+      '/altro\n  cache-control: d',
+      '/it/conferma\n  x-content-type-options: altro\n  X-Robots-Tag: noindex',
+      '/_nuxt/*\n  cache-control: c',
+    ].join('\n')
     const content = mergeHeadersFile(current, { headers, noindexOrigins: [] })
-    expect(content).toContain('/_nuxt/builds/*\n  ! Cache-Control\n  cache-control: public')
-    expect(content).toContain('/_nuxt/*\n  cache-control: x')
+    expect(content.trim().split('\n\n')).toEqual([
+      '/*\n  X-Content-Type-Options: nosniff',
+      '/altro\n  cache-control: d',
+      '/_nuxt/*\n  cache-control: c',
+      '/it/conferma\n  ! x-content-type-options\n  x-content-type-options: altro\n  X-Robots-Tag: noindex',
+      '/_nuxt/builds/*\n  ! cache-control\n  Cache-Control: b',
+      '/_nuxt/builds/meta/*\n  ! cache-control\n  cache-control: a',
+    ])
   })
 
   it('si ferma se supera i limiti di Cloudflare', () => {

@@ -4,6 +4,12 @@ import type { AppEnv } from '../app-env'
 
 export const CSP_HEADER = 'Content-Security-Policy'
 
+/**
+ * Una route può sostituirle con valori propri: es. `Referrer-Policy: no-referrer` su una pagina con un
+ * token nell'indirizzo, o `default-src 'none'; sandbox` su un file caricato da un utente.
+ */
+const ROUTE_HEADERS = [CSP_HEADER, 'Referrer-Policy']
+
 /** Intestazioni di ogni risposta del Worker. Gli hash servono solo alle pagine HTML. */
 export function buildSecurityHeaders(scriptHashes: readonly string[] = []): Record<string, string> {
   return { ...securityHeaders, [CSP_HEADER]: serializeCsp(cspDirectives, scriptHashes) }
@@ -18,10 +24,12 @@ export function finalizeResponse(pathname: string, response: Response, appEnv: A
   if (response.status === 101) return response
   const result = new Response(response.body, response)
   const isHtml = result.headers.get('Content-Type')?.startsWith('text/html') ?? false
+  // Negli errori i valori presenti sono quelli generici di Nitro, non una scelta della route. Fa
+  // eccezione la CSP di una pagina HTML, che contiene gli hash dei suoi script
+  const keepsOwn = (name: string) =>
+    ROUTE_HEADERS.includes(name) && (response.status < 400 || (name === CSP_HEADER && isHtml))
   for (const [name, value] of Object.entries(buildSecurityHeaders())) {
-    // La CSP di una pagina contiene già gli hash dei suoi script
-    if (name === CSP_HEADER && isHtml && result.headers.has(name)) continue
-    result.headers.set(name, value)
+    if (!keepsOwn(name) || !result.headers.has(name)) result.headers.set(name, value)
   }
   const isApi = pathname.startsWith('/api/')
   if (isApi && (!response.ok || !result.headers.has('Cache-Control'))) {

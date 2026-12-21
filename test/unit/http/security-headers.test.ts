@@ -78,6 +78,25 @@ describe('intestazioni finali del Worker', () => {
     ).toBe(serializeCsp(security.csp))
   })
 
+  it('una route può avere valori propri: CSP di un file, Referrer-Policy di una pagina', () => {
+    const own = {
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'altro',
+    }
+    const file = new Response('x', { headers: { 'Content-Type': 'image/webp', ...own } })
+    const { headers } = finalizeResponse('/api/avatar', file, 'production')
+    expect(headers.get('Content-Security-Policy')).toBe(own['Content-Security-Policy'])
+    expect(headers.get('Referrer-Policy')).toBe('no-referrer')
+    // Le altre restano quelle del sito
+    expect(headers.get('X-Content-Type-Options')).toBe('nosniff')
+
+    const page = finalizeResponse('/it/conferma', html(own), 'production')
+    expect(page.headers.get('Referrer-Policy')).toBe('no-referrer')
+    const error = finalizeResponse('/it/conferma', html(own, 500), 'production')
+    expect(error.headers.get('Referrer-Policy')).toBe(security.headers['Referrer-Policy'])
+  })
+
   it('non lascia in cache un file mancante', () => {
     const cached = { 'Cache-Control': 'public, max-age=31536000, immutable' }
     const missing = finalizeResponse('/_nuxt/a.js', html(cached, 404), 'production')

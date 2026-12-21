@@ -11,27 +11,65 @@ interface HeadersFileOptions {
 /** Indirizzi *.workers.dev: li usa solo l'ambiente di anteprima */
 export const WORKERS_DEV_ORIGIN = 'https://:worker.:account.workers.dev'
 
-/**
- * Cloudflare somma le regole che valgono per lo stesso file. Nitro ne scrive una generale per
- * `/_nuxt/*` e altre per le sue sottocartelle: senza `! Cache-Control` un file riceverebbe due
- * durate di cache in conflitto.
- */
-const detachSharedCache = (rules: string) =>
-  rules.replace(/^(\/_nuxt\/[^\n*]+\/\*)$/gm, '$1\n  ! Cache-Control')
+interface Rule {
+  path: string
+  lines: string[]
+}
+
+function parseRules(content: string): Rule[] {
+  const rules: Rule[] = []
+  for (const line of content.split('\n')) {
+    if (/^[^\s#]/.test(line)) rules.push({ path: line.trim(), lines: [] })
+    else if (line.trim()) rules.at(-1)?.lines.push(line)
+  }
+  return rules
+}
+
+const headerNames = ({ lines }: Rule) =>
+  lines.map((line) => line.trim().split(':', 1)[0]!.toLowerCase())
+
+const covers = (general: Rule, path: string) =>
+  general.path.endsWith('*') && path.startsWith(general.path.slice(0, -1))
 
 /**
- * Aggiunge le intestazioni di sicurezza al `_headers` scritto da Nitro (cache di `/_nuxt/*`), senza
- * sostituirlo.
+ * Cloudflare applica in ordine tutte le regole che valgono per un file e, se due impostano la stessa
+ * intestazione, unisce i valori: `/_nuxt/builds/latest.json` avrebbe due durate di cache in conflitto.
+ * Qui vengono prima le regole generali, e quelle specifiche tolgono (`! Nome`) ciò che sostituiscono.
+ */
+function resolveOverlaps(rules: Rule[]): Rule[] {
+  const ordered = rules.toSorted((a, b) => a.path.length - b.path.length)
+  return ordered.map((rule, index) => {
+    const inherited = new Set(
+      ordered
+        .slice(0, index)
+        .filter((general) => covers(general, rule.path))
+        .flatMap(headerNames),
+    )
+    const replaced = headerNames(rule).filter((name) => inherited.has(name))
+    return { ...rule, lines: [...replaced.map((name) => `  ! ${name}`), ...rule.lines] }
+  })
+}
+
+/**
+ * Aggiunge le intestazioni di sicurezza al `_headers` scritto da Nitro (cache di `/_nuxt/*` e
+ * `routeRules` del progetto), senza sostituirlo.
  */
 export function mergeHeadersFile(
   current: string,
   { headers, noindexOrigins }: HeadersFileOptions,
 ): string {
+  const security: Rule = {
+    path: '/*',
+    lines: Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`),
+  }
   const rules = [
-    ['/*', ...Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`)].join('\n'),
-    ...noindexOrigins.map((origin) => `${origin}/*\n  X-Robots-Tag: noindex`),
+    ...resolveOverlaps([security, ...parseRules(current)]),
+    ...noindexOrigins.map((origin) => ({
+      path: `${origin}/*`,
+      lines: ['  X-Robots-Tag: noindex'],
+    })),
   ]
-  const content = `${[detachSharedCache(current.trim()), ...rules].filter(Boolean).join('\n\n')}\n`
+  const content = `${rules.map(({ path, lines }) => [path, ...lines].join('\n')).join('\n\n')}\n`
 
   const lines = content.split('\n')
   const tooLong = lines.find((line) => line.length > MAX_LINE_LENGTH)
