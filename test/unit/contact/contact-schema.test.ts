@@ -51,6 +51,8 @@ describe('schema del form di contatto', () => {
     expect(errorOf('name', 'a'.repeat(100))).toBeNull()
     expect(errorOf('name', 'a'.repeat(101))).toBe('too_long')
     expect(errorOf('email', `${'a'.repeat(250)}@x.it`)).toBe('too_long')
+    // "ﬃ" è un solo carattere, ma normalizzato ne occupa tre
+    expect(errorOf('email', `${'ﬃ'.repeat(100)}@posta.test`)).toBe('too_long')
     expect(errorOf('message', 'a'.repeat(5000))).toBeNull()
     expect(errorOf('message', 'a'.repeat(5001))).toBe('too_long')
   })

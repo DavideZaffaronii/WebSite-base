@@ -104,12 +104,25 @@ describe('blocchi', () => {
 
   it('honeypot e spam evidente ricevono un successo finto, senza email', async () => {
     const { submit } = contactClient(handler)
-    expect(await submit({ envelope: { website: 'https://spam.test' } })).toMatchObject(OK)
+    expect(await submit({ envelope: { referral: 'https://spam.test' } })).toMatchObject(OK)
     const message = Array.from({ length: 10 }, () => 'Compra su https://spam.test').join(' ')
     expect(await submit({ contact: { message } })).toMatchObject(OK)
     expect(network.sent).toEqual([])
     expect(network.dnsQueries).toEqual([])
     expect(reasons()).toEqual(['honeypot', 'content:spam'])
+  })
+
+  it('il successo finto non arriva prima di uno vero, né senza un token valido', async () => {
+    const { submit } = contactClient(handler)
+    const envelope = { referral: 'https://spam.test' }
+    // Altrimenti basterebbe un token sbagliato per capire quali contenuti vengono scartati
+    expect(await submit({ envelope, offsetMs: 0 })).toMatchObject(INVALID)
+
+    const { submit: submitAgain, prepare } = contactClient(handler)
+    const proof = await prepare()
+    const started = performance.now()
+    expect(await submitAgain({ envelope: { ...envelope, ...proof } })).toMatchObject(OK)
+    expect(performance.now() - started).toBeGreaterThan(290)
   })
 
   it('un invio troppo veloce', async () => {
@@ -247,7 +260,7 @@ describe('riservatezza dei log', () => {
     const ip = '203.0.113.99'
     await submit({ ip, offsetMs: 0 })
     await submit({ ip, contact: { message: 'https://a.test' } })
-    await submit({ ip, envelope: { website: 'x' } })
+    await submit({ ip, envelope: { referral: 'x' } })
     await submit({ ip })
     expect(reasons()).toHaveLength(4)
     expect(logText()).not.toMatch(/203\.0\.113|posta\.test|Anna|https:/)

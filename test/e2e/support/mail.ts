@@ -46,3 +46,6 @@ export async function resetBrevo(mode: BrevoMode = 'ok'): Promise<void> {
 }
 
 export const brevoEmails = () => getJson<BrevoEmail[]>(`${fakeServices}/__test/emails`)
+
+/** Quante volte il sito ha provato a inviare, anche se il finto Brevo ha risposto con un guasto. */
+export const brevoAttempts = () => getJson<number>(`${fakeServices}/__test/attempts`)

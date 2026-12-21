@@ -44,6 +44,14 @@ const endpointSchema = z.strictObject({
       z.strictObject({ exempt: z.literal(true), reason: z.string().min(10) }),
     ])
     .default('same-site'),
+  /**
+   * Binding di wrangler.jsonc che conta le raffiche. Per un limite diverso (es. un webhook, che
+   * arriva sempre da pochi IP) si aggiunge un binding a `ratelimits`, in ogni ambiente.
+   */
+  burstBinding: z
+    .string()
+    .regex(/^[A-Z][A-Z0-9_]*$/)
+    .default('BURST_LIMITER'),
 })
 
 export const limitsSchema = z

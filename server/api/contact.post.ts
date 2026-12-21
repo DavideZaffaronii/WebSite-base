@@ -19,15 +19,18 @@ const contactSchema = createContactSchema(limits.content)
 const submissionSchema = z.strictObject({
   altcha: z.string().max(4000).optional(),
   formToken: z.string().max(200).optional(),
-  /** Campo nascosto: le persone non lo vedono, i bot lo compilano */
-  website: z.string().default(''),
+  /**
+   * Campo nascosto: le persone non lo vedono, i bot lo compilano. Il nome non deve somigliare a un
+   * dato che browser e gestori di password compilano da soli (es. "website", "company")
+   */
+  referral: z.string().default(''),
   locale: z.enum(site.locales),
   contact: z.record(z.string(), z.unknown()),
 })
 
 /** Spam evidente: si risponde come se fosse andato tutto bene, così il bot non cambia tattica. */
-function rejectObviousSpam(website: string, message: unknown) {
-  if (website !== '') throw new AbuseRejection('honeypot', 'fake_success')
+function rejectObviousSpam(honeypot: string, message: unknown) {
+  if (honeypot !== '') throw new AbuseRejection('honeypot', 'fake_success')
   if (typeof message === 'string' && countLinks(message) >= limits.content.spamLinks) {
     throw new AbuseRejection('content:spam', 'fake_success')
   }
@@ -39,10 +42,10 @@ export default defineProtectedHandler({
     const { guard, readJson } = context
     await guard.enforceQuota('contactPerIp', guard.ip)
 
-    const { altcha, formToken, website, locale, contact: input } = await readJson(submissionSchema)
+    const { altcha, formToken, referral, locale, contact: input } = await readJson(submissionSchema)
     await guard.enforceAltcha(altcha)
-    rejectObviousSpam(website, input.message)
     await guard.enforceFormToken(formToken)
+    rejectObviousSpam(referral, input.message)
 
     const parsed = contactSchema.safeParse(input)
     if (!parsed.success) {

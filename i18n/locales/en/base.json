@@ -51,7 +51,7 @@
     "noscript": "The contact form requires JavaScript, which is disabled in your browser. You can contact us directly:",
     "directContacts": "Direct contacts",
     "errors": {
-      "summary": "Please check the highlighted fields.",
+      "summary": "Fix the field with the error message. | Fix the {count} fields with an error message.",
       "invalid": "Your message could not be sent. Please try again or contact us directly.",
       "rateLimited": "Too many requests in a short time. Try again in {minutes} minute, or contact us directly. | Too many requests in a short time. Try again in {minutes} minutes, or contact us directly.",
       "unavailable": "We cannot send your message right now. Please email or call us: we will be happy to reply.",
@@ -62,7 +62,7 @@
       "too_long": "Text too long: maximum {max} characters.",
       "invalid_email": "Enter a valid email address, e.g. name{'@'}domain.com.",
       "invalid_phone": "Enter a valid phone number.",
-      "invalid_characters": "The text contains characters that are not allowed.",
+      "invalid_characters": "The text contains invisible characters that are not allowed: type it instead of pasting it.",
       "too_many_links": "You can include at most {max} links.",
       "only_links": "Please write some text, not just links."
     }

@@ -50,6 +50,8 @@ export function createContactSchema(limits: ContactLimits) {
     email: line(limits.emailMaxLength)
       .min(1, stopWith('required'))
       .overwrite(normalizeEmail)
+      // Di nuovo: la normalizzazione può allungare il testo (es. il carattere "ﬃ" diventa "ffi")
+      .max(limits.emailMaxLength, stopWith('too_long'))
       .check(z.email(stopWith('invalid_email'))),
     /** Facoltativo; vuoto oppure in formato E.164 */
     phone: line(40)

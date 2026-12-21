@@ -19,8 +19,8 @@ export type WranglerEnvConfig = Pick<
 
 const BASE_SECRETS = ['ALTCHA_HMAC_KEY', 'LOG_HMAC_KEY']
 const SECRET_LIKE_NAME = /KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL/i
-/** Interruttori riservati ai test: si passano solo da riga di comando, mai da configurazione */
-const FORBIDDEN_VARS = ['TEST_HOOKS']
+/** Riservate ai test (TEST_HOOKS, TEST_*_URL): si passano solo da riga di comando */
+const TEST_VAR = /^TEST_/
 
 function environmentProblems(env: string, config: WranglerEnvConfig, limits: LimitsInput) {
   const problems: string[] = []
@@ -31,7 +31,7 @@ function environmentProblems(env: string, config: WranglerEnvConfig, limits: Lim
   for (const name of vars.filter((name) => SECRET_LIKE_NAME.test(name))) {
     problems.push(`vars.${name} sembra un segreto: si imposta come in docs/SEGRETI.md`)
   }
-  for (const name of vars.filter((name) => FORBIDDEN_VARS.includes(name))) {
+  for (const name of vars.filter((name) => TEST_VAR.test(name))) {
     problems.push(`vars.${name} serve solo ai test e non può stare in wrangler.jsonc`)
   }
 
@@ -48,6 +48,12 @@ function environmentProblems(env: string, config: WranglerEnvConfig, limits: Lim
     problems.push(
       `ratelimits.BURST_LIMITER deve coincidere con burst in site/limits.ts (${limit} ogni ${periodSeconds} secondi)`,
     )
+  }
+  const burstBindings = Object.values(limits.request.endpoints).map((rule) => rule.burstBinding)
+  for (const name of new Set(burstBindings)) {
+    if (name && !config.ratelimits.some((ratelimit) => ratelimit.name === name)) {
+      problems.push(`manca ratelimits.${name}, usato in site/limits.ts`)
+    }
   }
   if (!config.durable_objects.bindings.some(({ name }) => name === 'LIMITER')) {
     problems.push('manca il binding Durable Object LIMITER')

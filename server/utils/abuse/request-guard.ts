@@ -16,7 +16,7 @@ export interface RequestHead {
 }
 
 export type GuardResult =
-  | { ok: true; policy: EndpointPolicy }
+  | { ok: true; endpoint: string; policy: EndpointPolicy }
   | { ok: false; status: 403 | 405 | 413 | 415; reason: RequestRejection }
 
 const READ_METHODS = ['GET', 'HEAD']
@@ -25,23 +25,36 @@ const LOCAL_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/
 
 export const isReadMethod = (method: string) => READ_METHODS.includes(method)
 
-/** `/api/contact/` e `//api/contact` sono lo stesso endpoint di `/api/contact`. */
+/**
+ * `/api/contact/`, `//api/contact` e `/api/%63ontact` sono lo stesso endpoint di `/api/contact`: h3
+ * decodifica il percorso prima di scegliere l'endpoint, quindi va fatto anche qui.
+ */
 export function normalizePathname(pathname: string): string {
-  return pathname.replace(/\/{2,}/g, '/').replace(/(?<=.)\/$/, '')
+  let path = pathname
+  try {
+    path = decodeURIComponent(pathname)
+  } catch {
+    // Codifica non valida: h3 usa il testo com'è
+  }
+  return path.replace(/\/{2,}/g, '/').replace(/(?<=.)\/$/, '')
 }
 
-/** Regola del percorso esatto, poi quella `/**` più specifica, poi i valori predefiniti. */
-export function findEndpointPolicy(
+/**
+ * Regola del percorso esatto, poi quella `/**` più specifica, poi i valori predefiniti. `endpoint` è
+ * il nome con cui contare le raffiche: la regola trovata, così `/api/ordini/1` e `/api/ordini/2`
+ * non hanno contatori separati, oppure il percorso se non ne ha una.
+ */
+export function findEndpoint(
   pathname: string,
   { defaults, endpoints }: Limits['request'],
-): EndpointPolicy {
+): { endpoint: string; policy: EndpointPolicy } {
   const path = normalizePathname(pathname)
   const exact = endpoints[path]
-  if (exact) return exact
+  if (exact) return { endpoint: path, policy: exact }
   const [match] = Object.entries(endpoints)
     .filter(([pattern]) => pattern.endsWith('/**') && path.startsWith(pattern.slice(0, -2)))
     .sort(([a], [b]) => b.length - a.length)
-  return match?.[1] ?? defaults
+  return match ? { endpoint: match[0], policy: match[1] } : { endpoint: path, policy: defaults }
 }
 
 export function isAllowedOrigin(origin: string, site: Site, appEnv: AppEnv): boolean {
@@ -62,8 +75,8 @@ export function checkRequestHead(
   { method, pathname, headers }: RequestHead,
   context: { request: Limits['request']; site: Site; appEnv: AppEnv },
 ): GuardResult {
-  const policy = findEndpointPolicy(pathname, context.request)
-  if (isReadMethod(method)) return { ok: true, policy }
+  const { endpoint, policy } = findEndpoint(pathname, context.request)
+  if (isReadMethod(method)) return { ok: true, endpoint, policy }
   if (!WRITE_METHODS.includes(method)) return { ok: false, status: 405, reason: 'method' }
 
   if (policy.origin === 'same-site' && !hasTrustedOrigin(headers, context.site, context.appEnv)) {
@@ -80,7 +93,7 @@ export function checkRequestHead(
   if (Number(headers.get('Content-Length') ?? 0) > policy.maxBodyBytes) {
     return { ok: false, status: 413, reason: 'body_size' }
   }
-  return { ok: true, policy }
+  return { ok: true, endpoint, policy }
 }
 
 /** Legge il body contando i byte ricevuti; oltre il massimo smette subito e restituisce null. */

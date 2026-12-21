@@ -47,12 +47,12 @@ const {
 Cosa non deve mancare:
 
 - **`:id="formId"`, `@focusin="prepare"`, `@submit.prevent`** sul `<form>`, con `method="post"`, `novalidate` e nessun `action`. Attributo `name` di ogni campo uguale al nome in `values`: serve a conservare ciò che viene scritto prima che la pagina sia pronta.
-- **Campo trappola** collegato a `honeypot`: fuori dallo schermo, `tabindex="-1"`, `autocomplete="off"`, dentro un elemento `aria-hidden="true"`. Non usare `display: none`, che molti bot riconoscono.
+- **Campo trappola** collegato a `honeypot`: fuori dallo schermo, `tabindex="-1"`, `autocomplete="off"`, dentro un elemento `aria-hidden="true"`. Il nome (`referral`) non deve somigliare a un dato che il browser compila da solo, altrimenti si perderebbero messaggi veri. Non usare `display: none`, che molti bot riconoscono.
 - **Pulsante disattivato finché `isReady` è falso**. Durante l'invio basta `aria-disabled`.
 - **Etichette vere** (`<label for>`), non solo `placeholder`; `type`, `inputmode` e `autocomplete` come nell'esempio ([MOBILE.md](MOBILE.md)).
-- **Errori** collegati al campo con `aria-describedby` e `aria-invalid`; dopo un invio fallito il focus va sul primo campo sbagliato.
-- **Esito** in un elemento con `aria-live="polite"` sempre presente nella pagina, anche vuoto.
-- **Avviso `<noscript>`** con email e telefono.
+- **Errori** collegati al campo con `aria-describedby` e `aria-invalid`; se ci sono campi sbagliati il focus va sul primo.
+- **Invio in corso ed esito** in un elemento con `aria-live="polite"` sempre presente nella pagina, anche vuoto. Se dopo l'invio il form scompare, sposta il focus sul messaggio.
+- **Avviso `<noscript>`** con email e telefono, prima del form.
 - **Informativa breve** con il link alla privacy: `useLegalLink('privacy')`.
 
 La logica non va copiata né riscritta. Se manca qualcosa a `useContactForm()`, la modifica va fatta nella base. I test in `test/e2e/contact.spec.ts` devono continuare a passare: se cambi i testi, aggiorna solo quelli.

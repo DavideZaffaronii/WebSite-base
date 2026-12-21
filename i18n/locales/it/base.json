@@ -51,7 +51,7 @@
     "noscript": "Il modulo di contatto richiede JavaScript, che nel tuo browser è disattivato. Puoi contattarci direttamente:",
     "directContacts": "Contatti diretti",
     "errors": {
-      "summary": "Controlla i campi segnalati.",
+      "summary": "Correggi il campo con il messaggio di errore. | Correggi i {count} campi con un messaggio di errore.",
       "invalid": "Non è stato possibile inviare il messaggio. Riprova, oppure contattaci direttamente.",
       "rateLimited": "Hai inviato troppe richieste in poco tempo. Riprova tra {minutes} minuto, oppure contattaci direttamente. | Hai inviato troppe richieste in poco tempo. Riprova tra {minutes} minuti, oppure contattaci direttamente.",
       "unavailable": "In questo momento non riusciamo a inviare il messaggio. Scrivici per email o chiamaci: ti rispondiamo volentieri.",
@@ -62,7 +62,7 @@
       "too_long": "Testo troppo lungo: massimo {max} caratteri.",
       "invalid_email": "Inserisci un indirizzo email valido, es. nome{'@'}dominio.it.",
       "invalid_phone": "Inserisci un numero di telefono valido.",
-      "invalid_characters": "Il testo contiene caratteri non ammessi.",
+      "invalid_characters": "Il testo contiene caratteri invisibili non ammessi: scrivilo a mano invece di incollarlo.",
       "too_many_links": "Puoi inserire al massimo {max} link.",
       "only_links": "Scrivi anche un testo, non solo link."
     }

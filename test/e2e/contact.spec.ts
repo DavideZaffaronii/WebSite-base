@@ -3,7 +3,7 @@ import { company } from '../../site/company.ts'
 import { site } from '../../site/site.ts'
 import { localUrl, ports } from '../../scripts/lib/e2e-ports.ts'
 import { expect, randomEmail, test } from './support/fixtures.ts'
-import { mailpitMessagesFrom, resetBrevo } from './support/mail.ts'
+import { brevoAttempts, mailpitMessagesFrom, resetBrevo } from './support/mail.ts'
 
 const DAY = 86_400_000
 
@@ -14,7 +14,7 @@ async function fillForm(page: Page, email: string, message = 'Buongiorno, vorrei
 }
 const send = (page: Page) => page.getByRole('button', { name: 'Invia' }).click()
 /** Zona degli esiti, letta dagli screen reader */
-const outcome = (page: Page) => page.locator('[aria-live]')
+const outcome = (page: Page) => page.locator('#contact-result')
 
 test('invio valido: arriva l’email con il Reply-To di chi scrive', async ({
   page,
@@ -27,7 +27,9 @@ test('invio valido: arriva l’email con il Reply-To di chi scrive', async ({
   await expect(page.getByRole('checkbox')).not.toBeChecked()
   await send(page)
   await expect(outcome(page)).toHaveText(/Messaggio inviato/, { timeout: 20_000 })
-  await expect(outcome(page)).toBeFocused()
+  await expect(outcome(page)).toHaveAttribute('aria-live', 'polite')
+  // Chi usa la tastiera resta dov'era
+  await expect(page.getByRole('button', { name: 'Invia' })).toBeFocused()
   await expect(page.getByLabel('Messaggio')).toHaveValue('')
 
   const messages = await mailpitMessagesFrom(email)
@@ -73,7 +75,7 @@ test('campi non validi: errori accanto ai campi, nulla viene inviato', async ({ 
   await expect(name).toBeFocused()
   await expect(page.getByLabel('Email')).toHaveAccessibleDescription(/email valido/)
   await expect(page.getByLabel('Messaggio')).toHaveAccessibleDescription(/massimo 3 link/)
-  await expect(outcome(page)).toHaveText('Controlla i campi segnalati.')
+  await expect(outcome(page)).toHaveText('Correggi i 3 campi con un messaggio di errore.')
   // Il testo scritto resta al suo posto
   await expect(page.getByLabel('Email')).toHaveValue('anna@')
   expect(sent).toEqual([])
@@ -116,6 +118,24 @@ test('la pagina è adatta a tastiera, telefono e screen reader', async ({ page }
   await expect(page.getByRole('checkbox')).not.toBeChecked()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: 'Send' })).toBeFocused()
+})
+
+test('chi usa uno screen reader sente quando l’invio parte e com’è finito', async ({ page }) => {
+  let release: () => void = () => undefined
+  const answered = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/contact', async (route) => {
+    await answered
+    await route.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/it/contatti')
+  await fillForm(page, 'anna@posta.test')
+  await send(page)
+  await expect(outcome(page)).toHaveText('Invio in corso…')
+  // Una seconda pressione durante l'invio non ha effetto
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: 'Invia' })).toBeFocused()
+  release()
+  await expect(outcome(page)).toHaveText(/Messaggio inviato/, { timeout: 20_000 })
 })
 
 test('troppi invii: messaggio comprensibile con i minuti di attesa', async ({ page }) => {
@@ -184,6 +204,8 @@ test.describe('provider email non raggiungibile', () => {
       await send(page)
       await expect(outcome(page)).toHaveText(/Scrivici per email o chiamaci/, { timeout: 20_000 })
       await expect(page.getByText('Messaggio inviato')).toHaveCount(0)
+      // L'errore viene davvero dal provider, non da un limite scattato prima
+      expect(await brevoAttempts()).toBe(1)
       await expect(page.getByLabel('Messaggio')).not.toHaveValue('')
       await expect(page.getByRole('link', { name: company.email })).toBeVisible()
     })

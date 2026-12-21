@@ -19,13 +19,13 @@ Dal più economico al più costoso. Se uno blocca la richiesta, i successivi non
 
 Il livello 1 sta fisicamente davanti a tutti gli altri. Le quote per IP si contano prima di verificare ALTCHA, quelle per email dopo.
 
-**Cosa vede chi viene bloccato.** Solo tre errori generici (`invalid`, `rate_limited`, `unavailable`), mai quale controllo è scattato. Il successo finto fa credere al bot di esserci riuscito. Il motivo vero è solo nei log.
+**Cosa vede chi viene bloccato.** Solo tre errori generici (`invalid`, `rate_limited`, `unavailable`), mai quale controllo è scattato. Il successo finto fa credere al bot di esserci riuscito: arriva con un ritardo simile a quello di un invio vero, per non farsi riconoscere. Il motivo vero è solo nei log.
 
 **Se i contatori non rispondono** entro un secondo: `503`, nessuna email. Mai proseguire senza controlli.
 
 **Indirizzo IP.** Si legge solo da `CF-Connecting-IP`, che imposta Cloudflare; `X-Forwarded-For` e simili si ignorano perché li può scrivere chiunque. Per IPv6 conta il blocco `/64`, cioè di solito un'intera casa o ufficio.
 
-**Email.** Maiuscole e alias contano come lo stesso indirizzo: `A@x.it`, `a@x.it` e `a+1@x.it` condividono il limite.
+**Email.** Maiuscole e alias contano come lo stesso indirizzo: `A@x.it`, `a@x.it` e `a+1@x.it` condividono il limite. Il rovescio della medaglia: chi invia tre messaggi usando l'indirizzo di un altro gli impedisce di usare il form fino al giorno dopo. Restano visibili email e telefono.
 
 ## Un invio, passo per passo
 
@@ -130,7 +130,7 @@ Un webhook non ha un'origine del sito né ALTCHA. L'esenzione va dichiarata, con
 },
 ```
 
-Restano validi raffiche, dimensione massima e quota per IP. L'endpoint deve verificare **per prima cosa** il segreto, letto da un'intestazione (mai dall'indirizzo) e confrontato in tempo costante.
+Restano validi raffiche, dimensione massima e quota per IP. Un servizio esterno chiama sempre dagli stessi pochi indirizzi: se 20 richieste al minuto non bastano, aggiungi un binding a `ratelimits` in `wrangler.jsonc` (in ogni ambiente) e indicalo qui con `burstBinding: 'WEBHOOK_LIMITER'`. L'endpoint deve verificare **per prima cosa** il segreto, letto da un'intestazione (mai dall'indirizzo) e confrontato in tempo costante.
 
 ## Regolare i limiti
 

@@ -33,6 +33,10 @@ interface ProtectedHandlerOptions<Result> {
 /** Risposta di ogni invio riuscito: il successo finto deve essere identico. */
 export const SUCCESS = { ok: true } as const
 
+/** Un invio vero aspetta DNS e provider email: una risposta immediata svelerebbe il successo finto. */
+const imitateDelivery = () =>
+  new Promise((resolve) => setTimeout(resolve, 300 + Math.random() * 700))
+
 async function readJson<Schema extends z.ZodType>(event: H3Event, schema: Schema) {
   let body: unknown
   try {
@@ -87,7 +91,9 @@ export function defineProtectedHandler<Result>({
       if (error instanceof AbuseRejection) {
         if (guard) await guard.logBlock(error.reason)
         else logEvent({ event: 'abuse_block', reason: error.reason, purpose })
-        return error.response === 'fake_success' ? SUCCESS : reply(error.response, error.retryAfter)
+        if (error.response !== 'fake_success') return reply(error.response, error.retryAfter)
+        await imitateDelivery()
+        return SUCCESS
       }
       if (error instanceof QuotaUnavailableError) {
         logEvent({ event: 'quota_store_error', purpose, detail: error.message })

@@ -9,6 +9,7 @@ import {
   type ProtectedContext,
 } from '../../../server/utils/abuse/protected-handler.ts'
 import { AbuseRejection } from '../../../server/utils/abuse/rejection.ts'
+import { readTestHooks } from '../../../server/utils/abuse/test-hooks.ts'
 import type { Challenge } from 'altcha-lib/types'
 import { solveAltcha } from '../../helpers/altcha.ts'
 import { createTestEnv, fakeNamespace, serve } from '../../helpers/worker.ts'
@@ -167,6 +168,27 @@ describe('esiti interni', () => {
       TEST_HOOKS: undefined,
     }
     expect(await time(createTestEnv(production))).toBeLessThan(1000)
+  })
+})
+
+describe('agganci dei test', () => {
+  const headers = new Headers({ 'x-test-clock-offset': '3600000', 'x-test-fault': 'quota-store' })
+
+  it.each(['production', 'preview'] as const)(
+    'in %s orologio e guasti simulati restano spenti anche con TEST_HOOKS=true',
+    (appEnv) => {
+      const hooks = readTestHooks({ APP_ENV: appEnv, TEST_HOOKS: 'true' }, headers)
+      expect(hooks.fault).toBeNull()
+      expect(hooks.now() - Date.now()).toBeLessThan(1000)
+    },
+  )
+
+  it('in locale valgono solo con TEST_HOOKS=true', () => {
+    const local = { APP_ENV: 'development' } as const
+    expect(readTestHooks({ ...local, TEST_HOOKS: undefined }, headers).fault).toBeNull()
+    const active = readTestHooks({ ...local, TEST_HOOKS: 'true' }, headers)
+    expect(active.fault).toBe('quota-store')
+    expect(active.now() - Date.now()).toBeGreaterThan(3_500_000)
   })
 })
 

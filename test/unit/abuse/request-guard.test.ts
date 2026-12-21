@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   checkRequestHead,
-  findEndpointPolicy,
+  findEndpoint,
   isAllowedOrigin,
   readBodyWithin,
 } from '../../../server/utils/abuse/request-guard.ts'
@@ -83,6 +83,7 @@ describe('origine', () => {
           contentTypes: ['application/json' as const],
           maxBodyBytes: 64 * 1024,
           origin: { exempt: true as const, reason: 'Webhook autenticato con un segreto' },
+          burstBinding: 'BURST_LIMITER',
         },
       },
     }
@@ -125,6 +126,7 @@ describe('regole per endpoint', () => {
     contentTypes: ['application/json' as const],
     maxBodyBytes,
     origin: 'same-site' as const,
+    burstBinding: 'BURST_LIMITER',
   })
   const request = {
     defaults: policy(1),
@@ -132,15 +134,21 @@ describe('regole per endpoint', () => {
   }
 
   it.each([
-    ['/api/a', 2],
-    ['/api/a/', 2],
-    ['//api//a', 2],
-    ['/api/a/x', 3],
-    ['/api/a/b/c', 4],
-    ['/api/abc', 1],
-    ['/', 1],
-  ])('%s → %i', (pathname, maxBodyBytes) => {
-    expect(findEndpointPolicy(pathname, request).maxBodyBytes).toBe(maxBodyBytes)
+    ['/api/a', 2, '/api/a'],
+    ['/api/a/', 2, '/api/a'],
+    ['//api//a', 2, '/api/a'],
+    ['/api/%61', 2, '/api/a'],
+    ['/%61pi/%61', 2, '/api/a'],
+    ['/api/a/x', 3, '/api/a/**'],
+    ['/api/a/y', 3, '/api/a/**'],
+    ['/api/a/b/c', 4, '/api/a/b/**'],
+    ['/api/abc', 1, '/api/abc'],
+    // h3 decodifica una volta sola; con una codifica non valida non decodifica nulla
+    ['/api/%2561', 1, '/api/%61'],
+    ['/api/%61%', 1, '/api/%61%'],
+    ['/', 1, '/'],
+  ])('%s → regola da %i byte, raffiche contate su %s', (pathname, maxBodyBytes, endpoint) => {
+    expect(findEndpoint(pathname, request)).toMatchObject({ endpoint, policy: { maxBodyBytes } })
   })
 })
 

@@ -122,7 +122,7 @@ test.describe('contenuto', () => {
     const email = randomEmail()
     const honeypot = await submitContact(request, {
       contact: { email },
-      envelope: { website: 'https://spam.test' },
+      envelope: { referral: 'https://spam.test' },
     })
     await expectReply(honeypot, 200, SUCCESS)
     const message = 'Compra https://spam.test '.repeat(12)
@@ -209,6 +209,26 @@ test.describe('limiti', () => {
     const limited = replies.filter((reply) => reply.status() === 429)
     expect(limited.length).toBeGreaterThanOrEqual(15)
     await expectLimited(limited[0]!)
+  })
+
+  test('raffiche: scrivere lo stesso indirizzo in altri modi non crea contatori nuovi', async ({
+    request,
+  }) => {
+    const ip = randomIp()
+    // /api/%63onsent, /api/c%6Fnsent…: per il sito sono tutti /api/consent
+    const encode = (letter: string) => `%${letter.charCodeAt(0).toString(16)}`
+    const paths = [...'consent'].map(
+      (letter, index, all) =>
+        `/api/${all.map((other, i) => (i === index ? encode(letter) : other)).join('')}`,
+    )
+    const replies = await Promise.all(
+      Array.from({ length: 42 }, (_, index) =>
+        postJson(request, paths[index % paths.length]!, {}, { ip }),
+      ),
+    )
+    const statuses = replies.map((reply) => reply.status())
+    expect(statuses).not.toContain(404)
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThanOrEqual(15)
   })
 
   for (const fault of ['quota-store', 'quota-timeout']) {

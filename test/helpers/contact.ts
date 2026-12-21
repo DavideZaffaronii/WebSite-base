@@ -45,7 +45,7 @@ export function fakeNetwork() {
 
 interface SubmitOptions {
   contact?: Record<string, unknown>
-  /** Sostituiscono i campi dell'involucro (altcha, formToken, website, locale…) */
+  /** Sostituiscono i campi dell'involucro (altcha, formToken, referral, locale…) */
   envelope?: Record<string, unknown>
   ip?: string
   headers?: Record<string, string>
@@ -86,7 +86,7 @@ export function contactClient(handler: EventHandler, overrides: Record<string, u
       headers: { 'x-test-clock-offset': String(offsetMs), ...headers },
       body: {
         ...proof,
-        website: '',
+        referral: '',
         locale: 'it',
         ...envelope,
         contact: { ...CONTACT, ...fields },

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readWranglerConfigs } from '../../../scripts/lib/read-wrangler.ts'
 import { findWranglerProblems } from '../../../scripts/lib/wrangler-config.ts'
 import { readGzipSize } from '../../../scripts/lib/worker-size.ts'
+import type { LimitsInput } from '../../../shared/site/limits-schema.ts'
 import { limits } from '../../../site/limits.ts'
 import { site } from '../../../site/site.ts'
 
@@ -9,10 +10,15 @@ const configs = readWranglerConfigs()
 type Configs = typeof configs
 
 /** Applica una modifica a una copia della configurazione vera e restituisce i problemi trovati. */
-function problemsAfter(change: (configs: Configs) => void, siteChanges = {}) {
+function problemsAfter(
+  change: (configs: Configs) => void,
+  siteChanges = {},
+  projectLimits: LimitsInput = limits,
+) {
   const copy = structuredClone(configs)
   change(copy)
-  return findWranglerProblems(copy, { site: { ...site, ...siteChanges }, limits }).join('\n')
+  const project = { site: { ...site, ...siteChanges }, limits: projectLimits }
+  return findWranglerProblems(copy, project).join('\n')
 }
 
 describe('coerenza tra wrangler.jsonc e site/', () => {
@@ -44,9 +50,30 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     const problems = problemsAfter((all) => {
       all.production!.vars.BREVO_API_KEY = 'x'
       all.preview!.vars.TEST_HOOKS = 'true'
+      all.production!.vars.TEST_BREVO_URL = 'http://127.0.0.1:1'
     })
     expect(problems).toContain('production → vars.BREVO_API_KEY sembra un segreto')
     expect(problems).toContain('preview → vars.TEST_HOOKS')
+    expect(problems).toContain('production → vars.TEST_BREVO_URL')
+  })
+
+  it('segnala un limite di raffiche proprio di un endpoint che manca in un ambiente', () => {
+    const webhook = {
+      contentTypes: ['application/json' as const],
+      maxBodyBytes: 1024,
+      burstBinding: 'WEBHOOK_LIMITER',
+    }
+    const request = { ...limits.request, endpoints: { '/api/webhook': webhook } }
+    const problems = problemsAfter(
+      (all) => {
+        const limiter = { name: 'WEBHOOK_LIMITER', simple: { limit: 200, period: 60 as const } }
+        all.production!.ratelimits.push({ ...limiter, namespace_id: '9001' })
+      },
+      {},
+      { ...limits, request },
+    )
+    expect(problems).toContain('preview → manca ratelimits.WEBHOOK_LIMITER')
+    expect(problems).not.toContain('production →')
   })
 
   it('segnala ciò che manca o non coincide in un ambiente', () => {

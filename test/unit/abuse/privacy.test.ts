@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { hmac, verifyHmac } from '../../../server/utils/abuse/hmac.ts'
 import { hashForLog } from '../../../server/utils/abuse/log.ts'
 import { subjectName } from '../../../server/utils/abuse/quota-store.ts'
@@ -21,9 +21,14 @@ describe('impronte per i log', () => {
 
 describe('nomi dei contatori', () => {
   it('non dipendono dalla data: le quote non si azzerano a mezzanotte', async () => {
-    // La funzione non riceve l'ora: l'unico input oltre al soggetto è la chiave
-    expect(subjectName).toHaveLength(2)
-    expect(await subjectName(SECRET, { ip: IP })).toBe(await subjectName(SECRET, { ip: IP }))
+    vi.useFakeTimers({ now: EVENING, toFake: ['Date'] })
+    try {
+      const before = await subjectName(SECRET, { ip: IP })
+      vi.setSystemTime(NEXT_DAY)
+      expect(await subjectName(SECRET, { ip: IP })).toBe(before)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('la stessa casella ha un solo contatore', async () => {

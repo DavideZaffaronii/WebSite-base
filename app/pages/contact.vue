@@ -38,17 +38,30 @@ function describe(field: ContactField, hint?: string) {
 }
 
 async function send() {
+  if (status.value === 'sending') return
   await submit()
   await nextTick()
-  // Porta chi usa la tastiera o uno screen reader al primo errore, oppure all'esito
+  // Il primo errore riceve il focus; gli altri esiti li annuncia la zona `aria-live`, senza spostare
+  // chi usa la tastiera. Con lo zoom la zona può essere fuori dallo schermo: la si porta in vista
   const firstInvalid = form.value?.querySelector<HTMLElement>('[aria-invalid="true"]')
-  ;(firstInvalid ?? result.value)?.focus()
+  if (firstInvalid) firstInvalid.focus()
+  else result.value?.scrollIntoView({ block: 'nearest' })
 }
 </script>
 
 <template>
   <main>
     <h1>{{ t('contact.title') }}</h1>
+
+    <!-- Prima del form, così chi non può usarlo lo sa subito -->
+    <!-- Con JavaScript attivo il browser legge il contenuto come testo: la differenza è prevista -->
+    <noscript data-allow-mismatch="children">
+      <p>
+        {{ t('contact.noscript') }}
+        <a :href="`mailto:${company.email}`">{{ company.email }}</a>,
+        <a :href="`tel:${company.telefono.e164}`">{{ company.telefono.display }}</a>
+      </p>
+    </noscript>
 
     <!-- Nessun `action`: si invia solo con JavaScript. `method="post"` evita, in ogni caso, che i
          dati finiscano nell'indirizzo della pagina -->
@@ -128,11 +141,11 @@ async function send() {
 
       <!-- Trappola per i bot: fuori dallo schermo e ignorata da tastiera e screen reader -->
       <p aria-hidden="true" class="absolute -left-[9999px]">
-        <label for="contact-website">{{ t('contact.honeypot') }}</label>
+        <label for="contact-referral">{{ t('contact.honeypot') }}</label>
         <input
-          id="contact-website"
+          id="contact-referral"
           v-model="honeypot"
-          name="website"
+          name="referral"
           type="text"
           tabindex="-1"
           autocomplete="off"
@@ -148,7 +161,7 @@ async function send() {
       <!-- Disattivato finché JavaScript non è pronto. Durante l'invio basta `aria-disabled`:
            con `disabled` il pulsante perderebbe il focus -->
       <button type="submit" :disabled="!isReady" :aria-disabled="status === 'sending'">
-        {{ t(status === 'sending' ? 'contact.sending' : 'contact.submit') }}
+        {{ t('contact.submit') }}
       </button>
 
       <p>
@@ -158,19 +171,11 @@ async function send() {
     </form>
 
     <!-- Sempre presente nella pagina: gli screen reader annunciano solo ciò che cambia al suo interno -->
-    <div ref="result" aria-live="polite" tabindex="-1">
-      <p v-if="status === 'success'">{{ t('contact.success') }}</p>
+    <div id="contact-result" ref="result" aria-live="polite">
+      <p v-if="status === 'sending'">{{ t('contact.sending') }}</p>
+      <p v-else-if="status === 'success'">{{ t('contact.success') }}</p>
       <p v-else-if="errorMessage">{{ errorMessage }}</p>
     </div>
-
-    <!-- Con JavaScript attivo il browser legge il contenuto come testo: la differenza è prevista -->
-    <noscript data-allow-mismatch="children">
-      <p>
-        {{ t('contact.noscript') }}
-        <a :href="`mailto:${company.email}`">{{ company.email }}</a>,
-        <a :href="`tel:${company.telefono.e164}`">{{ company.telefono.display }}</a>
-      </p>
-    </noscript>
 
     <h2>{{ t('contact.directContacts') }}</h2>
     <ul>

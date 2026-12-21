@@ -53,7 +53,7 @@ export async function getProof(
 
 interface SubmitOptions extends RequestOptions {
   contact?: Record<string, unknown>
-  /** Sostituiscono i campi fuori dal form: altcha, formToken, website, locale */
+  /** Sostituiscono i campi fuori dal form: altcha, formToken, referral, locale */
   envelope?: Record<string, unknown>
 }
 
@@ -70,7 +70,7 @@ export async function submitContact(
     '/api/contact',
     {
       ...proof,
-      website: '',
+      referral: '',
       locale: 'it',
       ...envelope,
       contact: {

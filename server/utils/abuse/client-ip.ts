@@ -1,5 +1,5 @@
 /** IPv4 in notazione decimale, senza zeri iniziali */
-const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?!$)|$)){4}$/
+const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?!$)|$)){4}$/
 
 /** Espande un IPv6 nei suoi otto gruppi; null se non è valido. */
 function expandIpv6(address: string): string[] | null {

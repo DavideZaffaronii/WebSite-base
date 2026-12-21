@@ -17,6 +17,8 @@ const MAX_AGE_MS = 8 * 60_000
 /** Margine sul tempo minimo di compilazione, misurato dal server */
 const MIN_AGE_MS = formLimits.minSeconds * 1000 + 250
 
+const CHALLENGE_TIMEOUT_MS = 10_000
+
 /** Il widget e il suo worker pesano: si scaricano solo quando servono, dal nostro dominio. */
 async function loadWidget() {
   const [, { default: Pbkdf2Worker }] = await Promise.all([
@@ -65,7 +67,7 @@ export function useAltcha(purpose: string) {
   async function request(): Promise<AltchaProof> {
     const { challenge, formToken } = await $fetch<{ challenge: Challenge; formToken: string }>(
       '/api/challenge',
-      { method: 'POST', body: { purpose }, retry: 0 },
+      { method: 'POST', body: { purpose }, retry: 0, timeout: CHALLENGE_TIMEOUT_MS },
     )
     return { altcha: await solve(challenge), formToken }
   }

@@ -36,6 +36,8 @@ async function readJson<T>(request: IncomingMessage): Promise<T> {
 export function startFakeServices(port: number): Promise<Server> {
   let mode: BrevoMode = 'ok'
   let emails: BrevoEmail[] = []
+  /** Richieste di invio arrivate, comprese quelle a cui si risponde con un guasto */
+  let attempts = 0
 
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
@@ -49,6 +51,7 @@ export function startFakeServices(port: number): Promise<Server> {
           return reply(200, dnsAnswer(url.searchParams.get('name') ?? ''))
         case 'POST /v3/smtp/email': {
           const email = await readJson<BrevoEmail>(request)
+          attempts++
           if (mode === 'hang') return
           if (mode === 'error') return reply(500, { code: 'internal', message: email.to[0]?.email })
           emails.push(email)
@@ -56,9 +59,12 @@ export function startFakeServices(port: number): Promise<Server> {
         }
         case 'GET /__test/emails':
           return reply(200, emails)
+        case 'GET /__test/attempts':
+          return reply(200, attempts)
         case 'PUT /__test/reset':
           mode = (await readJson<{ mode: BrevoMode }>(request)).mode
           emails = []
+          attempts = 0
           return reply(200, {})
         default:
           return reply(404, {})

@@ -1,4 +1,3 @@
-import { FetchError } from 'ofetch'
 import { formLimits } from '#site-public'
 import type { ApiErrorBody } from '#shared/api-errors'
 import type { ContactField, ContactFieldError, ContactInput } from '#shared/schemas/contact'
@@ -16,6 +15,9 @@ const emptyValues = (): ContactInput => ({
   message: '',
   marketing: false,
 })
+
+/** Oltre questi tempi si mostra un errore: il server risponde sempre prima (limiti in site/limits.ts) */
+const SUBMIT_TIMEOUT_MS = 20_000
 
 /** `id` da dare al `<form>`: serve a ritrovare ciò che è stato scritto prima dell'idratazione. */
 const FORM_ID = 'contact-form'
@@ -44,13 +46,21 @@ async function loadSchema() {
   return createContactSchema(formLimits)
 }
 
+/** Errore di `$fetch`. Si riconosce dal nome: la classe sta in un pacchetto interno di Nuxt. */
+interface FetchFailure extends Error {
+  response?: Response
+  data?: ApiErrorBody
+}
+const isFetchFailure = (error: unknown): error is FetchFailure =>
+  error instanceof Error && error.name === 'FetchError'
+
 function toFormError(error: unknown): FormError {
-  if (!(error instanceof FetchError)) {
+  if (!isFetchFailure(error)) {
     // TypeError: non è stato possibile scaricare un file del sito. Il resto è un guasto nostro
     return { type: error instanceof TypeError ? 'network' : 'unavailable' }
   }
   if (!error.response) return { type: 'network' }
-  const code = (error.data as ApiErrorBody | undefined)?.error
+  const code = error.data?.error
   if (code === 'rate_limited') {
     const seconds = Number(error.response.headers.get('Retry-After')) || 60
     return { type: 'rateLimited', minutes: Math.max(1, Math.ceil(seconds / 60)) }
@@ -105,8 +115,14 @@ export function useContactForm() {
   const errorMessage = computed(() => {
     const error = formError.value
     if (!error) return ''
-    if (error.type !== 'rateLimited') return t(`contact.errors.${error.type}`)
-    return t('contact.errors.rateLimited', { minutes: error.minutes }, error.minutes)
+    if (error.type === 'rateLimited') {
+      return t('contact.errors.rateLimited', { minutes: error.minutes }, error.minutes)
+    }
+    if (error.type === 'summary') {
+      const count = Object.keys(fieldErrors.value).length
+      return t('contact.errors.summary', { count }, count)
+    }
+    return t(`contact.errors.${error.type}`)
   })
 
   /** Da chiamare quando la persona entra nel form (`@focusin`): prepara la verifica anti-bot. */
@@ -115,9 +131,9 @@ export function useContactForm() {
     void loadSchema()
   }
 
-  async function validate() {
+  async function validate(input: ContactInput) {
     const schema = await loadSchema()
-    const result = schema.safeParse(toRaw(values))
+    const result = schema.safeParse(input)
     fieldErrors.value = result.success
       ? {}
       : Object.fromEntries(
@@ -131,8 +147,10 @@ export function useContactForm() {
     if (status.value === 'sending') return false
     status.value = 'sending'
     formError.value = null
+    // Copia: ciò che si modifica durante l'attesa non deve partire senza controlli
+    const input = { ...values }
     try {
-      if (!(await validate())) {
+      if (!(await validate(input))) {
         formError.value = { type: 'summary' }
         status.value = 'error'
         return false
@@ -140,9 +158,10 @@ export function useContactForm() {
       const proof = await getProof()
       await $fetch('/api/contact', {
         method: 'POST',
-        body: { ...proof, website: honeypot.value, locale: locale.value, contact: toRaw(values) },
+        body: { ...proof, referral: honeypot.value, locale: locale.value, contact: input },
         // Un secondo tentativo automatico potrebbe inviare due volte lo stesso messaggio
         retry: 0,
+        timeout: SUBMIT_TIMEOUT_MS,
       })
       Object.assign(values, emptyValues())
       honeypot.value = ''

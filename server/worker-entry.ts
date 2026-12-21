@@ -49,9 +49,14 @@ function checkEnv(env: Env): RuntimeEnv | null {
 }
 
 /** Livello 2: raffiche per IP e per endpoint. Se il controllo non funziona, la richiesta si ferma. */
-async function checkBurst(env: Env, key: string): Promise<'ok' | 'exceeded' | 'unavailable'> {
+async function checkBurst(
+  env: Env,
+  binding: string,
+  key: string,
+): Promise<'ok' | 'exceeded' | 'unavailable'> {
   try {
-    const { success } = await env.BURST_LIMITER.limit({ key })
+    const limiter = (env as unknown as Record<string, Env['BURST_LIMITER'] | undefined>)[binding]
+    const { success } = await limiter!.limit({ key })
     return success ? 'ok' : 'exceeded'
   } catch {
     return 'unavailable'
@@ -68,11 +73,10 @@ async function handle(
   const runtimeEnv = checkEnv(env)
   if (isReadMethod(method)) return nitroHandler.fetch(request, env, context)
 
-  const path = normalizePathname(pathname)
   const ipKey = clientIpKey(headers)
   const block = async (reason: string, response: Response) => {
     // Il percorso lo sceglie chi chiama: nel log va solo se è un endpoint dichiarato
-    const purpose = path in limits.request.endpoints ? path : 'altro'
+    const purpose = pathname in limits.request.endpoints ? pathname : 'altro'
     const ip =
       runtimeEnv && ipKey ? await hashForLog(runtimeEnv.LOG_HMAC_KEY, ipKey, Date.now()) : undefined
     logEvent({ event: 'abuse_block', reason, purpose, ip })
@@ -89,7 +93,7 @@ async function handle(
   if (!runtimeEnv) return reply('unavailable')
   if (!ipKey) return block('missing_ip', reply('rate_limited', limits.burst.periodSeconds))
 
-  const burst = await checkBurst(env, `${ipKey}|${path}`)
+  const burst = await checkBurst(env, guard.policy.burstBinding, `${ipKey}|${guard.endpoint}`)
   if (burst === 'unavailable') return block('burst:unavailable', reply('unavailable'))
   if (burst === 'exceeded') {
     return block('burst', reply('rate_limited', limits.burst.periodSeconds))
@@ -103,7 +107,7 @@ async function handle(
 export default {
   ...nitroHandler,
   async fetch(request: Request, env: Env, context: WorkerContext): Promise<Response> {
-    const { pathname } = new URL(request.url)
+    const pathname = normalizePathname(new URL(request.url).pathname)
     const response = await handle(request, pathname, env, context)
     return finalizeResponse(pathname, response, resolveAppEnv(env.APP_ENV))
   },

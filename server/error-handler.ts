@@ -1,16 +1,16 @@
 /**
  * Gestione degli errori in produzione: risponde Nuxt, come di consueto, ma il log lo scriviamo noi.
  * Quello predefinito contiene URL completo di query string e messaggio dell'errore, dove possono
- * finire dati personali. Qui restano percorso, tipo di errore e punto del codice.
+ * finire dati personali. Qui restano percorso (senza parti variabili), tipo di errore e punto del codice.
  */
 import { send, setResponseHeaders, setResponseStatus } from 'h3'
 import { defineNitroErrorHandler } from 'nitropack/runtime'
 import nuxtErrorHandler from '#nuxt-error-handler'
-import { describeError } from './utils/http/describe-error'
+import { describeError, describePath } from './utils/http/describe-error'
 
 export default defineNitroErrorHandler(async (error, event, { defaultHandler }) => {
   if (error.unhandled || error.fatal) {
-    const [path] = event.path.split('?')
+    const path = describePath(event.path)
     console.error(JSON.stringify({ event: 'server_error', path, ...describeError(error) }))
   }
   const silentHandler: typeof defaultHandler = (cause, target, options) =>
