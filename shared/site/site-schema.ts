@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CONSENT_CATEGORIES } from './cookies-schema.ts'
+import { CONSENT_CATEGORIES } from './cookies.ts'
 import { LOCALES } from './locales.ts'
 
 const hostname = z

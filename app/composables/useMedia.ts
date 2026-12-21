@@ -1,5 +1,5 @@
 import { imageTransformations, media, mediaBase } from '#site-public'
-import { MEDIA_FORMATS, mediaKey, type MediaFormat } from '#shared/site/media-schema'
+import { MEDIA_FORMATS, mediaKey, type MediaFormat } from '#shared/site/media'
 
 /** Dati di un'immagine del manifest `site/media.json`, con l'alt nella lingua corrente. */
 export function useMedia(name: string) {

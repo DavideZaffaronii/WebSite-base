@@ -1,4 +1,4 @@
-import { LOCALE_COOKIE_NAME } from '../../shared/site/cookies-schema.ts'
+import { LOCALE_COOKIE_NAME } from '../../shared/site/cookies.ts'
 import type { LocaleCode } from '../../shared/site/locales.ts'
 
 export const ROOT_SCRIPT_PATH = '/root-redirect.js'

@@ -1,9 +1,4 @@
-import {
-  MEDIA_KEY,
-  mediaKeys,
-  missingAlt,
-  type MediaManifest,
-} from '../../../shared/site/media-schema.ts'
+import { MEDIA_KEY, mediaKeys, missingAlt, type MediaManifest } from '../../../shared/site/media.ts'
 import { createPlaceholder, encodeVariant, findSources, inspectSource } from './process.ts'
 import type { MediaStore } from './store.ts'
 

@@ -5,7 +5,7 @@ import {
   type Lockout,
   type Quota,
 } from '../../shared/site/limits-schema.ts'
-import { LOCAL_MEDIA_BASE } from '../../shared/site/media-schema.ts'
+import { LOCAL_MEDIA_BASE } from '../../shared/site/media.ts'
 import { resolveCspDirectives } from '../../shared/security/csp.ts'
 import type { Site } from '../../shared/site/site-schema.ts'
 import type { limits as projectLimits } from '../../site/limits.ts'

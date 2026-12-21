@@ -4,7 +4,7 @@
  */
 import { defineProvider } from '@nuxt/image/runtime'
 import { media, mediaBase } from '#site-public'
-import { MEDIA_FORMATS, mediaKey, type MediaFormat } from '../../shared/site/media-schema'
+import { MEDIA_FORMATS, mediaKey, type MediaFormat } from '../../shared/site/media'
 
 const isMediaFormat = (value: unknown): value is MediaFormat =>
   MEDIA_FORMATS.some((format) => format === value)

@@ -7,7 +7,7 @@ import {
   MEDIA_WIDTHS,
   type MediaFormat,
   type MediaImage,
-} from '../../../shared/site/media-schema.ts'
+} from '../../../shared/site/media.ts'
 
 const SOURCE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.tif', '.tiff']
 /** Formati riconosciuti dal contenuto del file: l'estensione da sola può mentire */

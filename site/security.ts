@@ -38,7 +38,6 @@ export const security = defineSecurity({
     'Permissions-Policy': [
       'accelerometer=()',
       'autoplay=()',
-      'browsing-topics=()',
       'camera=()',
       'display-capture=()',
       'encrypted-media=()',

@@ -4,7 +4,7 @@
  */
 import { createError, defineEventHandler, getRouterParam, setResponseHeaders } from 'h3'
 import { mediaBase } from '#site-server'
-import { LOCAL_MEDIA_BASE, MEDIA_KEY } from '../../../shared/site/media-schema'
+import { LOCAL_MEDIA_BASE, MEDIA_KEY } from '../../../shared/site/media'
 import { resolveAppEnv } from '../../utils/app-env'
 import { useWorkerEnv } from '../../utils/worker-env'
 

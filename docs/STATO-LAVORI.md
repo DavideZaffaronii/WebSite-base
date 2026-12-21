@@ -9,7 +9,7 @@ File temporaneo: viene cancellato con l'ultimo commit, prima del riepilogo final
 - [x] 3. Worker, Durable Object, intestazioni e CSP
 - [x] 4. Immagini
 - [x] 5. Segreti e `setup:dev`
-- [ ] 6. Consenso cookie
+- [x] 6. Consenso cookie
 - [x] 7. Modulo anti-abuso
 - [ ] 8. Email e form di contatto
 - [ ] 9. Test e2e completi
@@ -34,6 +34,9 @@ File temporaneo: viene cancellato con l'ultimo commit, prima del riepilogo final
 - Segreti letti solo dai binding del Worker (`server/utils/env.ts`), non da `runtimeConfig`: nomi identici ovunque e impossibile metterli in `public`.
 - Fase 7 prima della 6: `POST /api/consent` usa il modulo anti-abuso.
 - IP mancante: risposta `429`, invece di una chiave comune condivisa.
+- Schemi Zod separati dalle costanti usate nel browser (`shared/site/cookies.ts`, `media.ts`): JavaScript iniziale da 131 a 106 KB compressi.
+- Banner caricato dopo l'idratazione e solo se il registro ha cookie non tecnici.
+- `browsing-topics` tolto da Permissions-Policy: Chrome non la riconosce più e scrive un avviso in console.
 
 ## In sospeso
 

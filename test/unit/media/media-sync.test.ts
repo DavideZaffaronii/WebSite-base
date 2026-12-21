@@ -10,7 +10,7 @@ import {
   type MediaStore,
 } from '../../../scripts/lib/media/store.ts'
 import { pruneMedia, seedMedia, syncMedia } from '../../../scripts/lib/media/sync.ts'
-import type { MediaManifest } from '../../../shared/site/media-schema.ts'
+import type { MediaManifest } from '../../../shared/site/media.ts'
 import { startFakeS3 } from '../../helpers/fake-s3.ts'
 
 const FIXTURE = 'test/fixtures/media/esempio.jpg'

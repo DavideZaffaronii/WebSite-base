@@ -1,0 +1,38 @@
+/*
+ * Aspetto del banner dei cookie: si cambia SOLO qui, con le variabili CSS della libreria collegate
+ * ai token di main.css. "Accetta" e "Rifiuta" devono restare identici (Garante, 10/06/2021).
+ * Tutte le variabili: https://cookieconsent.orestbida.com/advanced/ui-customization.html
+ */
+@import 'vanilla-cookieconsent/dist/cookieconsent.css';
+
+#cc-main {
+  --cc-font-family: var(--font-sans);
+  --cc-bg: var(--color-background);
+  --cc-primary-color: var(--color-foreground);
+  --cc-secondary-color: var(--color-foreground);
+  --cc-link-color: var(--color-primary);
+  --cc-modal-border-radius: var(--radius-base);
+  --cc-btn-border-radius: var(--radius-base);
+  --cc-separator-border-color: var(--color-border);
+
+  --cc-btn-primary-bg: var(--color-primary);
+  --cc-btn-primary-border-color: var(--color-primary);
+  --cc-btn-primary-color: var(--color-primary-foreground);
+  --cc-btn-primary-hover-bg: var(--color-foreground);
+  --cc-btn-primary-hover-color: var(--color-background);
+
+  --cc-btn-secondary-bg: var(--color-muted);
+  --cc-btn-secondary-color: var(--color-foreground);
+  --cc-btn-secondary-hover-bg: var(--color-border);
+  --cc-btn-secondary-hover-color: var(--color-foreground);
+
+  --cc-cookie-category-block-bg: var(--color-muted);
+  --cc-cookie-category-block-border: var(--color-border);
+  --cc-cookie-category-block-hover-bg: var(--color-muted);
+  --cc-cookie-category-block-hover-border: var(--color-border);
+  --cc-cookie-category-expanded-block-hover-bg: var(--color-border);
+
+  --cc-footer-bg: var(--color-muted);
+  --cc-footer-color: var(--color-foreground);
+  --cc-footer-border-color: var(--color-border);
+}

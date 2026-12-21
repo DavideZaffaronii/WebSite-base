@@ -3,11 +3,7 @@
  * Da questo elenco dipendono il banner (mostrato solo se c'è almeno un cookie non tecnico)
  * e la cookie policy. Come aggiungere un servizio: docs/COOKIE.md.
  */
-import {
-  CONSENT_COOKIE_NAME,
-  LOCALE_COOKIE_NAME,
-  defineCookies,
-} from '../shared/site/cookies-schema.ts'
+import { CONSENT_COOKIE_NAME, LOCALE_COOKIE_NAME, defineCookies } from '../shared/site/cookies.ts'
 
 export const cookies = defineCookies([
   // --- Cookie tecnici della base ---

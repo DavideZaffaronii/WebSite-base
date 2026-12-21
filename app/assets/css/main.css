@@ -5,8 +5,9 @@
  * È l'unico punto da cambiare per dare un'identità grafica a un nuovo progetto.
  * Font: metti il file .woff2 in public/fonts/ e cita qui il nome; @nuxt/fonts crea il @font-face
  * e lo serve dal nostro dominio (nessuna richiesta a Google Fonts o ad altri CDN).
+ * `static`: ogni token diventa una variabile CSS anche se nessuna classe lo usa (serve al banner).
  */
-@theme {
+@theme static {
   --font-sans: ui-sans-serif, system-ui, sans-serif;
 
   --color-background: #ffffff;

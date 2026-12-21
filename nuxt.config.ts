@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite'
 import { loadSiteConfig } from './modules/site/load'
 import { usesImageTransformations } from './modules/site/site-data'
-import { LOCALE_COOKIE_NAME } from './shared/site/cookies-schema'
+import { LOCALE_COOKIE_NAME } from './shared/site/cookies'
 
 const { site } = await loadSiteConfig(import.meta.dirname)
 
