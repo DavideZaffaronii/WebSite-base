@@ -13,7 +13,13 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import type { Server } from 'node:http'
 import { localUrl, ports } from './lib/e2e-ports.ts'
 import { startFakeServices } from './lib/fake-services.ts'
-import { isPortBusy, startProcess, stopProcesses, waitForUrl } from './lib/processes.ts'
+import {
+  isPortBusy,
+  startProcess,
+  stopProcesses,
+  trackProcess,
+  waitForUrl,
+} from './lib/processes.ts'
 
 const STATE_DIR = '.wrangler/e2e'
 const VARIANT = 'variant'
@@ -27,7 +33,13 @@ const buildEnv = { ALLOW_EXAMPLE_DATA: 'true', MEDIA_LOCAL: 'true' }
 async function run(title: string, command: string, commandArgs: string[], env = {}) {
   console.log(`\n▶ ${title}`)
   // Mai spawnSync: fermerebbe anche i finti servizi, che girano in questo processo
-  const child = spawn(command, commandArgs, { stdio: 'inherit', env: { ...process.env, ...env } })
+  const child = spawn(command, commandArgs, {
+    stdio: ['ignore', 'inherit', 'inherit'],
+    env: { ...process.env, ...env },
+    // Gruppo proprio: interrompendo i test si fermano anche i browser e il build
+    detached: true,
+  })
+  trackProcess(child)
   const [status] = (await once(child, 'exit')) as [number | null]
   if (status !== 0) throw new Error(`${title}: non riuscito`)
 }

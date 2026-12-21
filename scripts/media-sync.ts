@@ -66,9 +66,6 @@ function openRemote(): MediaStore {
 
 async function confirm(count: number): Promise<boolean> {
   if (args.yes) return true
-  if (!process.stdin.isTTY) {
-    throw new Error('--prune chiede conferma: in uno script aggiungi --yes')
-  }
   const prompt = createInterface({ input: process.stdin, output: process.stdout })
   const answer = await prompt.question(`Eliminare ${count} oggetti in modo definitivo? (si/no) `)
   prompt.close()
@@ -77,6 +74,10 @@ async function confirm(count: number): Promise<boolean> {
 
 async function main() {
   if (args.seed && args.remote) throw new Error('--seed funziona solo sul bucket locale')
+  // Prima di caricare: fermarsi a metà lascerebbe il lavoro incompleto
+  if (args.prune && !args.yes && !process.stdin.isTTY) {
+    throw new Error('--prune chiede conferma: in uno script aggiungi --yes')
+  }
   const manifestFile = join(resolveSiteDir(process.cwd()), 'media.json')
   const manifest = mediaManifestSchema.parse(JSON.parse(readFileSync(manifestFile, 'utf8')))
   const sourceDir = args.source

@@ -4,18 +4,27 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { fillGeneratedValues, variableNames } from './lib/dev-vars.ts'
+import {
+  emptyVariables,
+  fillGeneratedValues,
+  generatedNames,
+  variableNames,
+} from './lib/dev-vars.ts'
 
 const TARGET = '.dev.vars'
 const example = readFileSync('.dev.vars.example', 'utf8')
 
 if (existsSync(TARGET)) {
-  const existing = variableNames(readFileSync(TARGET, 'utf8'))
-  const missing = variableNames(example).filter((name) => !existing.includes(name))
+  const content = readFileSync(TARGET, 'utf8')
+  const existing = variableNames(content)
+  const empty = emptyVariables(content).filter((name) => generatedNames(example).includes(name))
+  const missing = variableNames(example)
+    .filter((name) => !existing.includes(name))
+    .concat(empty)
   console.log(`${TARGET} esiste già: lasciato com'è`)
   if (missing.length > 0) {
     console.warn(
-      `Mancano: ${missing.join(', ')}. Aggiungili a mano, oppure elimina ${TARGET} e ripeti.`,
+      `Mancano o sono senza valore: ${missing.join(', ')}. Completali a mano, oppure elimina ${TARGET} e ripeti.`,
     )
   }
 } else {

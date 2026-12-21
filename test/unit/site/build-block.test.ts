@@ -3,7 +3,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 /** Esegue il vero `nuxt build`, in cartelle separate per non toccare quelle normali. */
-function build() {
+function build(extraEnv: Record<string, string>) {
   const env: Record<string, string | undefined> = {
     ...process.env,
     BUILD_VARIANT: 'blocked',
@@ -12,7 +12,7 @@ function build() {
   // Variabili di Vitest: farebbero credere a Nuxt di essere in un test
   delete env.VITEST
   delete env.TEST
-  env.NODE_ENV = 'production'
+  Object.assign(env, { NODE_ENV: 'production', ...extraEnv })
   return spawnSync(process.execPath, ['node_modules/nuxt/bin/nuxt.mjs', 'build'], {
     env,
     encoding: 'utf8',
@@ -20,8 +20,11 @@ function build() {
 }
 
 describe('yarn build senza ALLOW_EXAMPLE_DATA', () => {
-  it('fallisce con un messaggio chiaro e non produce output', { timeout: 60_000 }, () => {
-    const result = build()
+  it.each([
+    ['di norma', {}],
+    ['anche con TEST=1, che per Nuxt significa "test"', { TEST: '1' }],
+  ])('fallisce con un messaggio chiaro e non produce output: %s', { timeout: 60_000 }, (_, env) => {
+    const result = build(env)
     const output = result.stdout + result.stderr
     rmSync('.nuxt-blocked', { recursive: true, force: true })
 

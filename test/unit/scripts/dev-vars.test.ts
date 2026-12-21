@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { matchesGlob } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { fillGeneratedValues, variableNames } from '../../../scripts/lib/dev-vars.ts'
+import {
+  emptyVariables,
+  fillGeneratedValues,
+  generatedNames,
+  variableNames,
+} from '../../../scripts/lib/dev-vars.ts'
 import { readWranglerConfigs } from '../../../scripts/lib/read-wrangler.ts'
 
 const example = readFileSync('.dev.vars.example', 'utf8')
@@ -23,6 +28,11 @@ describe('.dev.vars', () => {
     expect(content).toMatch(/^BREVO_API_KEY=$/m)
     const [first, second] = [fillGeneratedValues(example), fillGeneratedValues(example)]
     expect(first === second).toBe(false)
+  })
+
+  it('distingue le variabili vuote e quelle da generare', () => {
+    expect(emptyVariables('A=\nB=x\n# C=\nD= ')).toEqual(['A', 'D'])
+    expect(generatedNames(example)).toEqual(['ALTCHA_HMAC_KEY', 'LOG_HMAC_KEY'])
   })
 
   it('non sostituisce un valore già presente', () => {

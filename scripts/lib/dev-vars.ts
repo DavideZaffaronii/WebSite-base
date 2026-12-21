@@ -7,6 +7,21 @@ export function variableNames(content: string): string[] {
   return content.split('\n').flatMap((line) => VARIABLE.exec(line)?.[1] ?? [])
 }
 
+/** Variabili senza valore. */
+export function emptyVariables(content: string): string[] {
+  return content.split('\n').flatMap((line) => {
+    const [, name, value] = VARIABLE.exec(line) ?? []
+    return name && !value?.trim() ? [name] : []
+  })
+}
+
+/** Variabili precedute da `# @generate`: devono sempre avere un valore. */
+export function generatedNames(example: string): string[] {
+  const marked = fillGeneratedValues(example, () => 'x')
+  const empty = emptyVariables(marked)
+  return emptyVariables(example).filter((name) => !empty.includes(name))
+}
+
 /** Riempie con valori casuali le variabili precedute da `# @generate`. */
 export function fillGeneratedValues(
   example: string,

@@ -37,18 +37,25 @@ const indirizzoSchema = z.strictObject({
   paese: z.string().trim().min(1).default('Italia'),
 })
 
+/** Le cifre mostrate sono il numero intero oppure quello senza prefisso internazionale. */
+function isSamePhone(e164: string, display: string): boolean {
+  const full = e164.slice(1)
+  const shown = display.replace(/\D/g, '').replace(/^00/, '')
+  // All'estero il numero nazionale può avere uno zero iniziale che in E.164 non c'è (es. Francia)
+  return [shown, shown.replace(/^0/, '')].some(
+    (digits) => full.endsWith(digits) && full.length - digits.length <= 3,
+  )
+}
+
 const telefonoSchema = z
   .strictObject({
     e164: z.string().regex(/^\+[1-9]\d{6,14}$/, 'telefono: formato E.164, es. +390212345678'),
     display: text('telefono da mostrare'),
   })
-  .refine(
-    ({ e164, display }) => e164.endsWith(display.replace(/^\s*(?:\+|00)39/, '').replace(/\D/g, '')),
-    {
-      message: 'il numero mostrato non corrisponde a quello in formato E.164',
-      path: ['display'],
-    },
-  )
+  .refine(({ e164, display }) => isSamePhone(e164, display), {
+    message: 'il numero mostrato non corrisponde a quello in formato E.164',
+    path: ['display'],
+  })
 
 export const companySchema = z
   .strictObject({

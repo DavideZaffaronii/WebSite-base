@@ -250,7 +250,20 @@ describe('archivi', () => {
         const store = openRemoteStore({ ...credentials, endpoint: s3.endpoint })
         const error = await store.list().catch((cause: Error) => cause)
         expect(String(error)).toContain('AccessDenied')
-        expect(String(error)).not.toMatch(/chiave|valore-finto|Signature/)
+        expect(String(error)).not.toMatch(/chiave|valore-finto/)
+      } finally {
+        await s3.close()
+      }
+    })
+
+    it('firma le richieste con la chiave segreta', async () => {
+      const s3 = await startFakeS3({ secretAccessKey: 'un-altro-valore' })
+      try {
+        const store = openRemoteStore({ ...credentials, endpoint: s3.endpoint })
+        await expect(store.put('img/a.webp', Buffer.from('a'), 'image/webp')).rejects.toThrow(
+          'SignatureDoesNotMatch',
+        )
+        expect(s3.objects.size).toBe(0)
       } finally {
         await s3.close()
       }

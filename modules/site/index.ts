@@ -97,8 +97,9 @@ export default defineNuxtModule({
     })
 
     nuxt.hook('build:before', () => {
-      // `nuxt prepare` e i test non pubblicano nulla
-      if (nuxt.options._prepare || nuxt.options.test) return
+      // `nuxt prepare` e Vitest non pubblicano nulla. `options.test` da solo non basta: vale anche con
+      // TEST=1 o NODE_ENV=test nell'ambiente, e un build vero salterebbe il controllo
+      if (nuxt.options._prepare || (nuxt.options.test && process.env.VITEST)) return
       const blockers = findPublishBlockers(config, missingLegalPages)
       if (blockers.length === 0) return
       if (nuxt.options.dev || process.env.ALLOW_EXAMPLE_DATA === 'true') {

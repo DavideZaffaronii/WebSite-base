@@ -93,10 +93,23 @@ describe('companySchema', () => {
     [{ pec: undefined }, 'pec'],
     [{ telefono: { e164: '0212345', display: '02 12345' } }, 'telefono.e164'],
     [{ telefono: { e164: '+390212345678', display: '02 9999 9999' } }, 'telefono.display'],
+    [{ telefono: { e164: '+390212345678', display: 'Chiamaci' } }, 'telefono.display'],
+    [{ telefono: { e164: '+390212345678', display: '5678' } }, 'telefono.display'],
     [{ numeroREA: '1234567' }, 'numeroREA'],
     [{ ragioneSociale: ' ' }, 'ragioneSociale'],
   ] as [Partial<CompanyInput>, string][])('segnala %o', (changes, path) => {
     expect(issuesOf(changes)).toContain(path)
+  })
+
+  it.each([
+    ['+390212345678', '02 1234 5678'],
+    ['+390212345678', '+39 02 1234 5678'],
+    ['+390212345678', '0039 02 12345678'],
+    ['+393331234567', '333 123 4567'],
+    ['+39800123456', '800 123 456'],
+    ['+33123456789', '01 23 45 67 89'],
+  ])('accetta il telefono %s mostrato come "%s"', (e164, display) => {
+    expect(issuesOf({ telefono: { e164, display } })).toEqual([])
   })
 
   it('rifiuta i campi sconosciuti (refusi)', () => {

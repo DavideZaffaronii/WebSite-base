@@ -66,7 +66,7 @@ Per ogni file: controlla formato e dimensioni; applica la rotazione della fotoca
 | `--seed`              | Riempie il bucket locale senza cambiare il manifest: lo usano `yarn setup:dev` e i test   |
 | `--source <cartella>` | Legge gli originali da un'altra cartella                                                  |
 
-`--prune` tocca solo oggetti con la forma dei nomi creati dallo script. Eseguilo **dopo** il deploy: prima, il sito online userebbe ancora le vecchie immagini.
+`--prune` tocca solo oggetti con la forma dei nomi creati dallo script. Eseguilo **dopo** il deploy e con `site/media.json` aggiornato (`git pull`): con un manifest vecchio eliminerebbe immagini ancora usate dal sito online.
 
 In locale, finché `mediaDomain` è vuoto, le immagini le serve il Worker da `/_media/…`. In produzione quella strada non esiste.
 
