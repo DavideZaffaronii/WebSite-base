@@ -7,6 +7,9 @@
   //
   // vars, secrets, durable_objects, r2_buckets e ratelimits NON si ereditano tra ambienti:
   // ogni aggiunta va ripetuta in tutti e tre i blocchi.
+  //
+  // `namespace_id` di ratelimits: un numero a scelta, ma UNICO in tutto l'account Cloudflare. Due siti
+  // con lo stesso numero condividerebbero i contatori.
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "web-base-local",
   "main": ".output/server/index.mjs",

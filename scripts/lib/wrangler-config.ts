@@ -29,7 +29,7 @@ function environmentProblems(env: string, config: WranglerEnvConfig, limits: Lim
   const appEnv = env === LOCAL_ENV ? 'development' : env
   if (config.vars.APP_ENV !== appEnv) problems.push(`vars.APP_ENV deve essere "${appEnv}"`)
   for (const name of vars.filter((name) => SECRET_LIKE_NAME.test(name))) {
-    problems.push(`vars.${name} sembra un segreto: usa \`wrangler secret put\` (docs/SEGRETI.md)`)
+    problems.push(`vars.${name} sembra un segreto: si imposta come in docs/SEGRETI.md`)
   }
   for (const name of vars.filter((name) => FORBIDDEN_VARS.includes(name))) {
     problems.push(`vars.${name} serve solo ai test e non può stare in wrangler.jsonc`)

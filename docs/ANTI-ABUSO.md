@@ -1,0 +1,230 @@
+# Protezione da abusi e spam
+
+Ogni endpoint che invia email, crea qualcosa o può essere preso di mira dai bot passa da un unico modulo, `server/utils/abuse/`. **Nessun endpoint ha controlli propri o li salta**: un test fallisce se un endpoint non `GET` non usa `defineProtectedHandler`.
+
+## I livelli
+
+Dal più economico al più costoso. Se uno blocca la richiesta, i successivi non partono.
+
+| #   | Controllo                                                                                                     | Dove                            | Risposta                                 |
+| --- | ------------------------------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------- |
+| 0   | Metodo, origine, tipo di contenuto, dimensione (contata mentre si legge)                                      | `server/worker-entry.ts`        | `405`, `403`, `415`, `413`               |
+| 1   | Regola WAF di Cloudflare, configurata nella dashboard                                                         | Cloudflare                      | `429` di Cloudflare                      |
+| 2   | Raffiche: 20 richieste al minuto per IP e per endpoint. Veloce ma approssimato, separato per ogni data center | binding `BURST_LIMITER`         | `429`                                    |
+| 3   | Quote precise: per IP, per email, totale giornaliero di email. Uguali in tutto il mondo                       | Durable Object `Limiter`        | `429`; `503` per il tetto di email       |
+| 4   | ALTCHA: il dispositivo risolve un piccolo calcolo. Vale una volta, 10 minuti, per un solo endpoint            | `abuse/altcha.ts`               | `400`                                    |
+| 5   | Campo trappola, tempo minimo di compilazione (3 secondi), token del form                                      | endpoint, `abuse/form-token.ts` | successo finto o `400`                   |
+| 6   | Contenuto: lunghezze, caratteri, link, dominio email che può ricevere posta                                   | schema, `abuse/email-domain.ts` | `400`; successo finto se è spam evidente |
+| 7   | Email sicura: mittente e destinatario fissi, testo sempre come testo, niente a capo nei campi                 | `server/utils/email/`           | —                                        |
+
+Il livello 1 sta fisicamente davanti a tutti gli altri. Le quote per IP si contano prima di verificare ALTCHA, quelle per email dopo.
+
+**Cosa vede chi viene bloccato.** Solo tre errori generici (`invalid`, `rate_limited`, `unavailable`), mai quale controllo è scattato. Il successo finto fa credere al bot di esserci riuscito. Il motivo vero è solo nei log.
+
+**Se i contatori non rispondono** entro un secondo: `503`, nessuna email. Mai proseguire senza controlli.
+
+**Indirizzo IP.** Si legge solo da `CF-Connecting-IP`, che imposta Cloudflare; `X-Forwarded-For` e simili si ignorano perché li può scrivere chiunque. Per IPv6 conta il blocco `/64`, cioè di solito un'intera casa o ufficio.
+
+**Email.** Maiuscole e alias contano come lo stesso indirizzo: `A@x.it`, `a@x.it` e `a+1@x.it` condividono il limite.
+
+## Un invio, passo per passo
+
+Ogni invio del form consuma le quote in quest'ordine:
+
+| Ordine | Cosa si consuma                         | Oggetto                      |
+| ------ | --------------------------------------- | ---------------------------- |
+| 1      | `contactPerIp`                          | Quello dell'IP               |
+| 2      | La soluzione ALTCHA, segnata come usata | Uno di 16, in base al codice |
+| 3      | `contactPerSender`                      | Quello dell'indirizzo email  |
+| 4      | Tetto giornaliero di email              | Uno per tutto il progetto    |
+
+Non c'è una transazione unica: **se un passo blocca la richiesta, quelli prima restano consumati.** È voluto, perché altrimenti chi attacca potrebbe riprovare senza limiti. In pratica:
+
+- un messaggio con un errore visto solo dal server conta comunque tra gli invii di quell'IP. Il form controlla i campi prima di inviare, quindi a una persona succede di rado;
+- se il servizio email non risponde, il posto nel tetto giornaliero resta occupato: non si può sapere se l'email è partita. Meglio un'email in meno che superare la quota.
+
+### Quanto costa un invio
+
+| Evento                                           | Chiamate al Durable Object |
+| ------------------------------------------------ | -------------------------- |
+| Apertura del form (richiesta della verifica)     | 2                          |
+| Invio riuscito                                   | 4                          |
+| Risposta automatica, se accesa                   | +2                         |
+| Avviso di tetto raggiunto                        | +1                         |
+| Pulizia dei dati scaduti, per ogni oggetto usato | +1 dopo la scadenza        |
+
+Il piano gratuito ne ammette 100.000 al giorno: un sito normale resta molto sotto.
+
+## Proteggere un nuovo endpoint
+
+**1. Limiti** in `site/limits.ts`:
+
+```ts
+request: { endpoints: { '/api/register': { contentTypes: ['application/json'], maxBodyBytes: 8 * KIB } } },
+quotas: {
+  registerPerIp: { windows: [{ limit: 5, seconds: HOUR }] },
+  // Più finestre: valgono tutte insieme
+  verifyPerRecipient: { windows: [{ limit: 3, seconds: HOUR }, { limit: 5, seconds: DAY }] },
+},
+lockouts: { loginPerAccount: { maxFailures: 10, windowSeconds: 15 * MINUTE, blockSeconds: 15 * MINUTE } },
+altcha: { purposes: ['contact', 'register'] },
+```
+
+Chi non compare in `endpoints` usa le regole più strette: JSON, 16 KB, solo dalle pagine del sito.
+
+**2. Endpoint** in `server/api/register.post.ts`:
+
+```ts
+import { z } from 'zod'
+import { SUCCESS, defineProtectedHandler } from '../utils/abuse/protected-handler'
+
+const schema = z.strictObject({
+  email: z.email().max(254),
+  altcha: z.string().max(4000).optional(),
+  formToken: z.string().max(200).optional(),
+})
+
+export default defineProtectedHandler({
+  purpose: 'register', // per ALTCHA deve essere tra altcha.purposes
+  async handler({ guard, readJson }) {
+    await guard.enforceQuota('registerPerIp', guard.ip)
+    const { email, altcha, formToken } = await readJson(schema)
+    await guard.enforceAltcha(altcha)
+    await guard.enforceFormToken(formToken)
+    // Oltre il limite per destinatario: stesso successo di sempre, senza inviare nulla
+    await guard.enforceQuota('verifyPerRecipient', { email }, 'fake_success')
+    // …
+    return SUCCESS
+  },
+})
+```
+
+Nel browser: `const { prepare, getProof, reset } = useAltcha('register')`.
+
+**3. Test**: almeno "il limite scatta al numero giusto" e "senza ALTCHA viene rifiutato". Esempi in `test/unit/contact/contact-endpoint.test.ts`.
+
+### I metodi di `guard`
+
+Quelli `enforce…` interrompono la richiesta con la risposta generica; gli altri restituiscono l'esito e lasciano decidere.
+
+| Metodo                                             | Uso                                                                                     |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `enforceQuota(nome, chi, risposta?)`, `consume(…)` | Quote. `chi` è `guard.ip`, `{ email }` oppure `{ key: 'account:123' }`                  |
+| `lockStatus`, `recordFailure`, `clearFailures`     | Blocco temporaneo dopo troppi fallimenti, es. login                                     |
+| `enforceAltcha(payload)`, `checkAltcha(payload)`   | Verifica anti-bot. Per chiederla solo a volte: controlla prima `lockStatus` o `consume` |
+| `enforceFormToken(token)`                          | Tempo minimo e scadenza del form                                                        |
+| `enforceEmailDomain(email)`                        | Il dominio può ricevere posta? Fa una richiesta DNS: sempre dopo ALTCHA e quote         |
+| `claimOnce(ambito, id, secondi)`                   | Vero solo la prima volta: evita doppioni, es. eventi di un webhook                      |
+
+L'ordine conta: prima le quote per IP, poi ALTCHA, poi il resto.
+
+### Endpoint chiamati da un altro server
+
+Un webhook non ha un'origine del sito né ALTCHA. L'esenzione va dichiarata, con il motivo:
+
+```ts
+'/api/webhooks/brevo': {
+  contentTypes: ['application/json'],
+  maxBodyBytes: 64 * KIB,
+  origin: { exempt: true, reason: 'Webhook di Brevo, autenticato con un segreto' },
+},
+```
+
+Restano validi raffiche, dimensione massima e quota per IP. L'endpoint deve verificare **per prima cosa** il segreto, letto da un'intestazione (mai dall'indirizzo) e confrontato in tempo costante.
+
+## Regolare i limiti
+
+Tutto in `site/limits.ts`, dove accanto a ogni valore c'è il motivo. Le modifiche valgono dal deploy successivo.
+
+| Se succede questo                                   | Cambia                                                                          |
+| --------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Persone vere bloccate dallo stesso ufficio o evento | `contactPerIp` più alto                                                         |
+| Spam che passa                                      | `altcha.levels` più alti, `contactPerIp` più basso, `blockDisposable: true`     |
+| Verifica lenta sui telefoni vecchi                  | `altcha.levels` più bassi                                                       |
+| Il progetto invia anche email di sicurezza          | `email.ceilings.notification` sotto `dailyCap`, per riservare loro dello spazio |
+| Piano Brevo a pagamento                             | `email.dailyCap`                                                                |
+
+- **`burst`** deve coincidere con `ratelimits` in `wrangler.jsonc`: lo controlla `yarn lint`.
+- **Nessuna finestra oltre 24 ore**: lo impedisce lo schema, perché l'informativa privacy promette quel massimo.
+- **Difficoltà ALTCHA.** Sale da sola di livello quando un IP o tutto il sito chiedono molte verifiche. Il terzo livello è il **tetto massimo**: circa 2–3 secondi su un computer recente, di più su un telefono economico. Non alzarlo senza provarlo su un dispositivo lento.
+- **`blockDisposable: true`** rifiuta gli indirizzi usa e getta con un elenco open source (`disposable-email-domains-js`). Pesa circa 70 KB compressi sul Worker, solo se acceso. Si aggiorna con le dipendenze.
+
+### Tetto giornaliero di email
+
+`dailyCap` (250) sta sotto la quota gratuita di Brevo (300). Le classi hanno soglie diverse sullo **stesso** contatore: la risposta automatica si ferma a 150, la notifica del form e le email di sicurezza a 250. Raggiunto il tetto, il titolare riceve **un** avviso al giorno e chi scrive vede email e telefono.
+
+## Risposta automatica
+
+È il rischio più grosso, per questo è spenta: chiunque potrebbe scrivere nel form l'indirizzo di un'altra persona e farle arrivare email dal tuo dominio. Bastano poche segnalazioni di spam per rovinarne la reputazione.
+
+Se la accendi (`email.autoReply` in `site/site.ts`): al massimo una al giorno per indirizzo, solo dopo tutti i controlli, con testo fisso che **non contiene** nome né messaggio di chi scrive. Non cambiare queste tre cose.
+
+## Configurare Cloudflare
+
+### Regola WAF
+
+Il piano gratuito ne permette **una**, che conta le richieste per IP su **10 secondi** e blocca per **10 secondi**; si può filtrare solo per percorso ([fonte](https://developers.cloudflare.com/waf/rate-limiting-rules/)). Ferma le raffiche prima che consumino la quota del Worker, non lo spam lento.
+
+1. Dashboard → il dominio → **Security** → **Security rules** → **Create rule** → **Rate limiting rules**.
+2. Nome: `api`
+3. **When incoming requests match**: _URI Path_ — _starts with_ — `/api/`
+4. **With the same characteristics**: _IP_
+5. **When rate exceeds**: `15` richieste in `10 seconds`
+6. **Then take action**: _Block_, durata `10 seconds`
+7. **Deploy**
+
+Chi compila il form fa due o tre richieste in tutto. Dalla web app in poi, scegli il percorso più esposto.
+
+### Bot Fight Mode
+
+Gratuito, si trova in **Security** → **Settings** → filtro **Bot traffic**. **Consiglio: spento**, da accendere solo durante un attacco.
+
+| A favore                                | Contro                                                                                                                                                             |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Riconosce bot noti senza configurazione | Vale per tutto il dominio: non si possono fare eccezioni, nemmeno con le regole WAF                                                                                |
+| Fa sprecare risorse a chi attacca       | Può bloccare chiamate legittime ad API e webhook                                                                                                                   |
+| Si attiva con un clic                   | Attiva sempre le _JavaScript Detections_, che **aggiungono uno script alle pagine** e un cookie (`cf_clearance`)                                                   |
+|                                         | Lo script inline è vietato dalla nostra CSP: errori in console su ogni pagina. Cloudflare lo gestisce solo con i _nonce_, che le pagine statiche non possono usare |
+
+Fonte: [Bot Fight Mode](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/) e [JavaScript Detections](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/javascript-detections/) nella documentazione Cloudflare. Se lo tieni acceso, aggiungi `cf_clearance` in `site/cookies.ts` e nella cookie policy.
+
+## Durante un attacco
+
+Segnali: avviso di tetto raggiunto, molti messaggi inutili, molti _hard bounce_ in Brevo.
+
+1. **Guarda i log**: `npx wrangler tail --env production`, oppure dashboard → Workers & Pages → il Worker → Observability. Ogni blocco è una riga come questa:
+
+   ```json
+   { "event": "abuse_block", "reason": "quota:contactPerIp", "purpose": "contact", "ip": "9f2c…" }
+   ```
+
+   `ip` è un'impronta: uguale nello stesso giorno per lo stesso indirizzo, ma non permette di risalire a chi è.
+
+2. **Spegni la risposta automatica**, se è accesa: `email.autoReply: false`.
+3. **Stringi i limiti**: `contactPerIp` a 1–2 ogni 10 minuti, `altcha.levels` con i valori del secondo livello già nel primo.
+4. **Pubblica**: `yarn deploy`.
+5. Se il traffico continua a crescere, dashboard → **Security** → **Settings** → **Under Attack Mode**: ogni visitatore vede una pagina di controllo per qualche secondo. È l'ultima risorsa e va spenta appena possibile.
+6. **Finito l'attacco**, rimetti i valori di prima e controlla la [reputazione in Brevo](FORM-CONTATTO.md#tenere-docchio-la-reputazione).
+
+Non ruotare `LOG_HMAC_KEY` durante un attacco: azzererebbe tutti i contatori.
+
+## Reputazione del dominio
+
+- Mittente su un **sottodominio dedicato**, con SPF, DKIM e DMARC ([configurazione](FORM-CONTATTO.md#configurare-brevo)).
+- DMARC prima in osservazione (`p=none`), poi `quarantine`.
+- Rimbalzi e segnalazioni di spam controllati ogni tanto in Brevo.
+
+## Privacy
+
+- IP ed email non vengono mai scritti in chiaro, né nei log né nei contatori: solo impronte HMAC con `LOG_HMAC_KEY`.
+- I **contatori** si cancellano da soli alla scadenza della finestra, al massimo dopo 24 ore. La chiave non cambia ogni giorno, altrimenti a mezzanotte ripartirebbero da zero.
+- Nei **log** l'impronta dell'IP cambia ogni giorno. Cloudflare li conserva al massimo 7 giorni.
+- `invocation_logs: false` in `wrangler.jsonc`: Cloudflare non registra indirizzi visitati, intestazioni o IP di ogni richiesta. Non riattivarlo.
+- Base giuridica: legittimo interesse (art. 6.1.f GDPR), già descritta nel [template dell'informativa](legal-templates/README.md).
+
+## In sviluppo e nei test
+
+- `yarn dev` usa contatori **in memoria**, con la stessa logica: si azzerano a ogni riavvio e il livello 2 è spento. Questo codice non entra nel build di produzione (un test lo verifica).
+- `yarn preview` e `yarn test:e2e` usano il Durable Object vero, emulato da Wrangler.
+- I test controllano l'orologio e simulano guasti con intestazioni riservate, attive solo con `TEST_HOOKS=true` **e** `APP_ENV=development`. In qualsiasi altro ambiente quella variabile rende invalida la configurazione e gli endpoint rispondono `503`.
+- La giurisdizione UE dei contatori non è provabile in locale: [invio di prova](DEPLOY.md#9-invio-di-prova).

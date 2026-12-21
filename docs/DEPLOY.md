@@ -1,0 +1,242 @@
+# Pubblicare su Cloudflare
+
+Guida per il primo deploy di un progetto, in ordine. I passaggi nella dashboard e i comandi con le credenziali li fa il titolare: un agente AI prepara la configurazione e si ferma.
+
+> **Cosa è già provato e cosa no.** Il template è stato provato solo in locale (Wrangler, servizi emulati) e con `wrangler deploy --dry-run`. Tutto ciò che richiede un account vero, compresi i passi di questa guida, va verificato al primo deploy: per questo il [passo 9](#9-invio-di-prova) non è facoltativo.
+
+Regola per ogni comando `wrangler` che tocca Cloudflare: **sempre `--env production` o `--env preview`**.
+
+## Quadro d'insieme
+
+L'ordine conta: **il deploy si rifiuta di partire se mancano i segreti** (`secrets.required` in `wrangler.jsonc`), quindi i segreti vengono prima.
+
+1. [Account e dominio](#1-account-e-dominio)
+2. [Configurazione del progetto](#2-configurazione-del-progetto)
+3. [Accesso dal computer](#3-accesso-dal-computer)
+4. [Bucket delle immagini](#4-bucket-delle-immagini)
+5. [Pubblicare le immagini](#5-pubblicare-le-immagini)
+6. [Segreti di produzione](#6-segreti-di-produzione)
+7. [Prova generale](#7-prova-generale-senza-pubblicare)
+8. [Primo deploy](#8-primo-deploy)
+9. [Invio di prova](#9-invio-di-prova)
+10. [Impostazioni del dominio](#10-impostazioni-del-dominio)
+
+## 1. Account e dominio
+
+1. Crea un account su [dash.cloudflare.com](https://dash.cloudflare.com/sign-up) (gratuito) e attiva la verifica in due passaggi: My Profile → Authentication. Se hai già un account con altri progetti, decidi se usare quello: i limiti del piano gratuito valgono **per account**, non per sito.
+2. Aggiungi il dominio: Account home → **Add a domain**, piano **Free**.
+3. Cloudflare mostra due _nameserver_: inseriscili nel pannello di chi ti ha venduto il dominio, al posto di quelli attuali. **Prima** controlla che tutti i record DNS esistenti, soprattutto quelli della posta (MX, SPF, DKIM), siano stati copiati in Cloudflare → DNS → Records: altrimenti le email smettono di arrivare.
+4. Aspetta che lo stato del dominio sia **Active** (da pochi minuti a 24 ore).
+
+## 2. Configurazione del progetto
+
+| File              | Cosa compilare                                                                           |
+| ----------------- | ---------------------------------------------------------------------------------------- |
+| `site/company.ts` | Dati veri e `isExample: false`                                                           |
+| `site/site.ts`    | `workerName`, `domain`, `mediaDomain`, `email`                                           |
+| `wrangler.jsonc`  | `name` nei tre blocchi, `routes` di produzione, nomi dei bucket, `namespace_id`          |
+| Pagine legali     | Tutte quelle dichiarate in `site/site.ts` ([legal-templates](legal-templates/README.md)) |
+
+- **`namespace_id`** (blocco `ratelimits`) è un numero scelto da te, che deve essere **unico in tutto l'account**: con lo stesso numero, due siti condividerebbero i contatori delle raffiche. Usa ad esempio 2001 e 2002 per il secondo progetto, 3001 e 3002 per il terzo.
+- `yarn lint` controlla che `wrangler.jsonc` e `site/` coincidano.
+
+## 3. Accesso dal computer
+
+```sh
+npx wrangler login     # si apre il browser: autorizza
+npx wrangler whoami    # mostra account e Account ID
+```
+
+Con più account Cloudflare, indica quale usare (l'Account ID non è un segreto):
+
+```sh
+export CLOUDFLARE_ACCOUNT_ID=<Account ID>
+```
+
+`wrangler login` dà accesso a tutto l'account: usalo solo sul tuo computer. Quando hai finito, `npx wrangler logout`.
+
+## 4. Bucket delle immagini
+
+R2 va attivato una volta per account: dashboard → **R2 object storage**. Cloudflare chiede un metodo di pagamento anche per restare nella quota gratuita.
+
+Bucket con dati nella UE. La giurisdizione si sceglie **solo alla creazione**; il nome è quello scritto in `wrangler.jsonc`:
+
+```sh
+npx wrangler r2 bucket create <nome-bucket> --jurisdiction eu
+```
+
+Poi il dominio pubblico e le credenziali per pubblicare: [IMMAGINI.md](IMMAGINI.md#preparare-la-produzione).
+
+## 5. Pubblicare le immagini
+
+```sh
+yarn media:sync --remote --dry-run    # mostra cosa caricherebbe
+yarn media:sync --remote
+```
+
+Va fatto **prima** del deploy a ogni aggiunta: il sito cerca subito le immagini nuove.
+
+## 6. Segreti di produzione
+
+I comandi, da eseguire nella cartella del progetto, sono in [SEGRETI.md](SEGRETI.md#inserire-i-segreti-in-produzione): `ALTCHA_HMAC_KEY`, `LOG_HMAC_KEY` e `BREVO_API_KEY`. Per l'ultimo serve prima [configurare Brevo](FORM-CONTATTO.md#configurare-brevo).
+
+Al primo comando il Worker non esiste ancora: Wrangler ne crea uno vuoto con il nome giusto e ci mette il segreto. Con la pipe (`openssl … | …`) lo fa senza chiedere conferma.
+
+```sh
+npx wrangler secret list --env production    # tre nomi, nessun valore
+```
+
+> Se al deploy Wrangler rispondesse che il Worker non esiste e che i segreti non si possono impostare prima, il messaggio propone `--secrets-file`. È un'alternativa valida, ma il file conterrebbe segreti in chiaro: va creato fuori dalla repo e cancellato subito dopo.
+
+## 7. Prova generale, senza pubblicare
+
+```sh
+yarn build
+yarn cf:check
+```
+
+`yarn build` senza variabili aggiuntive è già un controllo: si ferma se restano dati di esempio o pagine legali mancanti. `yarn cf:check` simula il deploy di ogni ambiente **senza account**: verifica configurazione, tipi e peso del Worker. Non può verificare che bucket, segreti e dominio esistano davvero.
+
+## 8. Primo deploy
+
+```sh
+yarn deploy
+```
+
+Esegue `yarn build` e `wrangler deploy --env production`. In un solo passaggio Cloudflare:
+
+- carica il Worker e i file statici;
+- crea l'archivio dei contatori (il Durable Object `Limiter`, blocco `exports`): non c'è nulla da creare a mano;
+- collega il limite delle raffiche (`ratelimits`) e il bucket;
+- collega il dominio in `routes`: crea da solo il record DNS e il certificato. Non deve già esistere un record CNAME con lo stesso nome: se c'è, eliminalo prima.
+
+Dopo il primo deploy il blocco `exports` non si può più sostituire con il vecchio `migrations`.
+
+**Tornare indietro** dopo un deploy sbagliato: `npx wrangler rollback --env production`.
+
+## 9. Invio di prova
+
+Da fare al primo deploy e dopo ogni modifica a form, email o limiti. In un terminale lascia aperti i log:
+
+```sh
+npx wrangler tail --env production
+```
+
+1. Apri la pagina contatti dal telefono, con la rete mobile, e invia un messaggio usando un tuo indirizzo.
+2. Deve comparire il messaggio di successo e arrivare l'email al destinatario del form, con "Rispondi" che scrive a chi ha compilato.
+3. Controlla che non sia nello spam e che SPF, DKIM e DMARC risultino superati (Gmail: "Mostra originale").
+4. Invia altre tre volte di seguito: la quarta deve essere rifiutata con l'invito ad aspettare.
+
+Se il form risponde "servizio non disponibile" (`503`), il motivo è nei log:
+
+| Nel log                                   | Causa                                                                                                                                             | Rimedio                                                                                                                                                                                                             |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `quota_store_error`                       | L'archivio dei contatori non risponde. Al primo deploy il sospetto è la **giurisdizione UE** dei Durable Object, che in locale non si può provare | In `site/limits.ts`, blocco `quotaStore`: `jurisdiction: null` e `locationHint: 'weur'`, poi `yarn deploy`. I contatori stanno di norma in Europa occidentale ma **senza garanzia**: aggiorna l'informativa privacy |
+| `config_error`                            | Manca o non è valido il segreto indicato in `detail`                                                                                              | [SEGRETI.md](SEGRETI.md)                                                                                                                                                                                            |
+| `email_error` con `http_401` o `http_403` | Chiave di Brevo sbagliata, permessi insufficienti o blocco degli IP sconosciuti                                                                   | [Configurare Brevo](FORM-CONTATTO.md#configurare-brevo)                                                                                                                                                             |
+| `email_error` con `http_400`              | Di solito il mittente non è verificato                                                                                                            | Dominio e mittente in Brevo devono coincidere con `email.sender` in `site/site.ts`                                                                                                                                  |
+
+In tutti questi casi il form **fallisce in modo sicuro**: nessun messaggio risulta inviato per errore e chi scrive vede email e telefono.
+
+## 10. Impostazioni del dominio
+
+Alcune funzioni di Cloudflare modificano le pagine o aggiungono script. Vanno spente, perché vanno contro la CSP e la regola "nessuno script senza consenso":
+
+| Funzione                  | Dove                                           | Valore                          | Perché                                                                                                                                                                             |
+| ------------------------- | ---------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Email Address Obfuscation | Security → Settings → Client-side abuse        | **Off**                         | Attiva di default: riscrive gli indirizzi email nelle pagine e aggiunge uno script ([fonte](https://developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/)) |
+| Web Analytics             | Analytics & Logs → Web Analytics → Manage site | **Disable**                     | Può aggiungere da sola uno script di statistiche ([fonte](https://developers.cloudflare.com/web-analytics/get-started/)). Per usarla davvero: [COOKIE.md](COOKIE.md)               |
+| Rocket Loader             | Speed → Settings                               | **Off**                         | Riscrive gli script delle pagine                                                                                                                                                   |
+| Bot Fight Mode            | Security → Settings → Bot traffic              | **Off**, salvo scelta contraria | Pro e contro in [ANTI-ABUSO.md](ANTI-ABUSO.md#bot-fight-mode)                                                                                                                      |
+| Always Use HTTPS          | SSL/TLS → Edge Certificates                    | **On**                          | Porta su `https` chi scrive l'indirizzo senza                                                                                                                                      |
+
+Poi:
+
+1. **Dominio senza `www`.** Rules → Create rule → Redirect Rule, modello "Redirect from root to WWW". Se il dominio principale non ha già un record DNS, aggiungine uno con proxy attivo: tipo `AAAA`, nome `@`, valore `100::`.
+2. **Regola di rate limiting**: [ANTI-ABUSO.md](ANTI-ABUSO.md#regola-waf).
+3. **HSTS.** Il sito dichiara `max-age=31536000; includeSubDomains`: per un anno i browser apriranno **solo in HTTPS** anche tutti i sottodomini di quello usato. Se ne esiste uno senza HTTPS, modifica la regola in `site/security.ts` prima di pubblicare.
+4. Verifica le intestazioni su [securityheaders.com](https://securityheaders.com) e che la console del browser non riporti errori.
+
+## Deploy successivi
+
+```sh
+yarn media:sync --remote    # solo se ci sono immagini nuove
+yarn deploy
+```
+
+## Ambiente di anteprima (facoltativo)
+
+È un secondo Worker, con bucket, segreti e contatori propri. Serve a mostrare modifiche prima di pubblicarle; le pagine dicono ai motori di ricerca di non indicizzarle.
+
+1. Crea il bucket `…-preview` (passo 4) e inserisci i tre segreti con `--env preview`.
+2. `yarn build && npx wrangler deploy --env preview`
+3. L'indirizzo è `https://<nome>-preview.<account>.workers.dev`. **Il form funziona solo con un dominio proprio**: indicalo in `previewDomain` (`site/site.ts`) e nelle `routes` del blocco `preview`, perché le richieste da `workers.dev` vengono rifiutate.
+
+Le immagini arrivano comunque da `mediaDomain`, cioè dal bucket di produzione. Le email partono davvero: usa un destinatario di prova.
+
+## Deploy da GitHub Actions (facoltativo)
+
+Il template **non** pubblica nulla da solo. Per attivarlo:
+
+1. **Primo deploy a mano** (passi 1–9): un token limitato a un Worker si può creare solo quando il Worker esiste.
+2. **Token.** Dashboard → Manage Account → **Account API tokens** → Create Token. Scegli l'ambito dei **singoli Worker**, seleziona solo questo e il ruolo **Editor**; imposta una scadenza (es. un anno). Copre deploy, versioni e segreti di quel Worker, non la creazione o l'eliminazione. Non servono permessi su R2 ([fonte](https://developers.cloudflare.com/workers/authorization/workers/)).
+   - Aggiungere o cambiare un dominio richiede anche _Zone → Workers Routes → Write_: più semplice farlo a mano dal computer.
+   - La stessa pagina avverte che i domini personalizzati non supportano ancora del tutto i ruoli per singolo Worker. Se il deploy fallisse per i permessi, il ripiego è il ruolo Editor su tutti i Worker dell'account: più ampio, quindi da usare solo se necessario.
+3. **Segreti su GitHub.** Repo → Settings → Secrets and variables → Actions → New repository secret: `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID`. Nient'altro: i segreti del Worker sono già su Cloudflare.
+4. Crea `.github/workflows/deploy.yml`, copiando da `ci.yml` i passi di preparazione (stesse action, fissate allo SHA):
+
+   ```yaml
+   name: Deploy
+   on: workflow_dispatch # solo a mano, dalla scheda Actions
+   permissions:
+     contents: read
+   concurrency: deploy-production
+   jobs:
+     deploy:
+       if: github.ref == 'refs/heads/main'
+       runs-on: ubuntu-24.04
+       steps:
+         # checkout, Node, Corepack, yarn install --immutable: come in ci.yml
+         - run: yarn build
+         - run: yarn wrangler deploy --env production
+           env:
+             CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+             CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+   ```
+
+   Mai `pull_request_target`, e mai questi segreti nel workflow delle pull request.
+
+Le immagini si pubblicano comunque dal computer: le credenziali R2 non vanno in CI.
+
+## Limiti del piano gratuito
+
+Valori letti sulla documentazione Cloudflare a dicembre 2026. Quelli giornalieri si azzerano a mezzanotte UTC e sono condivisi da tutti i progetti dell'account.
+
+| Risorsa                     | Limite gratuito                                                         | Se si supera                                                           |
+| --------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| File statici                | Nessun limite di richieste; 20.000 file per versione                    | —                                                                      |
+| Worker                      | 100.000 richieste al giorno, 10 ms di CPU per richiesta, 3 MB compressi | Errore 1027 sulle pagine dinamiche e sul form; quelle statiche restano |
+| Durable Object              | 100.000 richieste al giorno, 100.000 righe scritte, solo SQLite, 5 GB   | Il form risponde `503`                                                 |
+| R2                          | 10 GB, 1 milione di scritture e 10 milioni di letture al mese           | **Si paga** l'eccedenza                                                |
+| Image Transformations       | 5.000 trasformazioni uniche al mese (spente nella base)                 | Le nuove dimensioni non vengono generate                               |
+| Log dei Worker              | 7 giorni al massimo, 500 MB al giorno                                   | I log in più si perdono                                                |
+| Regole WAF di rate limiting | 1                                                                       | —                                                                      |
+
+- **Rate Limiting binding**: la documentazione non dichiara né un costo né la disponibilità sul piano gratuito. Se il deploy lo rifiutasse, segnalalo prima di toglierlo: è il primo filtro contro le raffiche.
+- **Consumo del form**: ogni apertura del form usa 1 richiesta al Worker e 2 al Durable Object; ogni invio 1 richiesta e fino a 4 (dettagli in [ANTI-ABUSO.md](ANTI-ABUSO.md#quanto-costa-un-invio)).
+- Per R2 imposta un avviso di consumo: dashboard → Notifications → Add → Usage Based Billing.
+
+## Privacy
+
+Cloudflare è un fornitore statunitense che tratta dati per conto del titolare (indirizzi IP, contenuto delle richieste, file). Va quindi:
+
+- **nominato nell'informativa privacy** e nell'elenco dei responsabili esterni (i template lo contengono già);
+- accettato come responsabile del trattamento tramite il suo [Data Processing Addendum](https://www.cloudflare.com/cloudflare-customer-dpa/), di cui conservare una copia.
+
+Per il trasferimento negli USA Cloudflare dichiara l'adesione al **Data Privacy Framework** e, in subordine, le clausole contrattuali standard. `[DA VERIFICARE]` La validità del Data Privacy Framework è oggetto di un ricorso davanti alla Corte di giustizia UE (causa **C-703/25 P**), ancora pendente a dicembre 2026: controlla lo stato della causa e l'[elenco degli aderenti](https://www.dataprivacyframework.org/list) prima di andare online.
+
+Restano nella UE, per configurazione, le immagini (bucket R2) e i contatori anti-abuso (Durable Object). Le richieste passano invece dal data center Cloudflare più vicino a chi visita.
+
+## Passi del progetto
+
+Nella base non ce ne sono. Le repo derivate aggiungono qui i propri (database, altri bucket, attività pianificate).

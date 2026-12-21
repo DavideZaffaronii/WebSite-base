@@ -1,0 +1,41 @@
+# Template legali
+
+Bozze in italiano e inglese delle pagine legali. La base non crea le pagine: si costruiscono in ogni progetto, con la sua grafica, partendo da questi testi.
+
+> **Sono bozze, non testi pronti.** Descrivono ciò che fa la base tecnica; tutto il resto dipende dall'attività del titolare. Vanno verificate da un **legale o da un DPO** prima della pubblicazione.
+
+| Template           | Pagina in `site/site.ts` | Contenuto                                    |
+| ------------------ | ------------------------ | -------------------------------------------- |
+| `privacy/`         | `privacy`                | Informativa privacy, **un file per sezione** |
+| `cookie-policy.md` | `cookie`                 | Cookie usati e consenso                      |
+| `legal-notice.md`  | `legalNotice`            | Note legali                                  |
+| `accessibility.md` | `accessibility`          | Accessibilità del sito                       |
+
+I file hanno lo stesso nome nelle due lingue: un test controlla che non ne manchi nessuno e che i segnaposto coincidano.
+
+## Segnaposto
+
+- `{{campo}}`: dato di `site/company.ts` con quel nome, es. `{{ragioneSociale}}` o `{{sedeLegale.via}}`. Con il prefisso `site.` viene da `site/site.ts`, es. `{{site.domain}}`. Nella pagina non si ricopia il valore: si legge con `useCompany()` e `useSite()`, così resta aggiornato.
+- `[DA COMPLETARE: …]`: decisione del titolare.
+- `[DA VERIFICARE: …]`: fatto da ricontrollare al momento della pubblicazione.
+- `<!-- NOTA: … -->`: istruzione per chi compila, da togliere.
+
+Nessuno di questi deve restare nel sito pubblicato.
+
+## Creare una pagina
+
+1. Crea la pagina, es. `app/pages/privacy.vue`, con i percorsi dichiarati in `legalPages`:
+
+   ```ts
+   definePageMeta({ i18n: { paths: { it: '/privacy', en: '/privacy' } } })
+   ```
+
+   Il build resta bloccato finché tutte le pagine dichiarate non esistono, in tutte le lingue attive.
+
+2. Unisci le sezioni in ordine di numero e adattale: togli ciò che il sito non fa, aggiungi ciò che fa in più.
+3. Metti il testo nelle due lingue. Per testi così lunghi è più comodo un componente per lingua che un file di traduzioni.
+4. Quando il contenuto cambia in modo sostanziale, aggiorna la data e aumenta `policyVersion` in `site/site.ts`.
+
+## Aggiungere una sezione alla privacy
+
+Crea un **file nuovo** in `it/privacy/` e in `en/privacy/`, con lo stesso nome e un numero che lo metta al posto giusto (es. `45-account.md` tra protezione dagli abusi e cookie). Non serve toccare gli altri file, così gli aggiornamenti della base si uniscono senza conflitti. Se la sezione aggiunge un fornitore, crea anche un file accanto a `60-recipients.md` (es. `62-recipients-login.md`).

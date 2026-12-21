@@ -4,9 +4,9 @@
  */
 import type { CookieConsentConfig, Category, Section, Translation } from 'vanilla-cookieconsent'
 import type { LocaleCode, Localized } from '#shared/site/locales'
-import { CONSENT_DAYS } from '#shared/site/cookies'
 import {
   CONSENT_COOKIE_NAME,
+  CONSENT_DAYS,
   categoriesNeedingConsent,
   type ConsentCategory,
   type CookieEntry,

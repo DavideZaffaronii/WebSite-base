@@ -1,0 +1,91 @@
+# Segreti
+
+Un segreto è un valore che dà accesso a qualcosa: chiavi API, token, password, chiavi di firma.
+
+## Regole
+
+1. **Mai** in un file committato, in `wrangler.jsonc`, nei log, in uno screenshot o **in chat con un agente AI**.
+2. In locale stanno in `.dev.vars` (letto dal Worker) e `.env` (letto dagli script). Git ignora entrambi: nella repo ci sono solo `.dev.vars.example` e `.env.example`, senza valori.
+3. In produzione si inseriscono con `wrangler secret put`, **sempre con `--env`**. Senza, il segreto finirebbe sul Worker sbagliato.
+4. Valori **diversi per ogni ambiente**.
+5. Gli originali si conservano in un password manager, ad esempio [Bitwarden](https://bitwarden.com) (open source, gratuito). Le chiavi generate con i comandi qui sotto non serve conservarle: si rigenerano.
+6. Permessi minimi e, dove possibile, una scadenza.
+
+**Per gli agenti AI:** non chiedere mai di incollare un segreto; non leggere, stampare o scrivere valori; quando ne serve uno, fermarsi e dare il comando con cui il titolare lo inserisce da solo; se se ne vede uno esposto, fermarsi e dirlo subito.
+
+## Elenco
+
+| Segreto                                                                       | A cosa serve                                          | Dove si ottiene                                                          | In locale                                 | In produzione                         |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------- | ------------------------------------- |
+| `ALTCHA_HMAC_KEY`                                                             | Firma le verifiche anti-bot e i token del form        | Si genera                                                                | `.dev.vars`, creato da `yarn setup:dev`   | Secret del Worker                     |
+| `LOG_HMAC_KEY`                                                                | Rende illeggibili IP ed email nei log e nei contatori | Si genera                                                                | `.dev.vars`, creato da `yarn setup:dev`   | Secret del Worker                     |
+| `BREVO_API_KEY`                                                               | Invio delle email                                     | Brevo → [FORM-CONTATTO.md](FORM-CONTATTO.md#configurare-brevo)           | Non serve: le email vanno a Mailpit       | Secret del Worker                     |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (più `R2_ACCOUNT_ID`, non segreto) | Pubblicare le immagini con `yarn media:sync --remote` | Cloudflare → [IMMAGINI.md](IMMAGINI.md#credenziali-per-pubblicare)       | `.env`, solo sul computer di chi pubblica | **Mai** sul Worker né in CI           |
+| `CLOUDFLARE_API_TOKEN` (più `CLOUDFLARE_ACCOUNT_ID`, non segreto)             | Deploy da GitHub Actions, se lo attivi                | Cloudflare → [DEPLOY.md](DEPLOY.md#deploy-da-github-actions-facoltativo) | Non serve: `npx wrangler login`           | GitHub → Settings → Secrets → Actions |
+
+Le credenziali R2 e il token di deploy sono due cose diverse: le prime vedono solo il bucket delle immagini, il secondo solo il Worker.
+
+## Inserire i segreti in produzione
+
+Serve aver eseguito `npx wrangler login` ([DEPLOY.md](DEPLOY.md)).
+
+Le chiavi generate passano direttamente dal generatore a Cloudflare, senza mai comparire sullo schermo:
+
+```sh
+openssl rand -base64 32 | npx wrangler secret put ALTCHA_HMAC_KEY --env production
+openssl rand -base64 32 | npx wrangler secret put LOG_HMAC_KEY --env production
+```
+
+La chiave di Brevo va incollata quando il comando la chiede (mentre scrivi non si vede nulla, è normale):
+
+```sh
+npx wrangler secret put BREVO_API_KEY --env production
+```
+
+Per vedere **quali** segreti ci sono, mai i valori: `npx wrangler secret list --env production`. Per l'ambiente di anteprima si ripete tutto con `--env preview`, con valori nuovi.
+
+Se un segreto manca, il deploy si ferma e dice quale. Se manca a runtime, il sito resta visibile, gli endpoint rispondono `503` e nei log compare solo il **nome** della variabile.
+
+## Ruotare un segreto
+
+Ogni `secret put` sostituisce il valore precedente ed è attivo in pochi secondi, senza un nuovo deploy.
+
+| Segreto                | Come si ruota                                                                                  | Effetti                                                                                                    |
+| ---------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `ALTCHA_HMAC_KEY`      | Ripeti il comando                                                                              | Chi sta compilando il form in quel momento deve reinviare                                                  |
+| `LOG_HMAC_KEY`         | Ripeti il comando                                                                              | I contatori ripartono da zero, compreso il tetto giornaliero di email. Meglio non farlo durante un attacco |
+| `BREVO_API_KEY`        | Crea una nuova chiave in Brevo, inseriscila, fai un invio di prova, **poi** elimina la vecchia | Nessuno, se segui l'ordine                                                                                 |
+| Credenziali R2         | Crea un nuovo token, aggiorna `.env`, elimina il vecchio                                       | Nessuno per il sito                                                                                        |
+| `CLOUDFLARE_API_TOKEN` | Crea un nuovo token, aggiorna il secret su GitHub, elimina il vecchio                          | Nessuno per il sito                                                                                        |
+
+Quando: alla scadenza, quando una persona che lo conosceva lascia il progetto, e subito se è stato esposto. Altrimenti una volta l'anno.
+
+## Se un segreto è stato esposto
+
+Consideralo compromesso anche se il file è stato cancellato: la storia di git, le cache e le chat lo conservano. In quest'ordine:
+
+1. **Revoca** subito quello vecchio, dalla dashboard del servizio (per le chiavi generate basta sostituirle).
+2. **Rigenera** e inserisci quello nuovo con i comandi sopra.
+3. **Controlla cosa è stato fatto** con quella chiave: Brevo → Transactional → Logs per invii che non riconosci; Cloudflare → Manage Account → Audit Log per modifiche; R2 per oggetti sconosciuti.
+4. **Ripulisci** il punto in cui è comparso. Riscrivere la storia di git serve solo dopo la revoca, e non la sostituisce.
+5. **Valuta un data breach.** Se qualcuno può aver visto dati personali (per esempio messaggi o indirizzi nei log di Brevo), il titolare ha **72 ore** da quando ne viene a conoscenza per notificare il Garante, salvo rischio improbabile per le persone (art. 33 GDPR). Coinvolgi subito il titolare e un consulente privacy.
+6. Annota data, causa e rimedio.
+
+## Protezioni automatiche
+
+- **gitleaks** controlla ogni commit (hook) e tutta la storia in CI, con regole aggiuntive per le chiavi di Brevo e i file `.pem`/`.p8`. L'hook non va mai aggirato con `--no-verify`.
+- **`.claude/settings.json`** vieta agli agenti AI di leggere i file dei segreti, anche con comandi da terminale. È una rete in più e non copre ogni modo possibile di leggere un file: non sostituisce le regole.
+- **`yarn lint`** rifiuta in `wrangler.jsonc` le variabili con un nome da segreto.
+- **Un test** cerca nel codice inviato al browser i nomi e i valori dei segreti.
+- I segreti si leggono solo da `useRuntimeEnv(event)` (`server/utils/env.ts`), che li controlla con Zod. Non passano da `runtimeConfig`, quindi non possono finire per errore nella parte pubblica.
+
+## Aggiungere un segreto
+
+1. `site/env.ts`: nome e schema Zod.
+2. `.dev.vars.example`: nome, senza valore, con un commento su dove si ottiene. Con `# @generate` sulla riga sopra, `yarn setup:dev` lo crea casuale.
+3. `wrangler.jsonc`: `secrets.required` in ogni ambiente che lo usa, poi `yarn cf:types`.
+4. La tabella qui sotto.
+
+## Segreti del progetto
+
+Nella base non ce ne sono. Le repo derivate aggiungono qui le proprie righe, con le stesse colonne dell'elenco e la procedura di rotazione.

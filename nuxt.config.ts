@@ -105,4 +105,6 @@ export default defineNuxtConfig({
       cookieSecure: true,
     },
   },
+
+  // --- Aggiunte del progetto: da qui in poi (routeRules, altri moduli…). Vedi docs/BASE-COMUNE.md ---
 })
