@@ -1,0 +1,96 @@
+# Controlli su ogni pull request e su main. Non pubblica nulla e non usa segreti: funziona uguale
+# anche per le pull request da un fork. Deploy automatico: docs/DEPLOY.md.
+#
+# Le action sono fissate allo SHA del commit (un tag si può spostare): le aggiorna Dependabot.
+# gitleaks e Mailpit si aggiornano a mano, cambiando versione e checksum.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+
+jobs:
+  ci:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    services:
+      mailpit:
+        image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721 # v1.35.1
+        ports:
+          - 8025:8025
+          - 1025:1025
+
+    steps:
+      # --- Preparazione ---
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # tutta la storia, per gitleaks
+          persist-credentials: false
+
+      # Prima di tutto il resto, così un segreto esposto si scopre anche se l'installazione fallisce
+      - name: Segreti nella storia (gitleaks)
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check --strict
+          tar --extract --gzip --file "$archive" --directory "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --config .gitleaks.toml
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false # Yarn arriva solo al passo successivo
+
+      # Da Node 25 Corepack non è più incluso
+      - name: Corepack
+        run: |
+          npm install --global corepack@0.37.0
+          corepack enable
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.yarn/berry/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+
+      - run: yarn install --immutable
+
+      # --- Controlli ---
+      - name: Vulnerabilità note nelle dipendenze
+        run: yarn npm audit --all --recursive --severity high
+      - run: yarn lint
+      - run: yarn typecheck
+      - run: yarn test
+
+      - name: Build
+        env:
+          ALLOW_EXAMPLE_DATA: 'true' # senza effetto quando site/company.ts contiene dati veri
+        run: yarn build
+
+      - name: Prova di deploy per ogni ambiente
+        run: yarn cf:check
+
+      # --- Test nel browser, sul Worker locale con R2 emulato ---
+      - run: yarn playwright install --with-deps chromium
+      - run: yarn test:e2e
+      - name: Log dei Worker di prova
+        if: failure()
+        run: tail -n 100 .wrangler/e2e/*.log || true
+
+      # --- Passi del progetto: aggiungili da qui in poi ---

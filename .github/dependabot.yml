@@ -1,0 +1,36 @@
+# Aggiornamenti settimanali. `cooldown` salta le versioni appena uscite, come npmMinimalAgeGate in
+# .yarnrc.yml (3 giorni). Le correzioni di sicurezza non aspettano: se Yarn ne rifiuta una troppo
+# recente, valuta npmPreapprovedPackages.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: Europe/Rome
+    cooldown:
+      default-days: 5
+    commit-message:
+      prefix: chore
+      include: scope
+    # Un'unica pull request per gli aggiornamenti minori; quelli importanti uno alla volta
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: Europe/Rome
+    cooldown:
+      default-days: 5
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ['*']

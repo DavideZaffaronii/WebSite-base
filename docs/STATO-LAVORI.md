@@ -14,7 +14,7 @@ File temporaneo: viene cancellato con l'ultimo commit, prima del riepilogo final
 - [x] 8. Email e form di contatto
 - [x] 9. Test e2e completi
 - [x] 10. Documentazione e template legali
-- [ ] 11. CI
+- [x] 11. CI
 - [ ] 12. Revisori, correzioni, verifica da installazione pulita
 
 ## Decisioni minori prese
