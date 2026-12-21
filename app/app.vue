@@ -12,5 +12,7 @@ useHead({ meta: [{ name: 'theme-color', content: site.themeColor }] })
 </script>
 
 <template>
+  <!-- Dice agli screen reader il titolo della nuova pagina a ogni cambio -->
+  <NuxtRouteAnnouncer />
   <NuxtPage />
 </template>

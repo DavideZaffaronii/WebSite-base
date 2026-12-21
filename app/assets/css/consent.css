@@ -5,6 +5,14 @@
  */
 @import 'vanilla-cookieconsent/dist/cookieconsent.css';
 
+/* Con il banner aperto si può scorrere oltre la fine: nessun elemento resta nascosto dietro */
+.show--consent {
+  scroll-padding-bottom: 26rem;
+}
+.show--consent body {
+  padding-bottom: 26rem;
+}
+
 #cc-main {
   --cc-font-family: var(--font-sans);
   --cc-bg: var(--color-background);

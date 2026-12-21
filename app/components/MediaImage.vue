@@ -19,7 +19,8 @@ const {
   priority?: boolean
 }>()
 
-const image = computed(() => useMedia(name))
+const findMedia = useMediaLookup()
+const image = computed(() => findMedia(name))
 const avif = computed(() => image.value.sources.find(({ type }) => type === 'image/avif'))
 const webp = computed(() => image.value.sources.find(({ type }) => type === 'image/webp'))
 </script>

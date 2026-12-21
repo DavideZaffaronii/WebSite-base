@@ -35,6 +35,18 @@ describe('findConfigProblems', () => {
     expect(findConfigProblems({ ...config, cookies })[0]).toContain('cookie ripetuto')
   })
 
+  it('segnala un servizio la cui categoria non compare mai nel banner', () => {
+    const service = { id: 'stats', name: 'Stats', category: 'analytics' as const, csp: {} }
+    const site = { ...config.site, thirdPartyServices: [service] }
+    expect(findConfigProblems({ ...config, site })).toEqual([expect.stringContaining('"stats"')])
+
+    const cookies = [
+      ...config.cookies,
+      { ...config.cookies[0]!, name: '_stats', category: 'analytics' as const },
+    ]
+    expect(findConfigProblems({ ...config, site, cookies })).toEqual([])
+  })
+
   it('segnala finestre dei limiti oltre le 24 ore', () => {
     const limits = {
       ...config.limits,

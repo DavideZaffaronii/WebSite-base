@@ -10,6 +10,15 @@ const banner = (page: Page) => page.getByRole('region', { name: 'Cookie e privac
 const consentCookie = async (page: Page) =>
   (await page.context().cookies()).find(({ name }) => name === 'cc_cookie')
 
+/** Il pulsante per riaprire le preferenze lo mette ogni progetto: qui si usa lo stesso evento. */
+const showPreferences = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.querySelector('#__nuxt') as unknown as {
+      __vue_app__: { $nuxt: { callHook: (name: string) => void } }
+    }
+    root.__vue_app__.$nuxt.callHook('consent:show-preferences')
+  })
+
 test.describe('solo cookie tecnici', () => {
   test('nessun banner, e i cookie impostati sono tutti nel registro', async ({ page, context }) => {
     test.skip(categoriesNeedingConsent(registry).length > 0, 'il progetto usa cookie non tecnici')
@@ -132,6 +141,43 @@ test.describe('con cookie non tecnici', () => {
     await expect(dialog.getByRole('cell', { name: 'Conta le visite.' })).toBeVisible()
   })
 
+  test('il banner non nasconde l’elemento attivo a chi usa la tastiera', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/it/contatti')
+    await expect(banner(page)).toBeVisible()
+    const links = page.locator('main').getByRole('link')
+    for (const link of await links.all()) {
+      await link.focus()
+      const isCovered = await link.evaluate((element) => {
+        const { left, top, height } = element.getBoundingClientRect()
+        const visible = document.elementFromPoint(left + 2, top + height / 2)
+        return visible?.closest('#cc-main') !== null
+      })
+      expect(isCovered, await link.innerText()).toBe(false)
+    }
+  })
+
+  test('le preferenze si aprono anche se il banner non si era caricato', async ({ page }) => {
+    let isBlocked = true
+    let failures = 0
+    await page.route('**/_nuxt/*.js', async (route) => {
+      const response = await route.fetch()
+      // Solo i file della libreria del banner
+      if (!isBlocked || !(await response.text()).includes('cc-main')) {
+        return route.fulfill({ response })
+      }
+      failures++
+      return route.abort()
+    })
+    await page.goto('/it')
+    await expect.poll(() => failures).toBeGreaterThan(0)
+    await page.waitForLoadState('networkidle')
+    await expect(banner(page)).toHaveCount(0)
+    isBlocked = false
+    await showPreferences(page)
+    await expect(page.getByRole('dialog', { name: 'Preferenze sui cookie' })).toBeVisible()
+  })
+
   test('revocare il consenso cancella i cookie della categoria', async ({
     page,
     context,
@@ -143,13 +189,7 @@ test.describe('con cookie non tecnici', () => {
     await (await renewal).finished()
     await expect(banner(page)).toBeHidden()
     await context.addCookies([{ name: '_stats_visita', value: '1', url: baseURL }])
-    // Il pulsante per riaprire le preferenze lo mette ogni progetto: qui si usa lo stesso evento
-    await page.evaluate(() => {
-      const root = document.querySelector('#__nuxt') as unknown as {
-        __vue_app__: { $nuxt: { callHook: (name: string) => void } }
-      }
-      root.__vue_app__.$nuxt.callHook('consent:show-preferences')
-    })
+    await showPreferences(page)
     const dialog = page.getByRole('dialog', { name: 'Preferenze sui cookie' })
     // La pagina si ricarica per fermare gli script già attivi
     const reload = page.waitForEvent('load')

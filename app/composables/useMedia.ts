@@ -2,13 +2,24 @@ import { imageTransformations, media, mediaBase } from '#site-public'
 import { MEDIA_FORMATS, mediaKey, type MediaFormat } from '#shared/site/media'
 
 /** Dati di un'immagine del manifest `site/media.json`, con l'alt nella lingua corrente. */
-export function useMedia(name: string) {
+export const useMedia = (name: string) => useMediaLookup()(name)
+
+/** Come `useMedia`, quando il nome dell'immagine può cambiare: la funzione si usa ovunque. */
+export function useMediaLookup() {
+  const { locale } = useI18n()
+  const createUrl = useImage()
+  return (name: string) => describeMedia(name, locale, createUrl)
+}
+
+function describeMedia(
+  name: string,
+  locale: ReturnType<typeof useI18n>['locale'],
+  createUrl: ReturnType<typeof useImage>,
+) {
   const image = media[name]
   if (!image) {
     throw new Error(`Immagine "${name}" non trovata in site/media.json: esegui yarn media:sync`)
   }
-  const { locale } = useI18n()
-  const createUrl = useImage()
 
   const url = (width: number, format: MediaFormat = 'webp') => {
     if (!imageTransformations) return createUrl(name, { width, format })

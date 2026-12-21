@@ -49,7 +49,7 @@ export function useConsentScript(
     const stop = watch(
       () => hasConsent(service.category),
       async (isAllowed) => {
-        if (!isAllowed || status.value !== 'waiting') return
+        if (!isAllowed || status.value === 'loading' || status.value === 'loaded') return
         status.value = 'loading'
         try {
           await loadScript(src, attributes)

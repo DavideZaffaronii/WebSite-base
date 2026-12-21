@@ -80,3 +80,10 @@ test('una pagina inesistente risponde 404 senza dettagli tecnici', async ({ page
   await page.getByRole('link').click()
   await expect(page).toHaveURL('/it')
 })
+
+test('cambiando pagina il nuovo titolo viene annunciato agli screen reader', async ({ page }) => {
+  await page.goto('/it')
+  await page.getByRole('link', { name: 'Contatti' }).click()
+  await expect(page).toHaveURL('/it/contatti')
+  await expect(page.locator('.nuxt-route-announcer')).toHaveText(await page.title())
+})

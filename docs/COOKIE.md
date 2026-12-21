@@ -42,7 +42,7 @@ thirdPartyServices: [
 ],
 ```
 
-**2. Aggiungi i suoi cookie** in `site/cookies.ts`, con testi IT/EN. L'elenco ufficiale è nella documentazione del servizio; i nomi variabili finiscono con `*` (es. `_ga_*`).
+**2. Aggiungi i suoi cookie** in `site/cookies.ts`, con testi IT/EN. L'elenco ufficiale è nella documentazione del servizio; i nomi variabili finiscono con `*` (es. `_ga_*`). Il banner propone solo le categorie presenti nel registro: se manca quella del servizio, il build si blocca.
 
 **3. Caricalo solo dopo il consenso**:
 

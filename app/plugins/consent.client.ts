@@ -22,7 +22,7 @@ export default defineNuxtPlugin((nuxtApp) => {
       () => undefined,
     )
 
-  async function start() {
+  async function load() {
     const [consent] = await Promise.all([
       import('vanilla-cookieconsent'),
       import('~/assets/css/consent.css'),
@@ -34,7 +34,6 @@ export default defineNuxtPlugin((nuxtApp) => {
     }
     const save = () => void persist(consent.getCookie())
 
-    nuxtApp.hook('consent:show-preferences', () => consent.showPreferences())
     watch(locale, (language) => void consent.setLanguage(language))
 
     await consent.run({
@@ -55,8 +54,23 @@ export default defineNuxtPlugin((nuxtApp) => {
         save()
       },
     })
+    return consent
   }
 
-  // Dopo l'idratazione, per non rallentare la prima visualizzazione
-  onNuxtReady(start)
+  let loading: ReturnType<typeof load> | null = null
+  /** Carica il banner una volta sola; se il download non riesce, la prossima chiamata riprova. */
+  function start() {
+    loading ??= load().catch((error: unknown) => {
+      loading = null
+      throw error
+    })
+    return loading
+  }
+
+  // Un clic su "Preferenze cookie" può arrivare prima che il banner sia stato scaricato
+  nuxtApp.hook('consent:show-preferences', async () => (await start()).showPreferences())
+
+  // Dopo l'idratazione, per non rallentare la prima visualizzazione. Senza banner restano i soli
+  // cookie tecnici: l'errore non va mostrato a chi visita
+  onNuxtReady(() => void start().catch(() => undefined))
 })

@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import { categoriesNeedingConsent } from '../../shared/site/cookies.ts'
 import { companySchema } from '../../shared/site/company-schema.ts'
 import { cookiesSchema } from '../../shared/site/cookies-schema.ts'
 import { limitsSchema } from '../../shared/site/limits-schema.ts'
@@ -27,11 +28,21 @@ export function findConfigProblems(config: SiteConfig): string[] {
     ...schemaProblems('limits.ts', limitsSchema, config.limits),
     ...schemaProblems('media.json', mediaManifestSchema, config.media),
   ]
-  for (const directive of ['default-src', 'script-src', 'script-src-attr']) {
+  for (const directive of ['default-src', 'script-src', 'script-src-elem', 'script-src-attr']) {
     for (const source of config.security.csp[directive] ?? []) {
       if (UNSAFE_SCRIPT_SOURCES.includes(source)) {
         problems.push(`site/security.ts → ${directive}: ${source} non è ammesso`)
       }
+    }
+  }
+  // Il banner propone solo le categorie presenti nel registro: il servizio non partirebbe mai
+  const offered = categoriesNeedingConsent(config.cookies)
+  for (const { id, category } of config.site.thirdPartyServices) {
+    if (category !== 'necessary' && !offered.includes(category)) {
+      problems.push(
+        `site/cookies.ts: il servizio "${id}" è nella categoria "${category}", ma nessun cookie ` +
+          'del registro lo è. Aggiungi i cookie del servizio (docs/COOKIE.md)',
+      )
     }
   }
   return problems
