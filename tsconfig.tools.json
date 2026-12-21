@@ -1,0 +1,16 @@
+{
+  // Script, test e configurazioni eseguiti da Node (fuori dall'app Nuxt)
+  "extends": "./.nuxt/tsconfig.node.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "erasableSyntaxOnly": true
+  },
+  "include": [
+    "scripts/**/*.ts",
+    "test/**/*.ts",
+    "site/**/*.ts",
+    "vitest.config.ts",
+    "playwright.config.ts"
+  ],
+  "exclude": ["node_modules", "test/nuxt/**", ".nuxt*", ".output*"]
+}

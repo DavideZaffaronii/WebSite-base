@@ -1,0 +1,39 @@
+# Dipendenze
+node_modules
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+.pnp.*
+
+# Build e strumenti (anche le varianti usate dai test e2e)
+.nuxt*
+.output*
+.data
+.nitro
+.cache
+dist
+.wrangler/
+coverage
+playwright-report
+test-results
+*.log
+
+# Segreti: nel repository restano solo gli esempi, senza valori
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+*.pem
+*.p8
+*.key
+
+# Immagini sorgente: si pubblicano su R2 con `yarn media:sync`
+/media/
+
+# Sistema ed editor
+.DS_Store
+.idea
+.vscode/*
+!.vscode/extensions.json
+.claude/settings.local.json

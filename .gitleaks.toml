@@ -1,0 +1,26 @@
+# Scansione dei segreti: regole predefinite di gitleaks più quelle del progetto.
+title = "web-base"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "brevo-api-key"
+description = "Chiave API o SMTP di Brevo"
+regex = '''\bx(?:key|smtp)sib-[a-f0-9]{64}-[A-Za-z0-9]{16}\b'''
+keywords = ["xkeysib-", "xsmtpsib-"]
+
+[[rules]]
+id = "pem-private-key"
+description = "Chiave privata PEM (comprese le .p8 di Apple)"
+regex = '''-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----'''
+keywords = ["-----begin"]
+
+[[rules]]
+id = "secret-file"
+description = "File che contengono segreti: non vanno mai nel repository"
+path = '''(?:^|/)(?:\.dev\.vars(?:\.[^/]+)?|\.env(?:\.[^/]+)?|[^/]+\.(?:p8|pem|key))$'''
+
+[[rules.allowlists]]
+description = "Gli esempi contengono solo i nomi delle variabili"
+paths = ['''\.(?:dev\.vars|env)\.example$''']

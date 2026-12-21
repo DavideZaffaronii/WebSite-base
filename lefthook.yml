@@ -1,0 +1,18 @@
+# Hook git installati da `yarn install` (scripts/install-hooks.ts). Mai aggirarli con --no-verify.
+pre-commit:
+  parallel: true
+  commands:
+    gitleaks:
+      run: gitleaks git --pre-commit --staged --redact --no-banner --config .gitleaks.toml
+    eslint:
+      glob: '*.{ts,mjs,vue}'
+      exclude: ['shared/types/worker-env.d.ts']
+      run: yarn eslint --no-warn-ignored {staged_files}
+    prettier:
+      glob: '*.{ts,mjs,vue,css,json,jsonc,md,yml,yaml}'
+      run: yarn prettier --check --ignore-unknown {staged_files}
+
+commit-msg:
+  commands:
+    conventional-commits:
+      run: node scripts/check-commit-message.ts {1}

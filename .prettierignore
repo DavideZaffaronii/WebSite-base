@@ -1,0 +1,11 @@
+.nuxt*
+.output*
+.wrangler
+.yarn
+coverage
+playwright-report
+test-results
+yarn.lock
+# Generati da script
+shared/types/worker-env.d.ts
+site/media.json
