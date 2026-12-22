@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { variableNames } from '../../scripts/lib/dev-vars.ts'
 import { findDurableClasses } from '../../scripts/lib/durable-classes.ts'
 import { limits } from '../../site/limits.ts'
+import { limits as variantLimits } from '../fixtures/site-variant/limits.ts'
 import { site } from '../../site/site.ts'
 
 const read = (dir: string, pattern = /./) =>
@@ -40,6 +41,9 @@ describe('Worker', () => {
   it('contiene l’elenco dei domini usa e getta solo se è attivo', () => {
     const found = containing(server, 'mailinator')
     expect(found.length > 0).toBe(limits.emailDomain.blockDisposable)
+    // Nel build alternativo dei test è acceso (test/fixtures/site-variant/limits.ts)
+    expect(variantLimits.emailDomain.blockDisposable).toBe(true)
+    expect(containing(read('.output-variant/server', /\.mjs$/), 'mailinator')).not.toEqual([])
   })
 })
 
@@ -74,6 +78,11 @@ describe('file pubblici', () => {
     ).toEqual([])
     const external = /fonts\.(?:googleapis|gstatic)|cdn\.jsdelivr|unpkg\.com|cdnjs\./
     expect(containing(client, external)).toEqual([])
+  })
+
+  it('gli indirizzi *.workers.dev dell’anteprima non sono indicizzabili', () => {
+    const headers = readFileSync('.output/public/_headers', 'utf8')
+    expect(headers).toContain('https://:worker.:account.workers.dev/*\n  X-Robots-Tag: noindex')
   })
 
   it('Zod non pesa sul caricamento iniziale', () => {

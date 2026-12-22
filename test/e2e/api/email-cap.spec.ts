@@ -1,4 +1,4 @@
-/** Build alternativo: risposta automatica attiva e tetto di 5 email in 24 ore (3 per le automatiche). */
+/** Build alternativo: risposta automatica attiva e tetto di 5 email in 24 ore (4 per le automatiche). */
 import type { APIRequestContext } from '@playwright/test'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { company } from '../../../site/company.ts'
@@ -39,7 +39,22 @@ test('risposta automatica: una sola per indirizzo, senza testo dell’utente', a
   const alias = { ...contact, email: email.replace('@', '+altro@') }
   expect((await send(request, 1, alias)).status()).toBe(200)
   await expect.poll(async () => (await subjects()).length).toBe(3)
-  expect((await subjects()).at(-1)).toBe('Nuovo messaggio dal sito')
+  // La risposta automatica parte dopo la risposta al visitatore: le si lascia il tempo di arrivare
+  await new Promise((resolve) => setTimeout(resolve, 1500))
+  expect(await subjects()).toEqual([
+    'Nuovo messaggio dal sito',
+    'We have received your message',
+    'Nuovo messaggio dal sito',
+  ])
+})
+
+test('indirizzi usa e getta: rifiutati solo dove l’elenco è acceso', async ({ request }) => {
+  const contact = { email: 'anna@mailinator.com' }
+  const blocked = await send(request, 5, contact)
+  expect([blocked.status(), await blocked.json()]).toEqual([400, { error: 'invalid' }])
+  expect(await brevoEmails()).toEqual([])
+  // Nel build normale l'elenco è spento e lo stesso indirizzo passa
+  expect((await submitContact(request, { contact })).status()).toBe(200)
 })
 
 test('tetto globale: nessuna email in più e un solo avviso al titolare', async ({ request }) => {
