@@ -18,7 +18,14 @@ export default defineConfig({
             '#site': resolve('site'),
           },
         },
-        test: { name: 'unit', include: ['test/unit/**/*.test.ts'], environment: 'node' },
+        test: {
+          name: 'unit',
+          include: ['test/unit/**/*.test.ts'],
+          environment: 'node',
+          // Molti test risolvono vere prove ALTCHA: è calcolo, non attesa, e su un computer carico o
+          // in CI supera i 5 secondi predefiniti
+          testTimeout: 30_000,
+        },
       },
       // Controlli sul build già fatto: li esegue solo `yarn test:e2e`
       { test: { name: 'output', include: ['test/output/**/*.test.ts'], environment: 'node' } },
