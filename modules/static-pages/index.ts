@@ -69,7 +69,12 @@ export default defineNuxtModule({
       })
 
       nitro.hooks.hook('prerender:done', async ({ prerenderedRoutes }) => {
-        const files = prerenderedRoutes.filter(({ fileName }) => fileName).map(({ route }) => route)
+        // Solo le pagine: 404 e altri file (`/it/_payload.json`) sembrerebbero pagine con un parametro
+        const files = prerenderedRoutes
+          .filter(
+            ({ route, fileName }) => fileName?.endsWith('.html') && !notFoundFiles.includes(route),
+          )
+          .map(({ route }) => route)
         const dynamicPages = findDynamicPages(sitePaths(), files)
         if (dynamicPages.length === 0) return
         // Caricato solo se serve: Wrangler è pesante

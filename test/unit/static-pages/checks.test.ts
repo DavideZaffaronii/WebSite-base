@@ -45,6 +45,12 @@ describe('pagine senza un file', () => {
   ])('%s creata da %s: %s', (page, file, isStatic) => {
     expect(findDynamicPages([page], [file])).toEqual(isStatic ? [] : [page])
   })
+
+  it('il file di un’altra pagina non vale per una pagina con un parametro', () => {
+    const pages = ['/it/contatti', '/it/:slug()']
+    expect(findDynamicPages(pages, ['/it/contatti'])).toEqual(['/it/:slug()'])
+    expect(findDynamicPages(pages, ['/it/contatti', '/it/novita'])).toEqual([])
+  })
 })
 
 describe('pagine dinamiche che il browser non può aprire', () => {

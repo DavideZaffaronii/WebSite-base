@@ -40,7 +40,13 @@ function routePattern(route: string): RegExp {
 
 /** Pagine per cui il build non ha creato nessun file. */
 export function findDynamicPages(paths: readonly string[], prerendered: readonly string[]) {
-  return paths.filter((path) => !prerendered.some((route) => routePattern(path).test(route)))
+  const fixed = fixedPaths(paths)
+  // `/it/:slug` corrisponde anche a `/it/contatti`, che però è il file di un'altra pagina
+  const others = prerendered.filter((route) => !fixed.includes(route))
+  return paths.filter((path) => {
+    const files = hasParameters(path) ? others : prerendered
+    return !files.some((route) => routePattern(path).test(route))
+  })
 }
 
 /** Regole di `run_worker_first`: `*` vale qualsiasi testo, `!` davanti esclude. */
