@@ -72,7 +72,7 @@ lockouts: { loginPerAccount: { maxFailures: 10, windowSeconds: 15 * MINUTE, bloc
 altcha: { purposes: ['contact', 'register'] },
 ```
 
-Chi non compare in `endpoints` usa le regole più strette: JSON, 16 KB, solo dalle pagine del sito.
+Chi non compare in `endpoints` usa le regole più strette: JSON, 16 KB, solo dalle pagine del sito. Le raffiche dei percorsi non elencati si contano tutte insieme, su un solo contatore per IP: un endpoint con una parte variabile (`/api/ordini/123`) va dichiarato con `/**` per avere il suo.
 
 **2. Endpoint** in `server/api/register.post.ts`:
 

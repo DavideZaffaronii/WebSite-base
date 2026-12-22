@@ -1,5 +1,6 @@
 /** Ingresso del Worker: i controlli fatti prima che la richiesta arrivi a Nuxt. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { UNDECLARED_ENDPOINT } from '../../../server/utils/abuse/request-guard.ts'
 import worker from '../../../server/worker-entry.ts'
 import { forwarded } from '../../helpers/preset-entry.ts'
 import { limits, securityHeaders } from '../../helpers/site-server.ts'
@@ -14,7 +15,9 @@ beforeEach(() => {
 })
 
 const IP = '203.0.113.7'
-const burstLimiter = (success = true) => ({ limit: vi.fn(() => Promise.resolve({ success })) })
+const burstLimiter = (success = true) => ({
+  limit: vi.fn((_: { key: string }) => Promise.resolve({ success })),
+})
 
 function createEnv(overrides: Record<string, unknown> = {}) {
   return {
@@ -58,6 +61,14 @@ describe('richieste che modificano dati', () => {
     expect(response.status).toBe(200)
     expect(forwarded).toEqual([{ method: 'POST', path: '/api/contact', body: '{"a":1}' }])
     expect(env.BURST_LIMITER.limit).toHaveBeenCalledExactlyOnceWith({ key: `${IP}|/api/contact` })
+  })
+
+  it('i percorsi senza una regola condividono un solo contatore di raffiche per IP', async () => {
+    const env = createEnv()
+    for (const path of ['/api/a1', '/api/a2', '/api/ordini/3', '/altro']) await call(env, { path })
+    const keys = env.BURST_LIMITER.limit.mock.calls.map(([{ key }]) => key)
+    expect(new Set(keys)).toEqual(new Set([`${IP}|${UNDECLARED_ENDPOINT}`]))
+    expect(keys).toHaveLength(4)
   })
 
   it.each([

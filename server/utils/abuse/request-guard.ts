@@ -40,9 +40,16 @@ export function normalizePathname(pathname: string): string {
 }
 
 /**
+ * Nome con cui si contano le raffiche dei percorsi senza una regola. Non inizia con `/`, quindi non
+ * coincide con nessun endpoint dichiarabile in site/limits.ts.
+ */
+export const UNDECLARED_ENDPOINT = '*'
+
+/**
  * Regola del percorso esatto, poi quella `/**` più specifica, poi i valori predefiniti. `endpoint` è
  * il nome con cui contare le raffiche: la regola trovata, così `/api/ordini/1` e `/api/ordini/2`
- * non hanno contatori separati, oppure il percorso se non ne ha una.
+ * non hanno contatori separati. Senza una regola il nome è uno solo per tutti i percorsi: il
+ * percorso lo sceglie chi chiama e, usato come nome, darebbe un contatore nuovo a ogni richiesta.
  */
 export function findEndpoint(
   pathname: string,
@@ -54,7 +61,9 @@ export function findEndpoint(
   const [match] = Object.entries(endpoints)
     .filter(([pattern]) => pattern.endsWith('/**') && path.startsWith(pattern.slice(0, -2)))
     .sort(([a], [b]) => b.length - a.length)
-  return match ? { endpoint: match[0], policy: match[1] } : { endpoint: path, policy: defaults }
+  return match
+    ? { endpoint: match[0], policy: match[1] }
+    : { endpoint: UNDECLARED_ENDPOINT, policy: defaults }
 }
 
 export function isAllowedOrigin(origin: string, site: Site, appEnv: AppEnv): boolean {

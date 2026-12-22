@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  UNDECLARED_ENDPOINT,
   checkRequestHead,
   findEndpoint,
   isAllowedOrigin,
@@ -142,13 +143,20 @@ describe('regole per endpoint', () => {
     ['/api/a/x', 3, '/api/a/**'],
     ['/api/a/y', 3, '/api/a/**'],
     ['/api/a/b/c', 4, '/api/a/b/**'],
-    ['/api/abc', 1, '/api/abc'],
+    // Senza una regola il percorso lo sceglie chi chiama: un contatore solo per tutti, altrimenti
+    // basterebbe cambiare percorso a ogni richiesta per non raggiungere mai il limite
+    ['/api/abc', 1, UNDECLARED_ENDPOINT],
+    ['/api/abd', 1, UNDECLARED_ENDPOINT],
     // h3 decodifica una volta sola; con una codifica non valida non decodifica nulla
-    ['/api/%2561', 1, '/api/%61'],
-    ['/api/%61%', 1, '/api/%61%'],
-    ['/', 1, '/'],
+    ['/api/%2561', 1, UNDECLARED_ENDPOINT],
+    ['/api/%61%', 1, UNDECLARED_ENDPOINT],
+    ['/', 1, UNDECLARED_ENDPOINT],
   ])('%s → regola da %i byte, raffiche contate su %s', (pathname, maxBodyBytes, endpoint) => {
     expect(findEndpoint(pathname, request)).toMatchObject({ endpoint, policy: { maxBodyBytes } })
+  })
+
+  it('il contatore comune non coincide con nessun endpoint dichiarabile', () => {
+    expect(UNDECLARED_ENDPOINT.startsWith('/')).toBe(false)
   })
 })
 
