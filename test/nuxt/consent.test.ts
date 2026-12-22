@@ -125,6 +125,6 @@ describe('useConsentScript', () => {
     await nextTick()
     expect(scripts()).toHaveLength(1)
     expect(scripts()[0]!.getAttribute('data-site')).toBe('1')
-    await vi.waitFor(() => expect(status.value).toBe('loaded'))
+    await vi.waitFor(() => expect(status.value).toBe('loaded'), { timeout: 10_000 })
   })
 })

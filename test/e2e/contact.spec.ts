@@ -6,6 +6,12 @@ import { expect, randomEmail, test } from './support/fixtures.ts'
 import { brevoAttempts, mailpitMessagesFrom, resetBrevo } from './support/mail.ts'
 
 const DAY = 86_400_000
+/**
+ * Tempo massimo per vedere l'esito di un invio. Comprende il calcolo della verifica, i 3 secondi minimi di
+ * compilazione e la risposta del server: più del solito `expect.timeout`, e più dei 20 secondi dopo cui
+ * il form smette di aspettare, così un invio bloccato mostra il suo messaggio invece di un tempo scaduto.
+ */
+const OUTCOME = { timeout: 30_000 }
 
 /**
  * Apre la pagina e attende che il form sia attivo. Prima il pulsante è disattivato: un Tab lo salterebbe
@@ -35,7 +41,7 @@ test('invio valido: arriva l’email con il Reply-To di chi scrive', async ({
   await page.getByLabel(/Telefono/).fill('333 1234567')
   await expect(page.getByRole('checkbox')).not.toBeChecked()
   await send(page)
-  await expect(outcome(page)).toHaveText(/Messaggio inviato/, { timeout: 20_000 })
+  await expect(outcome(page)).toHaveText(/Messaggio inviato/, OUTCOME)
   await expect(outcome(page)).toHaveAttribute('aria-live', 'polite')
   // Chi usa la tastiera resta dov'era
   await expect(page.getByRole('button', { name: 'Invia' })).toBeFocused()
@@ -61,7 +67,7 @@ test('dopo un invio riuscito se ne può fare un altro, con una nuova verifica', 
   for (let index = 1; index <= 2; index++) {
     await fillForm(page, email)
     await send(page)
-    await expect(outcome(page)).toHaveText(/Messaggio inviato/, { timeout: 20_000 })
+    await expect(outcome(page)).toHaveText(/Messaggio inviato/, OUTCOME)
     expect(await mailpitMessagesFrom(email)).toHaveLength(index)
   }
 })
@@ -77,7 +83,7 @@ test('rete lenta: l’invio non viene scartato come troppo veloce', async ({ pag
   await openForm(page)
   await fillForm(page, email)
   await send(page)
-  await expect(outcome(page)).toHaveText(/Messaggio inviato/, { timeout: 20_000 })
+  await expect(outcome(page)).toHaveText(/Messaggio inviato/, OUTCOME)
   expect(await mailpitMessagesFrom(email)).toHaveLength(1)
 })
 
@@ -129,7 +135,7 @@ test('ciò che si scrive prima che JavaScript sia pronto non va perso', async ({
   await expect(page.getByRole('checkbox')).toBeChecked()
   // E parte davvero ciò che si vede
   await send(page)
-  await expect(outcome(page)).toHaveText(/Messaggio inviato/, { timeout: 20_000 })
+  await expect(outcome(page)).toHaveText(/Messaggio inviato/, OUTCOME)
   const [message] = await mailpitMessagesFrom(email)
   expect(message!.Text).toContain('Buongiorno, vorrei un preventivo.')
 })
@@ -168,7 +174,7 @@ test('chi usa uno screen reader sente quando l’invio parte e com’è finito',
   await page.keyboard.press('Enter')
   await expect(page.getByRole('button', { name: 'Invia' })).toBeFocused()
   release()
-  await expect(outcome(page)).toHaveText(/Messaggio inviato/, { timeout: 20_000 })
+  await expect(outcome(page)).toHaveText(/Messaggio inviato/, OUTCOME)
 })
 
 for (const [retryAfter, wait] of [
@@ -186,7 +192,7 @@ for (const [retryAfter, wait] of [
     await openForm(page)
     await fillForm(page, randomEmail())
     await send(page)
-    await expect(outcome(page)).toContainText(`Riprova ${wait},`, { timeout: 20_000 })
+    await expect(outcome(page)).toContainText(`Riprova ${wait},`, OUTCOME)
     await expect(page.getByLabel('Messaggio')).not.toHaveValue('')
   })
 }
@@ -196,7 +202,7 @@ test('rete assente: errore chiaro, senza perdere il testo', async ({ page, conte
   await fillForm(page, randomEmail())
   await context.setOffline(true)
   await send(page)
-  await expect(outcome(page)).toHaveText(/Controlla la rete/, { timeout: 20_000 })
+  await expect(outcome(page)).toHaveText(/Controlla la rete/, OUTCOME)
   await expect(page.getByLabel('Messaggio')).not.toHaveValue('')
 })
 
@@ -212,7 +218,7 @@ test('rete caduta prima di scaricare il calcolo della verifica: stesso errore, n
   await openForm(page)
   await fillForm(page, randomEmail())
   await send(page)
-  await expect(outcome(page)).toHaveText(/Controlla la rete/, { timeout: 20_000 })
+  await expect(outcome(page)).toHaveText(/Controlla la rete/, OUTCOME)
   expect(failures).toBeGreaterThan(0)
   await expect(page.getByLabel('Messaggio')).not.toHaveValue('')
 })
@@ -257,7 +263,7 @@ test.describe('provider email non raggiungibile', () => {
       await page.getByRole('button', { name: 'Rifiuta tutti' }).click()
       await fillForm(page, randomEmail())
       await send(page)
-      await expect(outcome(page)).toHaveText(/Scrivici per email o chiamaci/, { timeout: 20_000 })
+      await expect(outcome(page)).toHaveText(/Scrivici per email o chiamaci/, OUTCOME)
       await expect(page.getByText('Messaggio inviato')).toHaveCount(0)
       // L'errore viene davvero dal provider, non da un limite scattato prima
       expect(await brevoAttempts()).toBe(1)

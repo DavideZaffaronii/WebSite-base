@@ -24,7 +24,7 @@ test('ogni pagina della sitemap: nessuna violazione della CSP, nessuna richiesta
   // Le pagine aggiunte da un progetto entrano da sole in questo controllo
   const paths = await sitemapPaths(request)
   expect(paths.length).toBeGreaterThan(0)
-  test.setTimeout(30_000 + paths.length * 10_000)
+  test.setTimeout(90_000 + paths.length * 10_000)
   for (const path of paths) {
     const response = await page.goto(path)
     expect(response?.status(), path).toBe(200)

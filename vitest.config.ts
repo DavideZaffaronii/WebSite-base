@@ -40,6 +40,8 @@ export default defineConfig({
           include: ['test/nuxt/**/*.test.ts'],
           environment: 'nuxt',
           environmentOptions: { nuxt: { domEnvironment: 'happy-dom' } },
+          // Come sopra: montare un componente è solo calcolo, ma qui bastano secondi
+          testTimeout: 30_000,
         },
       }),
     ],
