@@ -90,9 +90,16 @@ interface RedirectRule {
   redirect?: { to: string; statusCode: number }
 }
 
-/** Indirizzi che `routeRules` manda altrove: non sono pagine, anche se Nuxt li elenca tra le pagine. */
+/** Indirizzi che `routeRules` manda altrove. */
 export const redirectSources = (rules: Record<string, RedirectRule>) =>
   Object.keys(rules).filter((path) => rules[path]?.redirect)
+
+/**
+ * Per ogni redirect Nuxt aggiunge una pagina vuota all'elenco delle pagine, e scrive `/vecchio/**` come
+ * `/vecchio/:pathMatch(.*)`. Non sono pagine del sito: risponde Cloudflare, con `_redirects`.
+ */
+export const redirectPages = (rules: Record<string, RedirectRule>) =>
+  redirectSources(rules).map((path) => path.replace(/\/[^/]*\*\*/, '/:pathMatch(.*)'))
 
 /** Una riga di `_redirects` è testo separato da spazi: un valore sbagliato ne cambierebbe il senso. */
 function assertRedirect(from: string, { to, statusCode }: NonNullable<RedirectRule['redirect']>) {

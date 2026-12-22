@@ -1,0 +1,238 @@
+/**
+ * Il modulo collegato a Nuxt e a Nitro, senza un vero build: i test chiamano i suoi agganci nell'ordine
+ * in cui li chiama `nuxt build`. Le funzioni che usa sono provate una per una in checks.test.ts.
+ */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import staticPages from '../../../modules/static-pages/index.ts'
+import { site } from '../../fixtures/site-example/site.ts'
+
+type Listener = (...args: never[]) => unknown
+
+function createHooks() {
+  const listeners = new Map<string, Listener[]>()
+  return {
+    hook: (name: string, listener: Listener) => {
+      listeners.set(name, [...(listeners.get(name) ?? []), listener])
+    },
+    call: async (name: string, ...args: unknown[]) => {
+      for (const listener of listeners.get(name) ?? []) await listener(...(args as never[]))
+    },
+    names: () => [...listeners.keys()],
+  }
+}
+
+interface PrerenderedRoute {
+  route: string
+  fileName?: string
+  error?: { statusCode: number }
+}
+
+const PAGES = [
+  { path: '/' },
+  { path: '/it' },
+  { path: '/en' },
+  { path: '/it/contatti' },
+  { path: '/en/contact' },
+  { path: '/it/notizie/:slug()' },
+  { path: '/en/news/:slug()' },
+]
+const FILES = ['/it', '/en', '/it/contatti', '/en/contact', '/it/notizie/a', '/en/news/a']
+
+const temporary: string[] = []
+afterEach(() => {
+  vi.unstubAllEnvs()
+  for (const directory of temporary.splice(0)) rmSync(directory, { recursive: true, force: true })
+})
+
+interface Options {
+  pages?: { path: string }[]
+  routeRules?: Record<string, object>
+  preset?: string
+}
+
+/** Come `nuxt build`: moduli, pagine, poi Nitro con il preset di Cloudflare. */
+async function build({
+  pages = PAGES,
+  routeRules = {},
+  preset = 'cloudflare-module',
+}: Options = {}) {
+  const publicDir = mkdtempSync(join(tmpdir(), 'static-pages-'))
+  temporary.push(publicDir)
+  const nuxtHooks = createHooks()
+  const nuxt = {
+    options: {
+      rootDir: process.cwd(),
+      nitro: { prerender: { crawlLinks: false, routes: ['/x'] } },
+    },
+    hook: nuxtHooks.hook,
+  }
+  await staticPages({}, nuxt as never)
+  await nuxtHooks.call('modules:done')
+  await nuxtHooks.call('pages:resolved', pages)
+
+  const nitroHooks = createHooks()
+  const ignore: ((path: string) => boolean)[] = []
+  const nitro = {
+    options: { preset, routeRules, prerender: { ignore }, output: { publicDir } },
+    hooks: { hook: nitroHooks.hook },
+  }
+  await nuxtHooks.call('nitro:init', nitro)
+
+  return {
+    nuxt,
+    publicDir,
+    ignore,
+    hooks: nitroHooks.names(),
+    async routes() {
+      const routes = new Set<string>()
+      await nitroHooks.call('prerender:routes', routes)
+      return [...routes]
+    },
+    async generate(route: PrerenderedRoute) {
+      await nitroHooks.call('prerender:generate', route)
+      return route
+    },
+    done: (files: string[], failedRoutes: PrerenderedRoute[] = []) =>
+      nitroHooks.call('prerender:done', {
+        prerenderedRoutes: [
+          ...files.map((route) => ({ route, fileName: `${route}.html` })),
+          { route: '/it/404.html', fileName: '/it/404.html' },
+          { route: '/it/_payload.json', fileName: '/it/_payload.json' },
+        ],
+        failedRoutes,
+      }),
+    compiled: () => nitroHooks.call('compiled'),
+  }
+}
+
+describe('pagine da creare', () => {
+  it('ogni pagina con un indirizzo solo e i 404, ma non "/" né le pagine con un parametro', async () => {
+    expect((await (await build()).routes()).sort()).toEqual(
+      [
+        '/it',
+        '/en',
+        '/it/contatti',
+        '/en/contact',
+        '/404.html',
+        ...site.locales.map((locale) => `/${locale}/404.html`),
+      ].sort(),
+    )
+  })
+
+  it('non gli indirizzi che un redirect manda altrove', async () => {
+    const pages = [...PAGES, { path: '/chi-siamo.html' }, { path: '/it/vecchia' }]
+    const routeRules = {
+      '/chi-siamo.html': { redirect: { to: '/it', statusCode: 301 } },
+      '/it/vecchia': { redirect: { to: '/it', statusCode: 301 } },
+    }
+    const routes = await (await build({ pages, routeRules })).routes()
+    expect(routes).not.toContain('/chi-siamo.html')
+    expect(routes).not.toContain('/it/vecchia')
+    expect(routes).toContain('/it/contatti')
+  })
+
+  it('fuori dal build per Cloudflare (sviluppo, prerender) non fa nulla', async () => {
+    expect((await build({ preset: 'nitro-prerender' })).hooks).toEqual([])
+    expect((await build()).hooks).toEqual(
+      expect.arrayContaining(['prerender:routes', 'prerender:generate', 'prerender:done']),
+    )
+  })
+})
+
+describe('link verso pagine legali non ancora create', () => {
+  const missing = Object.values(site.legalPages)[0]!.it
+
+  it('con ALLOW_EXAMPLE_DATA il crawler li salta, e salta solo quelli', async () => {
+    vi.stubEnv('ALLOW_EXAMPLE_DATA', 'true')
+    const { routes, ignore } = await build()
+    await routes()
+    expect(ignore).toHaveLength(1)
+    expect(ignore[0]!(missing)).toBe(true)
+    expect(ignore[0]!('/it/pagina-inesistente')).toBe(false)
+    expect(ignore[0]!('/it/contatti')).toBe(false)
+  })
+
+  it('una pagina legale che esiste non viene saltata', async () => {
+    vi.stubEnv('ALLOW_EXAMPLE_DATA', 'true')
+    const { routes, ignore } = await build({ pages: [...PAGES, { path: missing }] })
+    await routes()
+    expect(ignore[0]!(missing)).toBe(false)
+  })
+
+  it.each([undefined, 'false', '1'])(
+    'con ALLOW_EXAMPLE_DATA=%s fermano il build',
+    async (value) => {
+      vi.stubEnv('ALLOW_EXAMPLE_DATA', value)
+      const { routes, ignore } = await build()
+      await routes()
+      expect(ignore).toEqual([])
+    },
+  )
+})
+
+describe('stato 404 durante il prerender', () => {
+  it('è ammesso solo per i file dei 404', async () => {
+    const { generate } = await build()
+    for (const route of ['/404.html', '/it/404.html', '/en/404.html']) {
+      expect(await generate({ route, error: { statusCode: 404 } })).toEqual({ route })
+    }
+    const broken = { route: '/it/pagina-inesistente', error: { statusCode: 404 } }
+    expect(await generate(structuredClone(broken))).toEqual(broken)
+    const failed = { route: '/it/404.html', error: { statusCode: 500 } }
+    expect(await generate(structuredClone(failed))).toEqual(failed)
+  })
+})
+
+describe('pagine rimaste senza file', () => {
+  it('se ogni pagina ha il suo file il build prosegue', async () => {
+    await expect((await build()).done(FILES)).resolves.toBeUndefined()
+  })
+
+  it('una pagina con un parametro senza nessun indirizzo ferma il build', async () => {
+    const files = FILES.filter((route) => !route.startsWith('/en/news/'))
+    await expect((await build()).done(files)).rejects.toThrow(
+      /non prerenderizzate[\s\S]*\/en\/news\/:slug\(\) \(production\)/,
+    )
+  })
+
+  it('anche una pagina esclusa dal prerender, perché wrangler.jsonc usa il 404 statico', async () => {
+    const files = FILES.filter((route) => route !== '/it/contatti')
+    await expect((await build()).done(files)).rejects.toThrow('/it/contatti (production)')
+  })
+
+  it('un redirect, anche con `/**`, non è una pagina senza file', async () => {
+    const pages = [...PAGES, { path: '/chi-siamo.html' }, { path: '/vecchio/:pathMatch(.*)' }]
+    const routeRules = {
+      '/chi-siamo.html': { redirect: { to: '/it', statusCode: 301 } },
+      '/vecchio/**': { redirect: { to: '/it/notizie/**', statusCode: 301 } },
+    }
+    await expect((await build({ pages, routeRules })).done(FILES)).resolves.toBeUndefined()
+  })
+
+  it('se il prerender è già fallito non aggiunge un secondo errore', async () => {
+    const failed = [{ route: '/it/contatti', error: { statusCode: 500 } }]
+    await expect((await build()).done(['/it'], failed)).resolves.toBeUndefined()
+  })
+})
+
+describe('_redirects', () => {
+  const routeRules = { '/vecchio/**': { redirect: { to: '/it/notizie/**', statusCode: 301 } } }
+
+  it('aggiunge i redirect di routeRules a quelli di public/_redirects', async () => {
+    const { publicDir, compiled } = await build({ routeRules })
+    writeFileSync(join(publicDir, '_redirects'), '/prodotti.html /it/servizi 301\n')
+    await compiled()
+    expect(readFileSync(join(publicDir, '_redirects'), 'utf8')).toBe(
+      '/prodotti.html /it/servizi 301\n/vecchio /it/notizie 301\n/vecchio/* /it/notizie/:splat 301\n',
+    )
+  })
+
+  it('senza redirect non crea il file', async () => {
+    const { publicDir, compiled } = await build()
+    await compiled()
+    expect(() => readFileSync(join(publicDir, '_redirects'))).toThrow('ENOENT')
+  })
+})

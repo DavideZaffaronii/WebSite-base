@@ -20,7 +20,7 @@ import {
   fixedPaths,
   mergeRedirects,
   pagePaths,
-  redirectSources,
+  redirectPages,
 } from './checks.ts'
 
 export default defineNuxtModule({
@@ -48,7 +48,7 @@ export default defineNuxtModule({
 
       /** Le pagine vere. "/" ha un file suo, che dipende da `rootPage` in site/site.ts */
       const sitePaths = () => {
-        const redirects = redirectSources(nitro.options.routeRules)
+        const redirects = redirectPages(nitro.options.routeRules)
         return allPaths.filter((path) => path !== '/' && !redirects.includes(path))
       }
 
