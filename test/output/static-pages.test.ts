@@ -88,6 +88,19 @@ describe('sitemap', () => {
   })
 })
 
+describe('redirect', () => {
+  // Cloudflare esegue il redirect senza guardare il file: resterebbe tra le pagine, vuoto e mai servito
+  it('nessun file ha l’indirizzo di un redirect', () => {
+    const sources = readOutput('_redirects')
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/)[0]!)
+      .filter((source) => source.startsWith('/'))
+    expect(sources).toContain('/sitemap.xml')
+    const served = outputFiles().flatMap((file) => [`/${file}`, servedPath(file)])
+    expect(served.filter((path) => sources.includes(path))).toEqual([])
+  })
+})
+
 describe('404', () => {
   it.each(NOT_FOUND_FILES)('%s: non indicizzabile e senza canonical o hreflang', (file) => {
     const html = readOutput(file)

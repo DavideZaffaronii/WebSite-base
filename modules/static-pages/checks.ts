@@ -101,6 +101,26 @@ export const redirectSources = (rules: Record<string, RedirectRule>) =>
 export const redirectPages = (rules: Record<string, RedirectRule>) =>
   redirectSources(rules).map((path) => path.replace(/\/[^/]*\*\*/, '/:pathMatch(.*)'))
 
+/**
+ * Riconosce gli indirizzi che un redirect di `routeRules` manda altrove: `/vecchio/**` vale per
+ * `/vecchio` e per tutto ciò che contiene. Per questi non si crea nessun file: Cloudflare esegue il
+ * redirect prima di cercarlo, e tra i file del sito sembrerebbe una pagina senza contenuto.
+ */
+export function isRedirected(rules: Record<string, RedirectRule>) {
+  const sources = redirectSources(rules)
+  const exact = new Set(sources.filter((path) => !path.endsWith('/**')))
+  const sections = sources
+    .filter((path) => path.endsWith('/**'))
+    .map((path) => path.slice(0, -'/**'.length))
+  return (address: string) => {
+    const path = address.split(/[?#]/, 1)[0]!
+    return (
+      exact.has(path) ||
+      sections.some((section) => path === section || path.startsWith(`${section}/`))
+    )
+  }
+}
+
 /** Una riga di `_redirects` è testo separato da spazi: un valore sbagliato ne cambierebbe il senso. */
 function assertRedirect(from: string, { to, statusCode }: NonNullable<RedirectRule['redirect']>) {
   const fail = (problem: string) => {

@@ -84,7 +84,8 @@ async function build({
   return {
     nuxt,
     publicDir,
-    ignore,
+    /** Vero se il crawler salta questo indirizzo, come decide Nitro */
+    isIgnored: (path: string) => ignore.some((rule) => rule(path)),
     hooks: nitroHooks.names(),
     async routes() {
       const routes = new Set<string>()
@@ -139,6 +140,22 @@ describe('pagine da creare', () => {
     expect(routes).toContain('/it/contatti')
   })
 
+  it('nessun file per un redirect: né per la pagina vuota di Nuxt né per un link che lo usa', async () => {
+    const routeRules = {
+      '/chi-siamo.html': { redirect: { to: '/it', statusCode: 301 } },
+      '/vecchio/**': { redirect: { to: '/it/notizie/**', statusCode: 301 } },
+      '/it/contatti': { prerender: true },
+    }
+    const { routes, isIgnored } = await build({ routeRules })
+    await routes()
+    for (const path of ['/chi-siamo.html', '/vecchio', '/vecchio/a/b', '/vecchio/a?b=1']) {
+      expect(isIgnored(path), path).toBe(true)
+    }
+    for (const path of ['/it', '/it/contatti', '/vecchio-negozio', '/chi-siamo']) {
+      expect(isIgnored(path), path).toBe(false)
+    }
+  })
+
   it('fuori dal build per Cloudflare (sviluppo, prerender) non fa nulla', async () => {
     expect((await build({ preset: 'nitro-prerender' })).hooks).toEqual([])
     expect((await build()).hooks).toEqual(
@@ -152,28 +169,27 @@ describe('link verso pagine legali non ancora create', () => {
 
   it('con ALLOW_EXAMPLE_DATA il crawler li salta, e salta solo quelli', async () => {
     vi.stubEnv('ALLOW_EXAMPLE_DATA', 'true')
-    const { routes, ignore } = await build()
+    const { routes, isIgnored } = await build()
     await routes()
-    expect(ignore).toHaveLength(1)
-    expect(ignore[0]!(missing)).toBe(true)
-    expect(ignore[0]!('/it/pagina-inesistente')).toBe(false)
-    expect(ignore[0]!('/it/contatti')).toBe(false)
+    expect(isIgnored(missing)).toBe(true)
+    expect(isIgnored('/it/pagina-inesistente')).toBe(false)
+    expect(isIgnored('/it/contatti')).toBe(false)
   })
 
   it('una pagina legale che esiste non viene saltata', async () => {
     vi.stubEnv('ALLOW_EXAMPLE_DATA', 'true')
-    const { routes, ignore } = await build({ pages: [...PAGES, { path: missing }] })
+    const { routes, isIgnored } = await build({ pages: [...PAGES, { path: missing }] })
     await routes()
-    expect(ignore[0]!(missing)).toBe(false)
+    expect(isIgnored(missing)).toBe(false)
   })
 
   it.each([undefined, 'false', '1'])(
     'con ALLOW_EXAMPLE_DATA=%s fermano il build',
     async (value) => {
       vi.stubEnv('ALLOW_EXAMPLE_DATA', value)
-      const { routes, ignore } = await build()
+      const { routes, isIgnored } = await build()
       await routes()
-      expect(ignore).toEqual([])
+      expect(isIgnored(missing)).toBe(false)
     },
   )
 })

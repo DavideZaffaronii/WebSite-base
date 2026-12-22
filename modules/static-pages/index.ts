@@ -18,6 +18,7 @@ import {
   findDynamicPages,
   findUnreachablePages,
   fixedPaths,
+  isRedirected,
   mergeRedirects,
   pagePaths,
   redirectPages,
@@ -59,6 +60,9 @@ export default defineNuxtModule({
 
       nitro.hooks.hook('prerender:routes', (routes) => {
         for (const path of [...fixedPaths(sitePaths()), ...notFoundFiles]) routes.add(path)
+        // Con il crawler acceso Nuxt chiede anche le pagine vuote che crea per i redirect, e ogni link
+        // a un vecchio indirizzo ne aggiungerebbe una: file che nessuno riceverebbe mai
+        nitro.options.prerender.ignore.push(isRedirected(nitro.options.routeRules))
         // Un sito vero non arriva fin qui: senza ALLOW_EXAMPLE_DATA lo ferma già modules/site/.
         // Nel template i link alle pagine legali da creare non sono un errore; tutti gli altri sì
         if (process.env.ALLOW_EXAMPLE_DATA === 'true') {
