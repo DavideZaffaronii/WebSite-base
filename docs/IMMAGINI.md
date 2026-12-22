@@ -74,7 +74,7 @@ Quando `mediaDomain` è impostato, anche `yarn dev` e `yarn preview` mostrano le
 
 ```sh
 MEDIA_LOCAL=true yarn dev
-MEDIA_LOCAL=true ALLOW_EXAMPLE_DATA=true yarn preview    # solo per provare: questo build non va pubblicato
+MEDIA_LOCAL=true ALLOW_EXAMPLE_DATA=true yarn build && yarn preview    # solo per provare, da non pubblicare
 ```
 
 ## Preparare la produzione
@@ -115,4 +115,4 @@ Può servire se le dimensioni necessarie non sono note in anticipo. Per attivarl
 2. Tra le origini consentite aggiungi `mediaDomain`.
 3. `site/site.ts`: `imageTransformations: true`.
 
-Il piano gratuito comprende 5.000 trasformazioni uniche al mese: ogni combinazione di immagine, larghezza e formato conta una volta. Oltre, le nuove combinazioni danno errore finché non inizia il mese dopo. In `yarn dev` si continuano a usare le varianti pronte; `yarn preview` è un build di produzione, quindi chiede le trasformazioni, che in locale non esistono: provalo con `MEDIA_LOCAL=true` come sopra.
+Il piano gratuito comprende 5.000 trasformazioni uniche al mese: ogni combinazione di immagine, larghezza e formato conta una volta. Oltre, le nuove combinazioni danno errore finché non inizia il mese dopo. In `yarn dev` si continuano a usare le varianti pronte; `yarn preview` usa il build di produzione, quindi chiede le trasformazioni, che in locale non esistono: provalo con `MEDIA_LOCAL=true` come sopra.

@@ -23,11 +23,12 @@ export function finalizeResponse(pathname: string, response: Response, appEnv: A
   // 101: passaggio a WebSocket, la risposta non si può ricreare
   if (response.status === 101) return response
   const result = new Response(response.body, response)
-  const isHtml = result.headers.get('Content-Type')?.startsWith('text/html') ?? false
   // Negli errori i valori presenti sono quelli generici di Nitro, non una scelta della route. Fa
-  // eccezione la CSP di una pagina HTML, che contiene gli hash dei suoi script
+  // eccezione la CSP con gli hash degli script, scritta da Nuxt per la pagina di errore del sito
+  const hasScriptHashes = result.headers.get(CSP_HEADER)?.includes("'sha256-") ?? false
   const keepsOwn = (name: string) =>
-    ROUTE_HEADERS.includes(name) && (response.status < 400 || (name === CSP_HEADER && isHtml))
+    ROUTE_HEADERS.includes(name) &&
+    (response.status < 400 || (name === CSP_HEADER && hasScriptHashes))
   for (const [name, value] of Object.entries(buildSecurityHeaders())) {
     if (!keepsOwn(name) || !result.headers.has(name)) result.headers.set(name, value)
   }

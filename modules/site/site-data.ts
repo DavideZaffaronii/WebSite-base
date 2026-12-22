@@ -14,16 +14,12 @@ import type { SiteConfig } from './load.ts'
 /**
  * Da dove si caricano le immagini: dal dominio del bucket R2 oppure, finché non è configurato,
  * dal Worker locale. MEDIA_LOCAL=true forza le immagini locali: in `yarn dev` per vedere quelle non
- * ancora pubblicate, nei build solo per i test, insieme ad ALLOW_EXAMPLE_DATA=true.
+ * ancora pubblicate, nei build solo per i test (`findPublishBlockers`).
  */
 export function resolveMediaBase(
   mediaDomain: string | null,
   env: NodeJS.ProcessEnv = process.env,
 ): string {
-  const isDev = env.NODE_ENV === 'development'
-  if (env.MEDIA_LOCAL === 'true' && !isDev && env.ALLOW_EXAMPLE_DATA !== 'true') {
-    throw new Error('Un build con MEDIA_LOCAL serve solo ai test: richiede ALLOW_EXAMPLE_DATA=true')
-  }
   return mediaDomain && env.MEDIA_LOCAL !== 'true' ? `https://${mediaDomain}` : LOCAL_MEDIA_BASE
 }
 

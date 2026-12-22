@@ -140,6 +140,14 @@ export const limitsSchema = z
         })
       }
     })
+    // Il form usa la challenge fino all'80% della durata, e prima deve aspettare il tempo minimo
+    if (limits.altcha.ttlSeconds * 0.8 <= limits.form.minSeconds + 20) {
+      context.addIssue({
+        code: 'custom',
+        path: ['altcha', 'ttlSeconds'],
+        message: 'troppo breve rispetto a form.minSeconds: la challenge scadrebbe prima dell’invio',
+      })
+    }
     if (limits.content.spamLinks <= limits.content.maxLinks) {
       context.addIssue({
         code: 'custom',

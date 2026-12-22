@@ -34,10 +34,11 @@ const covers = (general: Rule, path: string) =>
 /**
  * Cloudflare applica in ordine tutte le regole che valgono per un file e, se due impostano la stessa
  * intestazione, unisce i valori: `/_nuxt/builds/latest.json` avrebbe due durate di cache in conflitto.
- * Qui vengono prima le regole generali, e quelle specifiche tolgono (`! Nome`) ciò che sostituiscono.
+ * Qui vengono prima le regole generali, a partire da `/*`, e quelle specifiche tolgono (`! Nome`) ciò
+ * che sostituiscono.
  */
-function resolveOverlaps(rules: Rule[]): Rule[] {
-  const ordered = rules.toSorted((a, b) => a.path.length - b.path.length)
+function resolveOverlaps(everywhere: Rule, rules: Rule[]): Rule[] {
+  const ordered = [everywhere, ...rules.toSorted((a, b) => a.path.length - b.path.length)]
   return ordered.map((rule, index) => {
     const inherited = new Set(
       ordered
@@ -63,7 +64,7 @@ export function mergeHeadersFile(
     lines: Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`),
   }
   const rules = [
-    ...resolveOverlaps([security, ...parseRules(current)]),
+    ...resolveOverlaps(security, parseRules(current)),
     ...noindexOrigins.map((origin) => ({
       path: `${origin}/*`,
       lines: ['  X-Robots-Tag: noindex'],

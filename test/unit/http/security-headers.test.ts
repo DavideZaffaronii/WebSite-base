@@ -78,6 +78,16 @@ describe('intestazioni finali del Worker', () => {
     ).toBe(serializeCsp(security.csp))
   })
 
+  it('la pagina di errore del sito conserva gli hash dei suoi script', () => {
+    const csp = "script-src 'self' 'sha256-abc'"
+    const page = finalizeResponse(
+      '/it/x',
+      html({ 'Content-Security-Policy': csp }, 404),
+      'production',
+    )
+    expect(page.headers.get('Content-Security-Policy')).toBe(csp)
+  })
+
   it('una route può avere valori propri: CSP di un file, Referrer-Policy di una pagina', () => {
     const own = {
       'Content-Security-Policy': "default-src 'none'; sandbox",
@@ -95,6 +105,11 @@ describe('intestazioni finali del Worker', () => {
     expect(page.headers.get('Referrer-Policy')).toBe('no-referrer')
     const error = finalizeResponse('/it/conferma', html(own, 500), 'production')
     expect(error.headers.get('Referrer-Policy')).toBe(security.headers['Referrer-Policy'])
+    // Pagina di errore generica di Nitro: ha una CSP propria, più debole
+    const generic = html({ 'Content-Security-Policy': "script-src 'none'" }, 500)
+    expect(
+      finalizeResponse('/it', generic, 'production').headers.get('Content-Security-Policy'),
+    ).toBe(serializeCsp(security.csp))
   })
 
   it('non lascia in cache un file mancante', () => {

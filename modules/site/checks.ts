@@ -110,6 +110,9 @@ export function findPublishBlockers(
         'Creale partendo da docs/legal-templates/',
     )
   }
+  if (env.MEDIA_LOCAL === 'true') {
+    blockers.push('MEDIA_LOCAL=true: le immagini verrebbero cercate sul Worker, dove non ci sono')
+  }
   if (!config.site.mediaDomain) {
     blockers.push(
       'site/site.ts → mediaDomain: serve il dominio delle immagini su R2 (docs/IMMAGINI.md)',

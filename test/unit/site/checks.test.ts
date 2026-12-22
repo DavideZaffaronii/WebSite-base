@@ -57,7 +57,18 @@ describe('findConfigProblems', () => {
     expect(findConfigProblems({ ...config, limits })[0]).toContain('24 ore')
   })
 
-  it('segnala un domino scritto con https:// e una lingua di default non attiva', () => {
+  it('segnala una challenge che scadrebbe durante l’attesa minima del form', () => {
+    const limits = {
+      ...config.limits,
+      altcha: { ...config.limits.altcha, ttlSeconds: 60 },
+      form: { ...config.limits.form, minSeconds: 30 },
+    }
+    expect(findConfigProblems({ ...config, limits })).toEqual([
+      expect.stringContaining('altcha.ttlSeconds'),
+    ])
+  })
+
+  it('segnala un dominio scritto con https:// e una lingua di default non attiva', () => {
     const site = { ...config.site, domain: 'https://www.azienda.example', locales: ['en' as const] }
     expect(findConfigProblems({ ...config, site })).toHaveLength(2)
   })
@@ -157,15 +168,16 @@ describe('origine delle immagini', () => {
     expect(resolveMediaBase(null, {})).toBe(LOCAL_MEDIA_BASE)
   })
 
-  it('MEDIA_LOCAL vale in sviluppo e nei test, mai in un build da pubblicare', () => {
-    const local = { MEDIA_LOCAL: 'true' }
-    expect(resolveMediaBase(domain, { ...local, NODE_ENV: 'development' })).toBe(LOCAL_MEDIA_BASE)
-    expect(resolveMediaBase(domain, { ...local, ALLOW_EXAMPLE_DATA: 'true' })).toBe(
-      LOCAL_MEDIA_BASE,
-    )
-    expect(() => resolveMediaBase(domain, { ...local, NODE_ENV: 'production' })).toThrow(
-      'ALLOW_EXAMPLE_DATA',
-    )
+  it('MEDIA_LOCAL usa le immagini locali, ma impedisce di pubblicare', () => {
+    expect(resolveMediaBase(domain, { MEDIA_LOCAL: 'true' })).toBe(LOCAL_MEDIA_BASE)
+    const ready = {
+      ...config,
+      company: { ...config.company, isExample: false },
+      site: { ...config.site, mediaDomain: domain },
+    }
+    expect(findPublishBlockers(ready, [], { MEDIA_LOCAL: 'true' })).toEqual([
+      expect.stringContaining('MEDIA_LOCAL'),
+    ])
   })
 
   it('le trasformazioni di Cloudflare restano spente in sviluppo', () => {

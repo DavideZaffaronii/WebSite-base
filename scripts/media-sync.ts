@@ -74,6 +74,10 @@ async function confirm(count: number): Promise<boolean> {
 
 async function main() {
   if (args.seed && args.remote) throw new Error('--seed funziona solo sul bucket locale')
+  // Con il manifest dei test, --prune cancellerebbe dal bucket le immagini vere
+  if (process.env.SITE_DIR && !args.seed) {
+    throw new Error('SITE_DIR serve solo ai test: toglila (unset SITE_DIR) e ripeti')
+  }
   // Prima di caricare: fermarsi a metà lascerebbe il lavoro incompleto
   if (args.prune && !args.yes && !process.stdin.isTTY) {
     throw new Error('--prune chiede conferma: in uno script aggiungi --yes')

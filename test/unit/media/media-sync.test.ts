@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -271,4 +272,15 @@ describe('archivi', () => {
       }
     })
   })
+})
+
+it('non tocca un bucket con il manifest dei test rimasto in SITE_DIR', () => {
+  const env = { ...process.env, SITE_DIR: 'test/fixtures/site-example' }
+  const { status, stderr } = spawnSync(
+    process.execPath,
+    ['scripts/media-sync.ts', '--remote', '--prune', '--yes'],
+    { env, encoding: 'utf8' },
+  )
+  expect(status).toBe(1)
+  expect(stderr).toContain('SITE_DIR')
 })

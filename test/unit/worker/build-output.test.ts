@@ -22,12 +22,14 @@ describe('_headers', () => {
       '/_nuxt/builds/meta/*\n  cache-control: a',
       '/_nuxt/builds/*\n  Cache-Control: b',
       '/altro\n  cache-control: d',
+      '/\n  X-Content-Type-Options: altro',
       '/it/conferma\n  x-content-type-options: altro\n  X-Robots-Tag: noindex',
       '/_nuxt/*\n  cache-control: c',
     ].join('\n')
     const content = mergeHeadersFile(current, { headers, noindexOrigins: [] })
     expect(content.trim().split('\n\n')).toEqual([
       '/*\n  X-Content-Type-Options: nosniff',
+      '/\n  ! x-content-type-options\n  X-Content-Type-Options: altro',
       '/altro\n  cache-control: d',
       '/_nuxt/*\n  cache-control: c',
       '/it/conferma\n  ! x-content-type-options\n  x-content-type-options: altro\n  X-Robots-Tag: noindex',
