@@ -19,6 +19,12 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    # TypeScript 7 non è ancora supportato da vue-tsc ed ESLint: la repo resta sulla 6. Togli questa
+    # regola quando entrambi lo supportano: per ESLint lo dice la dipendenza `peer` di
+    # @typescript-eslint/parser, per vue-tsc le sue note di versione (la sua `peer` accetta già tutto)
+    ignore:
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: /
