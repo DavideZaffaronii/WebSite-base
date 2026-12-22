@@ -54,13 +54,18 @@ export class AbuseGuard {
     this.ip = { ip: options.ipKey }
     this.#store = new QuotaStore({
       open: options.openQuotas,
-      timeoutMs: limits.quotaStore.timeoutMs,
+      timeoutMs: this.timeLimit(limits.quotaStore.timeoutMs),
       fault: options.hooks.fault,
     })
   }
 
   now(): number {
     return this.#options.hooks.now()
+  }
+
+  /** Durata massima di un'attesa. Fuori dai test è sempre quella ricevuta (vedi test-hooks.ts). */
+  timeLimit(milliseconds: number): number {
+    return milliseconds * this.#options.hooks.timeLimitFactor
   }
 
   // --- Quote ---
@@ -189,6 +194,7 @@ export class AbuseGuard {
     const { TEST_DOH_URL } = this.#options.env
     const result = await checkEmailDomain(email, {
       ...limits.emailDomain,
+      timeoutMs: this.timeLimit(limits.emailDomain.timeoutMs),
       ...(TEST_DOH_URL && { resolverUrl: `${TEST_DOH_URL}/dns-query` }),
     })
     if (result === 'ok') return

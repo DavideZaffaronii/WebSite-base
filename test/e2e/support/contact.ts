@@ -3,7 +3,7 @@ import type { APIRequestContext, APIResponse } from '@playwright/test'
 import type { Challenge } from 'altcha-lib/types'
 import { solveAltcha } from '../../helpers/altcha.ts'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
-import { CLOCK_HEADER, randomEmail, randomIp } from './fixtures.ts'
+import { CLOCK_HEADER, TIME_LIMITS, randomEmail, randomIp } from './fixtures.ts'
 
 /** Tempo minimo di compilazione, simulato spostando l'orologio tra challenge e invio */
 const TYPING_MS = 5000
@@ -25,6 +25,7 @@ const requestHeaders = (base: string, { ip, offsetMs = 0, headers }: RequestOpti
   'Content-Type': 'application/json',
   'CF-Connecting-IP': ip ?? randomIp(),
   [CLOCK_HEADER]: String(offsetMs),
+  ...TIME_LIMITS,
   ...headers,
 })
 

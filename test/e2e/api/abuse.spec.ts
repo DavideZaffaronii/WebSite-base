@@ -242,11 +242,13 @@ test.describe('limiti', () => {
     expect(statuses.filter((status) => status === 429).length).toBeGreaterThanOrEqual(15)
   })
 
+  // `quota-timeout` tiene fermo l'archivio per 60 secondi e poi lo lascia rispondere: senza il limite di
+  // tempo del Worker la risposta sarebbe un 200. Che scatti esattamente a `quotaStore.timeoutMs` lo
+  // prova, con l'orologio finto, test/unit/abuse/protected-handler.test.ts
   for (const fault of ['quota-store', 'quota-timeout']) {
     test(`quote non raggiungibili (${fault}): 503 e nessuna email`, async ({ request }) => {
       const envelope = await getProof(request)
       const email = randomEmail()
-      const started = Date.now()
       const reply = await submitContact(request, {
         envelope,
         contact: { email },
@@ -254,7 +256,6 @@ test.describe('limiti', () => {
       })
       await expectReply(reply, 503, { error: 'unavailable' })
       expect(Number(reply.headers()['retry-after'])).toBeGreaterThan(0)
-      expect(Date.now() - started).toBeLessThan(3000)
       expect(await mailpitMessagesFrom(email)).toEqual([])
     })
   }

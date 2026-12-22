@@ -249,7 +249,11 @@ describe('esiti interni', () => {
 })
 
 describe('agganci dei test', () => {
-  const headers = new Headers({ 'x-test-clock-offset': '3600000', 'x-test-fault': 'quota-store' })
+  const headers = new Headers({
+    'x-test-clock-offset': '3600000',
+    'x-test-fault': 'quota-store',
+    'x-test-time-limit-factor': '5',
+  })
 
   it.each(['production', 'preview'] as const)(
     'in %s orologio e guasti simulati restano spenti anche con TEST_HOOKS=true',
@@ -257,15 +261,49 @@ describe('agganci dei test', () => {
       const hooks = readTestHooks({ APP_ENV: appEnv, TEST_HOOKS: 'true' }, headers)
       expect(hooks.fault).toBeNull()
       expect(hooks.now() - Date.now()).toBe(0)
+      expect(hooks.timeLimitFactor).toBe(1)
     },
   )
 
   it('in locale valgono solo con TEST_HOOKS=true', () => {
     const local = { APP_ENV: 'development' } as const
-    expect(readTestHooks({ ...local, TEST_HOOKS: undefined }, headers).fault).toBeNull()
+    const inactive = readTestHooks({ ...local, TEST_HOOKS: undefined }, headers)
+    expect(inactive).toMatchObject({ fault: null, timeLimitFactor: 1 })
     const active = readTestHooks({ ...local, TEST_HOOKS: 'true' }, headers)
     expect(active.fault).toBe('quota-store')
     expect(active.now() - Date.now()).toBe(3_600_000)
+    expect(active.timeLimitFactor).toBe(5)
+  })
+
+  it.each(['', '0', '0.5', '-5', 'x', 'Infinity'])(
+    'i limiti di tempo si possono solo allungare: "%s" vale 1',
+    (value) => {
+      const env = { APP_ENV: 'development', TEST_HOOKS: 'true' } as const
+      const request = new Headers({ 'x-test-time-limit-factor': value })
+      expect(readTestHooks(env, request).timeLimitFactor).toBe(1)
+    },
+  )
+})
+
+describe('archivio delle quote che non risponde', () => {
+  const { timeoutMs } = limits.quotaStore
+
+  it.each([
+    ['il limite di site/limits.ts', {}, timeoutMs],
+    ['il limite allungato dai test', { 'x-test-time-limit-factor': '5' }, timeoutMs * 5],
+  ])('503 esattamente dopo %s, non prima né dopo', async (_, headers, expected) => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    const app = serve(protect(({ guard }) => guard.enforceQuota('contactPerIp', guard.ip)))
+    const reply = app.post({ headers: { 'x-test-fault': 'quota-timeout', ...headers } })
+    // Il conto parte dopo il calcolo dell'HMAC, che usa Web Crypto e quindi non i timer finti
+    while (vi.getTimerCount() === 0) await new Promise((resolve) => setImmediate(resolve))
+    // Due timer in attesa: il guasto simulato, che dura 60 secondi, e il limite
+    await vi.advanceTimersByTimeAsync(expected - 1)
+    expect(vi.getTimerCount()).toBe(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(vi.getTimerCount()).toBe(1)
+    expect((await reply).status).toBe(503)
+    expect(logs()).toEqual([{ event: 'quota_store_error', purpose: 'contact', detail: 'timeout' }])
   })
 })
 

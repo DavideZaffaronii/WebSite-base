@@ -15,7 +15,6 @@ import type { ProtectedContext } from '../abuse/protected-handler'
 import { QuotaUnavailableError } from '../abuse/quota-store'
 import { AbuseRejection } from '../abuse/rejection'
 import { runInBackground } from '../background'
-import type { RuntimeEnv } from '../env'
 import { EmailError, emailMessageSchema, type EmailMessage } from './message'
 import { selectTransport } from './transports'
 
@@ -27,12 +26,12 @@ const CAP_SUBJECT = { key: 'email-daily-cap' }
 type MailContext = Pick<ProtectedContext, 'event' | 'env' | 'guard'>
 
 /** Consegna al provider, senza controllare il tetto. */
-async function deliver(env: RuntimeEnv, message: EmailMessage): Promise<void> {
+async function deliver({ env, guard }: MailContext, message: EmailMessage): Promise<void> {
   const parsed = emailMessageSchema.safeParse(message)
   // Non succede se i dati sono già stati controllati: è l'ultima barriera contro l'header injection
   if (!parsed.success) throw new EmailError('invalid_message')
   try {
-    const signal = AbortSignal.timeout(limits.email.timeoutMs)
+    const signal = AbortSignal.timeout(guard.timeLimit(limits.email.timeoutMs))
     await selectTransport(env).send(parsed.data, site.email.sender, signal)
   } catch (error) {
     if (error instanceof EmailError) throw error
@@ -45,11 +44,12 @@ const logFailure = (guard: AbuseGuard, detail: string) =>
   logEvent({ event: 'email_error', purpose: guard.purpose, detail })
 
 /** Avvisa il titolare, una volta al giorno. Non conta nel tetto, che è già esaurito. */
-async function alertOwner({ env, guard }: MailContext): Promise<void> {
+async function alertOwner(context: MailContext): Promise<void> {
+  const { guard } = context
   try {
     if (!(await guard.claimOnce('email-cap-alert', 'sent', DAY_SECONDS))) return
     logEvent({ event: 'email_cap_reached', purpose: guard.purpose })
-    await deliver(env, {
+    await deliver(context, {
       to: site.email.contactRecipient ?? company.email,
       tag: 'cap-alert',
       ...capAlertEmail(site.defaultLocale, {
@@ -85,7 +85,7 @@ export async function sendEmail(
     throw new AbuseRejection(`email_cap:${priority}`, 'unavailable')
   }
   try {
-    await deliver(context.env, message)
+    await deliver(context, message)
   } catch (error) {
     const detail = error instanceof EmailError ? error.detail : 'errore inatteso'
     logFailure(context.guard, detail)
@@ -103,7 +103,7 @@ export function sendEmailInBackground(
   message: EmailMessage,
   canSend: () => Promise<boolean> = () => Promise.resolve(true),
 ): void {
-  const { event, env, guard } = context
+  const { event, guard } = context
   runInBackground(event, async () => {
     try {
       if (!(await canSend())) return
@@ -111,7 +111,7 @@ export function sendEmailInBackground(
         await guard.logBlock(`email_cap:${priority}`)
         return
       }
-      await deliver(env, message)
+      await deliver(context, message)
     } catch (error) {
       if (error instanceof QuotaUnavailableError) {
         logEvent({ event: 'quota_store_error', purpose: guard.purpose, detail: error.message })

@@ -10,6 +10,13 @@ export const randomIp = () => `2001:db8:${hex()}:${hex()}::1`
 export const randomEmail = (name = 'anna') => `${name}-${hex()}${hex()}@posta.test`
 
 export const CLOCK_HEADER = 'x-test-clock-offset'
+/**
+ * I limiti di tempo del Worker (1 secondo per le quote, 1,5 per il DNS) valgono sulla rete di
+ * Cloudflare. In locale, con la CPU occupata da browser e compilatore, si superano senza un guasto:
+ * i test li allungano, così un 503 è sempre un difetto. Quello delle quote si prova con l'orologio
+ * finto in test/unit/abuse/protected-handler.test.ts
+ */
+export const TIME_LIMITS = { 'x-test-time-limit-factor': '5' }
 
 interface Fixtures {
   clientIp: string
@@ -47,6 +54,7 @@ export const test = base.extend<Fixtures>({
   extraHTTPHeaders: async ({ clientIp, clockOffsetMs }, use) =>
     use({
       'CF-Connecting-IP': clientIp,
+      ...TIME_LIMITS,
       ...(clockOffsetMs > 0 && { [CLOCK_HEADER]: String(clockOffsetMs) }),
     }),
   pageProblems: async ({ page, baseURL }, use) => {

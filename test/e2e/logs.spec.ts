@@ -21,5 +21,8 @@ test('nei log dei Worker non ci sono IP, email né contenuti', () => {
   ]) {
     expect(reasons).toContain(reason)
   }
+  // Guasti che nessun test ha simulato: un controllo saltato in silenzio falserebbe gli altri esiti
+  expect(events.filter(({ event }) => event === 'dns_check_error')).toEqual([])
+  expect(events.filter(({ event }) => event === 'quota_store_error')).toHaveLength(2)
   for (const { ip } of events) if (ip) expect(ip).toMatch(/^[0-9a-f]{16}$/)
 })
