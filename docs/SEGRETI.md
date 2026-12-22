@@ -94,12 +94,12 @@ Consideralo compromesso anche se il file è stato cancellato: la storia di git, 
 
 Se salti un passo per un segreto obbligatorio:
 
-| Manca il passo | Chi lo segnala                                                 |
-| -------------- | -------------------------------------------------------------- |
-| 2              | `yarn test`                                                    |
-| 3              | `yarn lint` per `secrets.required`, `yarn cf:check` per i tipi |
-| 4              | `yarn test`, subito, con il nome della variabile               |
-| 5 o 6          | `yarn test:e2e`, prima del build, con il nome della variabile  |
+| Manca il passo | Chi lo segnala                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 2              | `yarn test`                                                                                                              |
+| 3              | `yarn lint` per `secrets.required`, `yarn cf:check` per i tipi                                                           |
+| 4              | `yarn test`: i file di test che costruiscono un ambiente si fermano all'avvio, senza attese, con il nome della variabile |
+| 5 o 6          | `yarn test:e2e`, prima del build, con il nome della variabile                                                            |
 
 ## Segreti del progetto
 
