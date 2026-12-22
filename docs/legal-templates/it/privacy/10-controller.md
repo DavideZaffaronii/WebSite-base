@@ -6,7 +6,7 @@ Questa informativa spiega come trattiamo i dati personali di chi visita il sito 
 
 ## Titolare del trattamento
 
-{{titolareTrattamento.nome}}, {{sedeLegale.via}}, {{sedeLegale.cap}} {{sedeLegale.comune}} ({{sedeLegale.provincia}}), partita IVA {{partitaIva}}.
+{{titolareTrattamento.nome}}, {{sedeLegale.via}}, {{sedeLegale.cap}} {{sedeLegale.comune}} ({{sedeLegale.provincia}}), {{sedeLegale.paese}}, partita IVA {{partitaIva}}.
 
 Per qualsiasi richiesta sui tuoi dati scrivi a {{titolareTrattamento.email}}.
 

@@ -19,7 +19,7 @@ Dal più economico al più costoso. Se uno blocca la richiesta, i successivi non
 
 Il livello 1 sta fisicamente davanti a tutti gli altri. Le quote per IP si contano prima di verificare ALTCHA, quelle per email dopo.
 
-**Cosa vede chi viene bloccato.** Solo tre errori generici (`invalid`, `rate_limited`, `unavailable`), mai quale controllo è scattato. Il successo finto fa credere al bot di esserci riuscito: arriva con un ritardo simile a quello di un invio vero, per non farsi riconoscere. Il motivo vero è solo nei log.
+**Cosa vede chi viene bloccato.** Solo tre errori generici (`invalid`, `rate_limited`, `unavailable`), mai quale controllo è scattato. Fa eccezione il livello 0, che risponde con lo stato HTTP del suo controllo (`403`, `405`, `413`, `415`): riguarda la forma della richiesta, che chi la invia conosce già. Il successo finto fa credere al bot di esserci riuscito: arriva con un ritardo simile a quello di un invio vero, per non farsi riconoscere. Il motivo vero è solo nei log.
 
 **Se i contatori non rispondono** entro un secondo: `503`, nessuna email. Mai proseguire senza controlli.
 
@@ -50,8 +50,10 @@ Non c'è una transazione unica: **se un passo blocca la richiesta, quelli prima 
 | Apertura del form (richiesta della verifica)     | 2                          |
 | Invio riuscito                                   | 4                          |
 | Risposta automatica, se accesa                   | +2                         |
-| Avviso di tetto raggiunto                        | +1                         |
-| Pulizia dei dati scaduti, per ogni oggetto usato | +1 dopo la scadenza        |
+| Ogni invio tentato a tetto raggiunto             | +1                         |
+| Pulizia dei dati scaduti, per ogni oggetto usato | +1 a ogni scadenza         |
+
+La pulizia è una sveglia dell'oggetto: suona quando scade il dato più vecchio e, se ne restano altri, si riprogramma. L'oggetto di un IP che ha aperto il form e inviato un messaggio ne ha quindi due (dopo 10 minuti e dopo 24 ore).
 
 Il piano gratuito ne ammette 100.000 al giorno: un sito normale resta molto sotto.
 

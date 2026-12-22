@@ -55,12 +55,12 @@ Per casi particolari (es. uno sfondo CSS) `useMedia('nome')` restituisce indiriz
 
 ## Come funziona lo script
 
-Per ogni file: controlla formato e dimensioni; applica la rotazione della fotocamera; genera larghezze 320, 640, 960, 1280 e 1920 (mai oltre l'originale) in AVIF e WebP, senza metadati; calcola un hash dal file sorgente e dai parametri, uguale su macOS e Linux; carica solo ciò che manca; aggiorna `site/media.json` senza toccare gli `alt` già scritti.
+Per ogni file: controlla formato e dimensioni; applica la rotazione della fotocamera; genera larghezze 320, 640, 960, 1280 e 1920 (mai oltre l'originale, la cui larghezza si aggiunge se è sotto 1920) in AVIF e WebP, senza metadati; calcola un hash dal file sorgente e dai parametri, uguale su macOS e Linux; carica solo ciò che manca; aggiorna `site/media.json` senza toccare gli `alt` già scritti.
 
 | Opzione               | Effetto                                                                                   |
 | --------------------- | ----------------------------------------------------------------------------------------- |
 | _(nessuna)_           | Bucket locale                                                                             |
-| `--remote`            | Bucket di produzione. Con `--env preview`, quello di anteprima                            |
+| `--remote`            | Bucket di produzione. Con `--env preview`, quello di anteprima (che nessuna pagina legge) |
 | `--dry-run`           | Mostra cosa farebbe, senza scrivere nulla                                                 |
 | `--prune`             | Elimina dal bucket le immagini non più nel manifest, dopo conferma (`--yes` negli script) |
 | `--seed`              | Riempie il bucket locale senza cambiare il manifest: lo usano `yarn setup:dev` e i test   |

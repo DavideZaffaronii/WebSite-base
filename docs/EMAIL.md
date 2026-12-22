@@ -71,8 +71,8 @@ La classe (`security`, `notification`, `autoReply` o una nuova) decide fino a ch
 ## Cambiare provider
 
 1. In `server/utils/email/transports.ts` scrivi una funzione che restituisce un `EmailTransport`, sul modello di `brevoTransport`: riceve messaggio, mittente e segnale di timeout, e lancia `EmailError` se il provider rifiuta. Invia sempre JSON strutturato, mai testo concatenato.
-2. Aggiungila in `selectTransport` e il nome in `EMAIL_PROVIDER` (`server/utils/env.ts`), con la sua chiave obbligatoria solo quando serve.
-3. `wrangler.jsonc`: `EMAIL_PROVIDER` e `secrets.required` negli ambienti pubblicati.
+2. Aggiungila in `selectTransport` e il nome in `EMAIL_PROVIDER` (`server/utils/env.ts`), con la sua chiave obbligatoria solo quando serve. Nello stesso file la regola `EMAIL_PROVIDER !== 'brevo'` ammette **solo Brevo** fuori dallo sviluppo: va estesa al nuovo provider, altrimenti in produzione ogni endpoint risponde `503` (`config_error`).
+3. `wrangler.jsonc`: `EMAIL_PROVIDER` e `secrets.required` negli ambienti pubblicati. `yarn lint` pretende `BREVO_API_KEY` solo con Brevo: aggiungi la chiave del nuovo provider all'elenco `expected` in `scripts/lib/wrangler-config.ts`.
 4. Aggiorna [SEGRETI.md](SEGRETI.md), `dailyCap` in `site/limits.ts`, l'informativa privacy e i test.
 
 Sono file della base: se il nuovo provider vale per tutti i progetti, la modifica si fa in `web-base`.

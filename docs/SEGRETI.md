@@ -43,6 +43,8 @@ La chiave di Brevo va incollata quando il comando la chiede (al posto del valore
 npx wrangler secret put BREVO_API_KEY --env production
 ```
 
+In alternativa si possono inserire dalla dashboard: Workers & Pages → il Worker → Settings → Variables and Secrets → Add, tipo **Secret**. Attenzione a scegliere il Worker dell'ambiente giusto (`…-preview` è un altro Worker).
+
 Per vedere **quali** segreti ci sono, mai i valori: `npx wrangler secret list --env production`. Per l'ambiente di anteprima si ripete tutto con `--env preview`, con valori nuovi.
 
 Se un segreto manca, il deploy si ferma e dice quale. Se manca a runtime, il sito resta visibile, gli endpoint rispondono `503` e nei log compare solo il **nome** della variabile.

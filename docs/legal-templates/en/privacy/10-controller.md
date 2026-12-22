@@ -6,7 +6,7 @@ This policy explains how we process the personal data of people visiting {{site.
 
 ## Data controller
 
-{{titolareTrattamento.nome}}, {{sedeLegale.via}}, {{sedeLegale.cap}} {{sedeLegale.comune}} ({{sedeLegale.provincia}}), Italy, VAT number {{partitaIva}}.
+{{titolareTrattamento.nome}}, {{sedeLegale.via}}, {{sedeLegale.cap}} {{sedeLegale.comune}} ({{sedeLegale.provincia}}), {{sedeLegale.paese}}, VAT number {{partitaIva}}.
 
 For any request about your data, write to {{titolareTrattamento.email}}.
 

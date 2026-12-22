@@ -15,7 +15,7 @@ export const site = defineSite({
   previewDomain: null,
   /**
    * Dominio personalizzato del bucket R2 delle immagini, es. media.azienda.it (docs/IMMAGINI.md).
-   * null = immagini servite dal Worker in locale: ammesso solo con i dati di esempio.
+   * null = immagini servite dal Worker in locale: `yarn build` si blocca finché non è compilato.
    */
   mediaDomain: null,
   /**
