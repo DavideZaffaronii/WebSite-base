@@ -2,8 +2,22 @@
 import { createApp, defineEventHandler, toWebHandler, type EventHandler } from 'h3'
 import { openDevQuotas } from '../../server/utils/abuse/dev-quotas.ts'
 import type { OpenQuotaObject } from '../../server/utils/abuse/quota-store.ts'
+import { invalidProjectVars } from '../../scripts/lib/project-env.ts'
+import { projectEnv } from '../../site/env.ts'
+import { projectTestEnv } from '../fixtures/project-env.ts'
 
+// Senza questo controllo ogni endpoint risponderebbe 503, e alcuni test aspetterebbero minuti
+const invalid = invalidProjectVars(projectEnv, projectTestEnv)
+if (invalid.length > 0) {
+  throw new Error(
+    `Variabili di site/env.ts senza un valore finto valido per i test: ${invalid.join(', ')}. ` +
+      'Dichiaralo in test/fixtures/project-env.ts (docs/SEGRETI.md, "Aggiungere un segreto")',
+  )
+}
+
+/** Tutti i segreti obbligatori. Prima quelli del progetto: non sostituiscono quelli della base. */
 export const TEST_SECRETS = {
+  ...projectTestEnv,
   ALTCHA_HMAC_KEY: 'chiave-altcha-di-prova-'.repeat(2),
   LOG_HMAC_KEY: 'chiave-log-di-prova-'.repeat(2),
 }
