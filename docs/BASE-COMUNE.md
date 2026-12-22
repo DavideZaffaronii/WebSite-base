@@ -129,6 +129,8 @@ Come aggiungere le cose più comuni senza toccare i file della base:
 | Senza JavaScript     | Funziona, con la lingua giusta               | Va alla lingua di default                                |
 | Adatta a             | Web app, siti con pagine generate dal Worker | Siti tutti prerenderizzati                               |
 
+**Per i motori di ricerca** `/` non è una versione della home, in nessuna delle due modalità: non è nella sitemap e nessuna pagina la indica come alternativa. `x-default` è sempre la versione nella lingua di default (`/it` per la home, `/it/contatti` per i contatti), ed è lo stesso su ogni versione della pagina e nella sitemap: Google ignora gli `hreflang` che non sono ricambiati, e un redirect non può ricambiarli. La pagina statica dichiara `canonical` e `hreflang` uguali a quelli di `/it`. Lo verifica `test/e2e/api/hreflang.spec.ts`.
+
 ## Soluzioni tecniche da conoscere
 
 ### Durable Object nello stesso Worker
