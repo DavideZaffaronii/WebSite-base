@@ -143,6 +143,32 @@ describe('ciò che i tipi non vedono si ferma a runtime', () => {
     // Nei test e2e quella riga è un errore: il difetto non resta nascosto
     expect(findLogLineProblems(parseLogLines(lines()[0]!)[0]!, exampleEvents)).toHaveLength(1)
   })
+
+  it.each([
+    [
+      'un campo che lancia un errore quando viene letto',
+      {
+        event: 'email_error',
+        get detail(): string {
+          throw new Error('mario@posta.test')
+        },
+      },
+    ],
+    [
+      'un oggetto che non si lascia leggere',
+      new Proxy(
+        {},
+        {
+          ownKeys() {
+            throw new Error('mario@posta.test')
+          },
+        },
+      ),
+    ],
+  ])('%s: la stessa riga fissa, e la richiesta non fallisce', (_, event) => {
+    expect(() => logUnchecked(event)).not.toThrow()
+    expect(lines()).toEqual(['{"event":"undeclared_event"}'])
+  })
 })
 
 // Prove di tipo: le verifica `yarn typecheck`, che fallisce anche se un errore atteso non c'è più.

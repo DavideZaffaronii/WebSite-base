@@ -71,20 +71,33 @@ const FIELDS: Record<keyof LogEvent, (value: unknown) => unknown> = {
   count: (value) => (Number.isSafeInteger(value) && Number(value) >= 0 ? value : undefined),
 }
 
+/** Campi ammessi di un evento, oppure `null` se il nome non è dichiarato o l'oggetto non si legge. */
+function allowedFields(event: unknown): Record<string, unknown> | null {
+  try {
+    const line = Object.fromEntries(
+      Object.entries(event ?? {}).flatMap(([field, value]) => {
+        const safe = Object.hasOwn(FIELDS, field)
+          ? FIELDS[field as keyof LogEvent](value)
+          : undefined
+        return safe === undefined ? [] : [[field, safe]]
+      }),
+    )
+    return 'event' in line ? line : null
+  } catch {
+    // Un getter o un Proxy che lancia un errore: nemmeno il suo messaggio va nei log
+    return null
+  }
+}
+
 /**
  * Una riga JSON per evento: si filtra nella dashboard di Cloudflare (docs/ANTI-ABUSO.md).
  *
  * I tipi non vedono un campo in più arrivato con `...oggetto` o da una variabile: qui si scrive solo
- * ciò che è in elenco e del tipo giusto, nell'ordine ricevuto. Non lancia mai un errore per un valore
- * sbagliato: un log non deve far fallire la richiesta. Con un nome non dichiarato resta una riga
- * fissa, senza nulla di ciò che è arrivato: scartarla del tutto nasconderebbe il difetto.
+ * ciò che è in elenco e del tipo giusto, nell'ordine ricevuto. Non lancia mai un errore, nemmeno se
+ * l'oggetto ricevuto ne lancia uno quando viene letto: un log non deve far fallire la richiesta. Con
+ * un nome non dichiarato resta una riga fissa, senza nulla di ciò che è arrivato: scartarla del tutto
+ * nasconderebbe il difetto.
  */
 export function logEvent(event: LogEvent): void {
-  const line = Object.fromEntries(
-    Object.entries(event ?? {}).flatMap(([field, value]) => {
-      const safe = Object.hasOwn(FIELDS, field) ? FIELDS[field as keyof LogEvent](value) : undefined
-      return safe === undefined ? [] : [[field, safe]]
-    }),
-  )
-  console.warn(JSON.stringify('event' in line ? line : { event: UNDECLARED_LOG_EVENT }))
+  console.warn(JSON.stringify(allowedFields(event) ?? { event: UNDECLARED_LOG_EVENT }))
 }
