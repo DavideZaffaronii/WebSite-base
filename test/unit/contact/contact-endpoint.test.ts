@@ -88,6 +88,31 @@ describe('errori di invio', () => {
   })
 })
 
+describe('limiti di tempo verso DNS e provider email', () => {
+  it.each([
+    ['quelli di site/limits.ts', {}, 1],
+    ['gli stessi allungati, se lo chiede un test', { 'x-test-time-limit-factor': '5' }, 5],
+  ])('sono %s', async (_, headers, factor) => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    try {
+      const { submit, prepare } = contactClient(handler)
+      const proof = await prepare()
+      timeout.mockClear()
+      expect(await submit({ envelope: proof, headers })).toMatchObject(OK)
+      expect(timeout.mock.calls).toEqual([
+        [limits.emailDomain.timeoutMs * factor],
+        [limits.email.timeoutMs * factor],
+      ])
+      // Ed è quel limite a fermare le due richieste, nell'ordine: DNS, poi email
+      const signals = vi.mocked(fetch).mock.calls.map(([, init]) => init?.signal)
+      expect(signals).toEqual(timeout.mock.results.map(({ value }) => value as AbortSignal))
+      expect(signals).toHaveLength(2)
+    } finally {
+      timeout.mockRestore()
+    }
+  })
+})
+
 describe('blocchi', () => {
   it('ALTCHA mancante, alterata, scaduta o riusata', async () => {
     const { submit, prepare } = contactClient(handler)
