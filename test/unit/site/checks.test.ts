@@ -102,7 +102,9 @@ describe('findMissingLegalPages', () => {
 
   it('controlla solo le lingue attive', () => {
     const site = { ...config.site, locales: ['it' as const] }
-    expect(findMissingLegalPages(site, []).every((entry) => entry.startsWith('/it/'))).toBe(true)
+    const missing = findMissingLegalPages(site, [])
+    expect(missing).toHaveLength(Object.keys(site.legalPages).length)
+    expect(missing.every((entry) => entry.startsWith('/it/'))).toBe(true)
   })
 
   it('controlla anche le pagine aggiunte dal progetto (es. termini)', () => {

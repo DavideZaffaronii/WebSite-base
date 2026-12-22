@@ -8,6 +8,7 @@ import {
   defineProtectedHandler,
   type ProtectedContext,
 } from '../../../server/utils/abuse/protected-handler.ts'
+import type { QuotaWindow } from '../../../server/utils/abuse/quota-engine.ts'
 import { AbuseRejection } from '../../../server/utils/abuse/rejection.ts'
 import { readTestHooks } from '../../../server/utils/abuse/test-hooks.ts'
 import type { Challenge } from 'altcha-lib/types'
@@ -69,6 +70,16 @@ describe('defineProtectedHandler', () => {
     }
   })
 
+  it('due blocchi diversi danno la stessa risposta: né il body né le intestazioni dicono quale', async () => {
+    const blocked = (reason: string) =>
+      serve(protect(() => Promise.reject(new AbuseRejection(reason, 'invalid')))).post()
+    const [altcha, content] = [await blocked('altcha:signature'), await blocked('content:email')]
+    expect(altcha.body).toEqual({ error: 'invalid' })
+    expect(content.body).toEqual(altcha.body)
+    expect([...content.headers]).toEqual([...altcha.headers])
+    expect(JSON.stringify([...altcha.headers])).not.toMatch(/altcha|signature/)
+  })
+
   it('un successo finto è identico a uno vero', async () => {
     const real = await serve(protect(() => Promise.resolve(SUCCESS))).post()
     const fake = await serve(
@@ -105,6 +116,27 @@ describe('defineProtectedHandler', () => {
     const reply = await serve(consume, unbound).post()
     expect(reply.status).toBe(503)
     expect(reply.headers.has('Retry-After')).toBe(true)
+  })
+
+  it('fuori dal locale apre i contatori nella giurisdizione UE, in locale no', async () => {
+    const consume = protect(async ({ guard }) => {
+      await guard.enforceQuota('contactPerIp', guard.ip)
+      return SUCCESS
+    })
+    const remote = { EMAIL_PROVIDER: 'brevo', BREVO_API_KEY: 'x', TEST_HOOKS: undefined }
+    for (const [overrides, expected] of [
+      [{ ...remote, APP_ENV: 'production' }, ['eu']],
+      [{ ...remote, APP_ENV: 'preview' }, ['eu']],
+      // Ambiente mancante o sconosciuto: vale produzione
+      [{ ...remote, APP_ENV: undefined }, ['eu']],
+      [{ ...remote, APP_ENV: 'staging' }, ['eu']],
+      [{ APP_ENV: 'development' }, []],
+    ] as const) {
+      const { namespace, calls } = fakeNamespace()
+      const reply = await serve(consume, createTestEnv({ ...overrides, LIMITER: namespace })).post()
+      expect(reply.status, String(overrides.APP_ENV)).toBe(200)
+      expect(calls.jurisdiction, String(overrides.APP_ENV)).toEqual(expected)
+    }
   })
 
   it('un body non valido riceve 400 e nel log compaiono solo i nomi dei campi', async () => {
@@ -160,6 +192,25 @@ describe('esiti interni', () => {
     expect(await attempt('2001:db8:1:2::1', '198.51.100.9')).toBe(429)
     expect(await attempt('2001:db8:1:2:ffff::9', '198.51.100.10')).toBe(429)
     expect(await attempt('2001:db8:1:3::1', '198.51.100.9')).not.toBe(429)
+  })
+
+  it('una quota con più finestre le rispetta tutte: 3 ogni 10 minuti e 10 al giorno', async () => {
+    const app = serve(protect(({ guard }) => guard.enforceQuota('contactPerIp', guard.ip)))
+    const [short, daily] = limits.quotas.contactPerIp.windows as [QuotaWindow, QuotaWindow]
+    // Un invio ogni finestra breve più un minuto: quella breve non scatta mai
+    const step = (short.seconds + 60) * 1000
+    const attempt = (index: number) =>
+      app.post({ ip: '203.0.113.90', headers: { 'x-test-clock-offset': String(index * step) } })
+    for (let index = 0; index < daily.limit; index++) {
+      expect((await attempt(index)).status, `invio ${index + 1}`).not.toBe(429)
+    }
+    const blocked = await attempt(daily.limit)
+    expect(blocked.status).toBe(429)
+    // Si riparte quando il primo invio esce dalla finestra di un giorno
+    const expected = daily.seconds - (daily.limit * step) / 1000
+    const waited = Number(blocked.headers.get('Retry-After'))
+    expect(waited).toBeLessThanOrEqual(expected)
+    expect(waited).toBeGreaterThan(expected - 30)
   })
 
   it('una finestra a cavallo della mezzanotte UTC non riparte da zero', async () => {
@@ -238,7 +289,7 @@ describe('challenge ALTCHA', () => {
         Array.from({ length: 5 }, () => app.post({ body: { altcha } })),
       )
       expect(replies.map(({ status }) => status).sort()).toEqual([200, 400, 400, 400, 400])
-      expect(logs().every(({ reason }) => reason === 'altcha:replay')).toBe(true)
+      expect(logs().map(({ reason }) => reason)).toEqual(Array(4).fill('altcha:replay'))
     },
   )
 
