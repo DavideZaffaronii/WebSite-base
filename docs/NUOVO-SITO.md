@@ -115,14 +115,16 @@ yarn dev                               # http://localhost:3000
   I testi vanno in `i18n/locales/it/project.json` e `i18n/locales/en/project.json`, con le stesse chiavi. Titolo e descrizione sono obbligatori: un test li pretende. La pagina diventa da sola un file statico ed entra nella sitemap ([PAGINE-STATICHE.md](PAGINE-STATICHE.md)).
 
 - **Titoli e descrizioni segnaposto**: in `project.json` di ogni lingua riscrivi `home.title`, `home.description`, `contact.title` e `contact.description`. Una chiave uguale a quella di `base.json` la sostituisce. Se te ne dimentichi, su Google il sito si chiama "Pagina segnaposto".
-- **Anteprima nei social e nelle chat**: in `app/app.vue`, una volta per tutte le pagine. L'immagine va in `public/`, 1200×630 pixel, e l'indirizzo deve essere completo:
+- **Anteprima nei social e nelle chat**: in `app/app.vue`, una volta per tutte le pagine. L'immagine si prepara come le altre ([passo 7](#7-immagini)), con il nome `anteprima` e larga almeno 1280 pixel, in proporzione 1,91:1 (es. 1280×670). L'indirizzo è completo solo con `mediaDomain` compilato, come i social richiedono:
 
   ```ts
+  const preview = useMedia('anteprima')
   useSeoMeta({
     titleTemplate: (title) => (title ? `${title} · ${site.projectName}` : site.projectName),
     ogSiteName: site.projectName,
     ogType: 'website',
-    ogImage: `https://${site.domain}/anteprima.png`,
+    ogImage: preview.url(1280),
+    ogImageAlt: () => preview.alt.value,
     twitterCard: 'summary_large_image',
   })
   ```
