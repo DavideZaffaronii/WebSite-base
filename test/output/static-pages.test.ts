@@ -1,0 +1,98 @@
+/** Pagine statiche: complete, nelle due lingue, con indirizzi coerenti e script autorizzati. */
+import { createHash } from 'node:crypto'
+import { describe, expect, it } from 'vitest'
+import { site } from '../../site/site.ts'
+import {
+  NOT_FOUND_FILES,
+  ORIGIN,
+  linksOf,
+  outputFiles,
+  readOutput,
+  servedPath,
+  sitePages,
+  sitemapEntries,
+} from '../helpers/output-pages.ts'
+
+const pages = sitePages()
+const paths = pages.map(({ path }) => path).sort()
+const alternates = (html: string) =>
+  Object.fromEntries(linksOf(html, 'alternate').map(({ hreflang, href }) => [hreflang, href]))
+
+describe('pagine', () => {
+  it('ci sono almeno homepage e contatti, in ogni lingua', () => {
+    expect(paths).toEqual(expect.arrayContaining(['/it', '/en', '/it/contatti', '/en/contact']))
+  })
+
+  it.each(pages)(
+    '$path: esiste in ogni lingua e le versioni si indicano a vicenda',
+    ({ path, html }) => {
+      const versions = alternates(html)
+      for (const locale of site.locales) {
+        const url = versions[locale]
+        expect(url, `manca hreflang="${locale}"`).toBeDefined()
+        expect(url).toMatch(new RegExp(`^${ORIGIN}/${locale}(?:/|$)`))
+        const other = pages.find((page) => ORIGIN + page.path === url)
+        expect(other, `${url} non è stata creata`).toBeDefined()
+        expect(alternates(other!.html)).toEqual(versions)
+      }
+      // La pagina è tra le proprie versioni, e x-default è quella nella lingua principale
+      expect(Object.values(versions)).toContain(ORIGIN + path)
+      expect(versions['x-default']).toBe(versions[site.defaultLocale])
+    },
+  )
+
+  it.each(pages)('$path: canonical, lingua, titolo e descrizione', ({ path, html }) => {
+    expect(linksOf(html, 'canonical').map(({ href }) => href)).toEqual([ORIGIN + path])
+    expect(/<html[^>]*\slang="([a-z]+)/.exec(html)?.[1]).toBe(path.split('/')[1])
+    expect(html).toMatch(/<title>[^<]+<\/title>/)
+    expect(html).toMatch(/<meta name="description" content="[^"]+"/)
+    expect(html).not.toMatch(/<meta name="robots" content="[^"]*noindex/)
+  })
+})
+
+describe('sitemap', () => {
+  const entries = sitemapEntries()
+
+  it('elenca tutte le pagine e nient’altro: né i 404 né "/"', () => {
+    expect(entries.map(({ url }) => url).sort()).toEqual(paths.map((path) => ORIGIN + path))
+  })
+
+  it.each(entries)('$url: stesse versioni indicate nella pagina', ({ url, alternates: listed }) => {
+    const versions = alternates(pages.find(({ path }) => ORIGIN + path === url)!.html)
+    expect(listed.length).toBeGreaterThan(site.locales.length)
+    for (const { hreflang, href } of listed) expect(versions[hreflang!], hreflang).toBe(href)
+  })
+})
+
+describe('404', () => {
+  it.each(NOT_FOUND_FILES)('%s: non indicizzabile e senza canonical o hreflang', (file) => {
+    const html = readOutput(file)
+    expect(html).toMatch(/<meta name="robots" content="noindex/)
+    expect(linksOf(html, 'canonical')).toEqual([])
+    expect(linksOf(html, 'alternate')).toEqual([])
+  })
+
+  it('nessun link delle pagine porta a un 404', () => {
+    for (const file of NOT_FOUND_FILES) {
+      for (const { path, html } of pages) expect(html, path).not.toContain(`"${servedPath(file)}"`)
+    }
+  })
+})
+
+describe('CSP dei file statici', () => {
+  it('autorizza ogni script inline di ogni pagina, 404 compresi', () => {
+    const [, policy = ''] = /^ {2}Content-Security-Policy: (.+)$/m.exec(readOutput('_headers'))!
+    const scripts = outputFiles()
+      .filter((file) => file.endsWith('.html'))
+      .flatMap((file) =>
+        [...readOutput(file).matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)]
+          .filter(([, tag = '']) => !/\ssrc=/.test(tag) && !/type="application\/json"/.test(tag))
+          .map(([, , code = '']) => ({ file, code })),
+      )
+    expect(new Set(scripts.map(({ file }) => file)).size).toBeGreaterThan(NOT_FOUND_FILES.length)
+    for (const { file, code } of scripts) {
+      const hash = createHash('sha256').update(code).digest('base64')
+      expect(policy, file).toContain(`'sha256-${hash}'`)
+    }
+  })
+})

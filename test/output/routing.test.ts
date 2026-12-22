@@ -1,0 +1,173 @@
+/**
+ * Chi risponde a ogni richiesta: Cloudflare con un file (gratis) o il Worker (contata nella quota).
+ * Il Worker è sostituito da una spia (test/helpers/spy-worker.ts). Tutto in locale, con Wrangler:
+ * come ripetere le prove su Cloudflare dopo il primo deploy è in docs/DEPLOY.md.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { listEnvironments } from '../../scripts/lib/read-wrangler.ts'
+import { security } from '../../site/security.ts'
+import { site } from '../../site/site.ts'
+import {
+  ORIGIN,
+  linksOf,
+  outputFiles,
+  servedPath,
+  sitePages,
+  sitemapEntries,
+} from '../helpers/output-pages.ts'
+import { startSpy, type Spy, type SpyResponse } from '../helpers/spy-worker.ts'
+
+/** Ferma solo un avvio bloccato: su un computer carico Wrangler può impiegare molti secondi */
+const TIMEOUT = 180_000
+
+const summary = ({ status, reachedWorker }: SpyResponse) => ({ status, reachedWorker })
+const fromFile = (status: number) => ({ status, reachedWorker: false })
+/** La spia risponde sempre 200 */
+const fromWorker = { status: 200, reachedWorker: true }
+
+function useSpy(options: Parameters<typeof startSpy>[0]) {
+  let spy: Spy
+  beforeAll(async () => void (spy = await startSpy(options)), TIMEOUT)
+  afterAll(() => spy?.stop(), TIMEOUT)
+  return { get: (...args: Parameters<Spy['get']>) => spy.get(...args) }
+}
+
+describe.each(['', ...listEnvironments()])('ambiente "%s"', (env) => {
+  const { get } = useSpy({ env })
+
+  it('la spia vede davvero le richieste che arrivano al Worker', async () => {
+    expect(summary(await get('/api/challenge', { method: 'POST' }))).toEqual(fromWorker)
+  })
+
+  it('ogni file pubblicato è servito senza invocare il Worker', async () => {
+    const files = outputFiles()
+    expect(files).toEqual(expect.arrayContaining(['favicon.ico', 'robots.txt', 'index.html']))
+    for (const file of files) {
+      for (const navigate of [false, true]) {
+        const response = await get(encodeURI(servedPath(file)), { navigate })
+        expect(summary(response), file).toEqual(fromFile(200))
+      }
+    }
+  })
+
+  it('sitemap, canonical e hreflang indicano indirizzi serviti subito, senza redirect', async () => {
+    const urls = [
+      ...sitemapEntries().flatMap(({ url, alternates }) => [url, ...alternates.map((a) => a.href)]),
+      ...sitePages().flatMap(({ html }) =>
+        [...linksOf(html, 'canonical'), ...linksOf(html, 'alternate')].map(({ href }) => href),
+      ),
+    ]
+    expect(urls.length).toBeGreaterThan(0)
+    for (const url of new Set(urls)) {
+      expect(url).toMatch(new RegExp(`^${ORIGIN}/`))
+      const response = await get(url!.slice(ORIGIN.length), { navigate: true })
+      expect(summary(response), url).toEqual(fromFile(200))
+    }
+  })
+
+  it('gli altri modi di scrivere un indirizzo portano a quello vero', async () => {
+    for (const { path } of sitePages()) {
+      for (const variant of [`${path}/`, `${path}.html`]) {
+        const response = await get(variant, { navigate: true })
+        expect(summary(response), variant).toEqual(fromFile(307))
+        expect(response.headers.location).toBe(path)
+      }
+    }
+  })
+
+  it('/sitemap.xml porta alla sitemap senza invocare il Worker', async () => {
+    const response = await get('/sitemap.xml')
+    expect(summary(response)).toEqual(fromFile(307))
+    expect(response.headers.location).toBe('/sitemap_index.xml')
+    expect(summary(await get('/sitemap_index.xml'))).toEqual(fromFile(200))
+  })
+
+  it('pagina inesistente aperta dal browser: 404 statico nella lingua dell’indirizzo', async () => {
+    for (const locale of site.locales) {
+      const response = await get(`/${locale}/pagina/inesistente`, { navigate: true })
+      expect(summary(response)).toEqual(fromFile(404))
+      expect(response.body).toMatch(new RegExp(`<html[^>]*\\slang="${locale}-`))
+    }
+    expect(summary(await get('/inesistente', { navigate: true }))).toEqual(fromFile(404))
+  })
+
+  it('pagina inesistente chiesta da un bot o da uno script: risponde il Worker', async () => {
+    for (const path of ['/it/pagina-inesistente', '/wp-login.php', '/_nuxt/inesistente.js']) {
+      expect(summary(await get(path)), path).toEqual(fromWorker)
+      expect((await get(path, { method: 'HEAD' })).reachedWorker, path).toBe(true)
+    }
+  })
+
+  it('endpoint: chiamato dalle pagine arriva al Worker, aperto dal browser no', async () => {
+    expect(summary(await get('/api/contact', { method: 'POST' }))).toEqual(fromWorker)
+    expect(summary(await get('/api/contact'))).toEqual(fromWorker)
+    expect(summary(await get('/api/contact', { navigate: true }))).toEqual(fromFile(404))
+    const form = await get('/api/contact', { method: 'POST', navigate: true })
+    expect(summary(form)).toEqual(fromFile(405))
+  })
+
+  it('ogni pagina, anche di errore, ha le intestazioni di sicurezza e la stessa CSP', async () => {
+    const pages = [
+      ...outputFiles()
+        .filter((file) => file.endsWith('.html'))
+        .map(servedPath),
+      '/favicon.ico',
+      '/inesistente',
+      ...site.locales.map((locale) => `/${locale}/inesistente`),
+    ]
+    const policy = (await get(`/${site.defaultLocale}`)).headers['content-security-policy']
+    expect(policy).toContain("default-src 'self'")
+    for (const path of pages) {
+      const { headers } = await get(path, { navigate: true })
+      expect(headers['content-security-policy'], path).toBe(policy)
+      for (const [name, value] of Object.entries(security.headers)) {
+        expect(headers[name.toLowerCase()], `${path} ${name}`).toBe(value)
+      }
+    }
+  })
+})
+
+// Le alternative descritte in docs/PAGINE-STATICHE.md: chi le sceglie deve sapere cosa cambia
+describe('con run_worker_first su /api/* e /_media/*', () => {
+  const { get } = useSpy({ assets: { run_worker_first: ['/api/*', '/_media/*'] } })
+
+  it('al Worker arriva solo ciò che è elencato', async () => {
+    for (const navigate of [false, true]) {
+      expect(summary(await get('/api/contact', { navigate }))).toEqual(fromWorker)
+      expect(summary(await get('/_media/img/x.avif', { navigate }))).toEqual(fromWorker)
+      expect(summary(await get('/it/pagina-inesistente', { navigate }))).toEqual(fromFile(404))
+      expect(summary(await get('/it', { navigate }))).toEqual(fromFile(200))
+    }
+  })
+
+  it('il 404 di un file con hash mancante può restare un anno nella cache del browser', async () => {
+    const response = await get('/_nuxt/inesistente.js')
+    expect(summary(response)).toEqual(fromFile(404))
+    expect(response.headers['cache-control']).toMatch(/max-age=31536000, immutable/)
+  })
+})
+
+describe('con run_worker_first solo su /api/*', () => {
+  const { get } = useSpy({ assets: { run_worker_first: ['/api/*'] } })
+
+  it('le immagini servite dal Worker in locale non si caricano più', async () => {
+    expect(summary(await get('/_media/img/x.avif'))).toEqual(fromFile(404))
+  })
+})
+
+describe('con not_found_handling "none"', () => {
+  const { get } = useSpy({ assets: { not_found_handling: 'none' } })
+
+  it('le pagine restano statiche, tutto il resto arriva al Worker', async () => {
+    for (const { path } of sitePages()) {
+      expect(summary(await get(path, { navigate: true })), path).toEqual(fromFile(200))
+    }
+    for (const path of ['/it/pagina-dinamica', '/api/conferma', '/_nuxt/inesistente.js']) {
+      for (const navigate of [false, true]) {
+        expect(summary(await get(path, { navigate })), path).toEqual(fromWorker)
+      }
+    }
+    const form = await get('/api/contact', { method: 'POST', navigate: true })
+    expect(summary(form)).toEqual(fromWorker)
+  })
+})
