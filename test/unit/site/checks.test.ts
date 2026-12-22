@@ -8,6 +8,7 @@ import {
 import { resolveSiteDir } from '../../../modules/site/load.ts'
 import { resolveMediaBase, usesImageTransformations } from '../../../modules/site/site-data.ts'
 import { LOCAL_MEDIA_BASE } from '../../../shared/site/media.ts'
+import { BASE_LOG_EVENTS } from '../../../shared/site/log-events-schema.ts'
 import { exampleConfig as config } from '../../helpers/site-config.ts'
 
 const legalPaths = Object.values(config.site.legalPages).flatMap(({ it, en }) => [it, en])
@@ -95,6 +96,45 @@ describe('findConfigProblems', () => {
     }
     expect(findConfigProblems({ ...config, limits })).toEqual([
       expect.stringContaining('altcha.ttlSeconds'),
+    ])
+  })
+
+  it.each([
+    'Servizio_giu',
+    'servizio-giu',
+    'servizio giu',
+    'servizio.giu',
+    '_servizio',
+    'servizio_',
+    'servizio__giu',
+    '1_servizio',
+    'mario@posta.test',
+    'città',
+    'a'.repeat(51),
+    '',
+  ])('rifiuta il nome di evento "%s"', (name) => {
+    expect(findConfigProblems({ ...config, logEvents: ['servizio_giu', name] })).toEqual([
+      expect.stringMatching(/^site\/log-events\.ts → 1: /),
+    ])
+  })
+
+  it.each([...BASE_LOG_EVENTS, 'server_error'])(
+    'rifiuta un evento del progetto con il nome di uno della base: %s',
+    (name) => {
+      expect(findConfigProblems({ ...config, logEvents: [name] })).toEqual([
+        `site/log-events.ts → 0: "${name}" è già un evento della base`,
+      ])
+    },
+  )
+
+  it('rifiuta un evento dichiarato due volte e un file senza elenco', () => {
+    const logEvents = ['servizio_giu', 'pulizia_2_finita', 'servizio_giu']
+    expect(findConfigProblems({ ...config, logEvents })).toEqual([
+      'site/log-events.ts → 2: evento ripetuto: servizio_giu',
+    ])
+    const missing = undefined as unknown as string[]
+    expect(findConfigProblems({ ...config, logEvents: missing })).toEqual([
+      expect.stringMatching(/^site\/log-events\.ts → \(file\): /),
     ])
   })
 

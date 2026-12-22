@@ -1,3 +1,5 @@
+import type { BaseLogEvent } from '../../../shared/site/log-events-schema'
+import type { logEvents } from '../../../site/log-events'
 import { hmac } from './hmac'
 
 const DAY_MS = 86_400_000
@@ -13,17 +15,18 @@ export async function hashForLog(secret: string, ipKey: string, now: number): Pr
 }
 
 /**
- * Campi ammessi nei log: elenco chiuso, così un dato personale non ci finisce per distrazione.
- * Mai email, nomi, messaggi o IP in chiaro.
+ * Nomi dichiarati in site/log-events.ts. Un elenco di cui TypeScript non conosce i nomi (`string[]`)
+ * vale come vuoto: altrimenti `logEvent` accetterebbe qualunque testo.
  */
-export interface LogEvent {
-  event:
-    | 'abuse_block'
-    | 'quota_store_error'
-    | 'email_error'
-    | 'email_cap_reached'
-    | 'config_error'
-    | 'dns_check_error'
+export type ProjectLogEvent<Names extends readonly string[] = typeof logEvents> =
+  string extends Names[number] ? never : Names[number]
+
+/**
+ * Nomi e campi ammessi nei log: elenchi chiusi, così un dato personale non ci finisce per
+ * distrazione. Mai email, nomi, messaggi o IP in chiaro. Un progetto aggiunge nomi, non campi.
+ */
+export interface LogEvent<ProjectEvent extends string = ProjectLogEvent> {
+  event: BaseLogEvent | ProjectEvent
   /** Controllo che ha bloccato la richiesta, es. "quota:contactPerIp" */
   reason?: string
   /** Endpoint o scopo, es. "contact" */

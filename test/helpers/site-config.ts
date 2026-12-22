@@ -2,6 +2,7 @@ import type { SiteConfig } from '../../modules/site/load.ts'
 import { company } from '../fixtures/site-example/company.ts'
 import { cookies } from '../fixtures/site-example/cookies.ts'
 import { limits } from '../fixtures/site-example/limits.ts'
+import { logEvents } from '../fixtures/site-example/log-events.ts'
 import { security } from '../fixtures/site-example/security.ts'
 import { site } from '../fixtures/site-example/site.ts'
 
@@ -12,6 +13,7 @@ export const exampleConfig: SiteConfig = {
   site,
   cookies,
   limits,
+  logEvents,
   security,
   media: {},
 }
