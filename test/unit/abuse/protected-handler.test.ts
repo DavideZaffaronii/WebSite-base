@@ -275,14 +275,22 @@ describe('agganci dei test', () => {
     expect(active.timeLimitFactor).toBe(5)
   })
 
+  const timeLimitFactor = (value: string) => {
+    const env = { APP_ENV: 'development', TEST_HOOKS: 'true' } as const
+    return readTestHooks(env, new Headers({ 'x-test-time-limit-factor': value })).timeLimitFactor
+  }
+
   it.each(['', '0', '0.5', '-5', 'x', 'Infinity'])(
     'i limiti di tempo si possono solo allungare: "%s" vale 1',
-    (value) => {
-      const env = { APP_ENV: 'development', TEST_HOOKS: 'true' } as const
-      const request = new Headers({ 'x-test-time-limit-factor': value })
-      expect(readTestHooks(env, request).timeLimitFactor).toBe(1)
-    },
+    (value) => expect(timeLimitFactor(value)).toBe(1),
   )
+
+  // Oltre, il limite arriverebbe dopo la fine del guasto simulato o farebbe traboccare i timer
+  it.each(['10.5', '61', '2147484', '1e300'])('e non più di 10 volte: "%s" vale 1', (value) =>
+    expect(timeLimitFactor(value)).toBe(1),
+  )
+
+  it('10 volte è ancora ammesso', () => expect(timeLimitFactor('10')).toBe(10))
 })
 
 describe('archivio delle quote che non risponde', () => {
@@ -291,6 +299,12 @@ describe('archivio delle quote che non risponde', () => {
   it.each([
     ['il limite di site/limits.ts', {}, timeoutMs],
     ['il limite allungato dai test', { 'x-test-time-limit-factor': '5' }, timeoutMs * 5],
+    // Il guasto simulato dura 60 secondi: con un limite più lungo non finirebbe più in 503
+    [
+      'il limite di site/limits.ts, se un test chiede di allungarlo troppo',
+      { 'x-test-time-limit-factor': '61' },
+      timeoutMs,
+    ],
   ])('503 esattamente dopo %s, non prima né dopo', async (_, headers, expected) => {
     vi.useFakeTimers({ now: Date.now(), toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     const app = serve(protect(({ guard }) => guard.enforceQuota('contactPerIp', guard.ip)))

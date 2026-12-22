@@ -25,6 +25,14 @@ export interface RequestHooks {
 
 const FAULTS: SimulatedFault[] = ['quota-store', 'quota-timeout']
 
+/**
+ * Oltre, l'intestazione non vale. Così, anche con i limiti più lunghi ammessi in site/limits.ts,
+ * quello dell'archivio delle quote resta sotto i 60 secondi del guasto simulato `quota-timeout`
+ * (altrimenti il guasto non finirebbe più in 503) e nessun timer supera il massimo di 2^31 ms,
+ * oltre il quale scatterebbe subito
+ */
+const MAX_TIME_LIMIT_FACTOR = 10
+
 export function readTestHooks(
   env: Pick<RuntimeEnv, 'APP_ENV' | 'TEST_HOOKS'>,
   headers: Headers,
@@ -35,7 +43,7 @@ export function readTestHooks(
   const offset = Number(headers.get(CLOCK_HEADER) ?? 0) || 0
   const fault = FAULTS.find((name) => name === headers.get(FAULT_HEADER)) ?? null
   const factor = Number(headers.get(TIME_LIMIT_HEADER))
-  // Solo per allungarli: un valore assente o non valido lascia i limiti veri
-  const timeLimitFactor = Number.isFinite(factor) && factor > 1 ? factor : 1
+  // Solo per allungarli, e non troppo: un valore assente o non valido lascia i limiti veri
+  const timeLimitFactor = factor > 1 && factor <= MAX_TIME_LIMIT_FACTOR ? factor : 1
   return { now: () => Date.now() + offset, fault, timeLimitFactor }
 }

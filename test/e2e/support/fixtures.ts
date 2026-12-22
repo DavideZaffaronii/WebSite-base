@@ -15,7 +15,8 @@ export const CLOCK_HEADER = 'x-test-clock-offset'
  * Cloudflare. In locale, con la CPU occupata da browser e compilatore, si superano senza un guasto:
  * i test li allungano, così un 503 è sempre un difetto. I valori veri li provano i test unitari:
  * quello delle quote con l'orologio finto in test/unit/abuse/protected-handler.test.ts, gli altri due
- * in test/unit/contact/contact-endpoint.test.ts
+ * in test/unit/contact/contact-endpoint.test.ts. Il Worker ignora un valore oltre 10
+ * (server/utils/abuse/test-hooks.ts)
  */
 export const TIME_LIMITS = { 'x-test-time-limit-factor': '5' }
 
