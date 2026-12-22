@@ -5,6 +5,7 @@ import { security } from '../../../site/security.ts'
 import { site } from '../../../site/site.ts'
 import { expect, test } from '../support/fixtures.ts'
 import { postJson } from '../support/contact.ts'
+import { readSitemaps } from '../support/sitemap.ts'
 
 /** Servita come file, con le intestazioni di `_headers` */
 const STATIC_PAGE = '/it'
@@ -52,20 +53,31 @@ function parseCsp(csp = ''): Record<string, string[]> {
   )
 }
 
+const comparable = (headers: Record<string, string>) => ({
+  ...Object.fromEntries(
+    Object.entries(headers).filter(([name]) => !EXPECTED_DIFFERENCES.includes(name)),
+  ),
+  [CSP]: parseCsp(headers[CSP]),
+})
+
 test('le pagine statiche e quelle del Worker hanno le stesse intestazioni', async ({ request }) => {
   const staticHeaders = (await request.get(STATIC_PAGE)).headers()
   const workerHeaders = (await request.get(WORKER_PAGE)).headers()
-  const comparable = (headers: Record<string, string>) => ({
-    ...Object.fromEntries(
-      Object.entries(headers).filter(([name]) => !EXPECTED_DIFFERENCES.includes(name)),
-    ),
-    [CSP]: parseCsp(headers[CSP]),
-  })
   expect(comparable(workerHeaders)).toEqual(comparable(staticHeaders))
   expect(Object.keys(staticHeaders)).toEqual(expect.arrayContaining([...names, CSP]))
   // Le due pagine arrivano davvero da strade diverse
   expect(staticHeaders).toHaveProperty('etag')
   expect(workerHeaders).not.toHaveProperty('etag')
+})
+
+test('anche le risposte riuscite del Worker hanno le stesse intestazioni', async ({ request }) => {
+  // Negli errori il Worker riscrive tutte le intestazioni; nelle risposte riuscite conserva quelle
+  // messe durante la richiesta. Sono due percorsi del codice: si confrontano entrambi
+  const staticHeaders = (await request.get(STATIC_PAGE)).headers()
+  const api = await postJson(request, '/api/challenge', { purpose: 'contact' })
+  expect(api.status()).toBe(200)
+  expect(api.headers()).not.toHaveProperty('etag')
+  expect(comparable(api.headers())).toEqual(comparable(staticHeaders))
 })
 
 test('le intestazioni sono quelle di site/security.ts', async ({ request }) => {
@@ -121,12 +133,7 @@ test('cache: lunga per i file con hash, mai per API ed errori', async ({ request
 })
 
 test('sitemap multilingua e robots', async ({ request }) => {
-  const robots = await (await request.get('/robots.txt')).text()
-  const sitemapUrl = /Sitemap: (\S+)/.exec(robots)![1]!
-  const index = await (await request.get(new URL(sitemapUrl).pathname)).text()
-  const urls = [...index.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => new URL(url!).pathname)
-  const maps = await Promise.all(urls.map(async (url) => (await request.get(url)).text()))
-  const content = maps.join('\n')
+  const content = await readSitemaps(request)
   for (const path of ['/it', '/en', '/it/contatti', '/en/contact']) {
     expect(content).toMatch(new RegExp(`<loc>https://[^<]+${path}</loc>`))
   }

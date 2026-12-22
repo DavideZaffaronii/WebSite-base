@@ -1,4 +1,5 @@
 import { expect, test } from './support/fixtures.ts'
+import { sitemapPaths } from './support/sitemap.ts'
 
 for (const path of ['/it', '/en', '/it/contatti', '/en/contact', '/it/pagina-inesistente']) {
   test(`${path}: nessuna violazione della CSP, nessuna richiesta esterna`, async ({
@@ -12,6 +13,23 @@ for (const path of ['/it', '/en', '/it/contatti', '/en/contact', '/it/pagina-ine
     expect(pageProblems).toEqual([])
   })
 }
+
+test('ogni pagina della sitemap: nessuna violazione della CSP, nessuna richiesta esterna', async ({
+  page,
+  request,
+  pageProblems,
+}) => {
+  // Le pagine aggiunte da un progetto entrano da sole in questo controllo
+  const paths = await sitemapPaths(request)
+  expect(paths.length).toBeGreaterThan(0)
+  test.setTimeout(30_000 + paths.length * 10_000)
+  for (const path of paths) {
+    const response = await page.goto(path)
+    expect(response?.status(), path).toBe(200)
+    await page.waitForLoadState('networkidle')
+    expect(pageProblems, path).toEqual([])
+  }
+})
 
 test.describe('"/" porta alla lingua di chi visita', () => {
   test('italiano', async ({ page }) => {
