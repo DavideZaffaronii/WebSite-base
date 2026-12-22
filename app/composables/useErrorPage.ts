@@ -38,7 +38,8 @@ export async function useErrorPage(error: MaybeRefOrGetter<NuxtError>) {
     meta: [{ name: 'robots', content: 'noindex' }],
   }))
 
-  // Nel browser è caricata solo la lingua corrente
-  await Promise.all(codes.map((code) => loadLocaleMessages(code)))
+  // Nel browser è caricata solo la lingua corrente. Se una traduzione non arriva (rete assente) la
+  // pagina di errore deve comparire lo stesso
+  await Promise.allSettled(codes.map((code) => loadLocaleMessages(code)))
   return { versions }
 }

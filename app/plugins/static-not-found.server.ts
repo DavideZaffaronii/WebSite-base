@@ -13,6 +13,11 @@ export default defineNuxtPlugin({
   name: 'static-not-found',
   enforce: 'pre',
   setup(nuxtApp) {
-    if (files.includes(nuxtApp.ssrContext?.url ?? '')) delete nuxtApp.payload.path
+    if (!files.includes(nuxtApp.ssrContext?.url ?? '')) return
+    nuxtApp.hook('app:rendered', () => {
+      delete nuxtApp.payload.path
+      const error = nuxtApp.payload.error as { url?: string; data?: unknown } | undefined
+      if (error) Object.assign(error, { url: undefined, data: undefined })
+    })
   },
 })

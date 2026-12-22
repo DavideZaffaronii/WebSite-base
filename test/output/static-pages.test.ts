@@ -96,6 +96,15 @@ describe('404', () => {
     expect(linksOf(html, 'alternate')).toEqual([])
   })
 
+  it.each(NOT_FOUND_FILES)('%s: non contiene l’indirizzo con cui è stato creato', (file) => {
+    // Nuxt ricaricherebbe la pagina, perché l'indirizzo vero è un altro
+    const payload = /<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(
+      readOutput(file),
+    )
+    expect(payload?.[1]).toBeDefined()
+    expect(JSON.parse(payload![1]!)).not.toContain(`/${file}`)
+  })
+
   it('nessun link delle pagine porta a un 404', () => {
     for (const file of NOT_FOUND_FILES) {
       for (const { path, html } of pages) expect(html, path).not.toContain(`"${servedPath(file)}"`)

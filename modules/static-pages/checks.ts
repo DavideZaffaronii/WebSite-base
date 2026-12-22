@@ -38,15 +38,27 @@ function routePattern(route: string): RegExp {
   return new RegExp(`^${pattern}$`)
 }
 
-/** Pagine per cui il build non ha creato nessun file. */
+/** Quanto è generica una pagina: vince la più precisa, come nel router (`/it/blog/:slug` su `/it/:slug`). */
+const vagueness = (path: string) =>
+  path
+    .split('/')
+    .reduce(
+      (sum, part) => sum + (/[*+]$|\(\.\*\)/.test(part) ? 100 : hasParameters(part) ? 1 : 0),
+      0,
+    )
+
+/**
+ * Pagine per cui il build non ha creato nessun file. Ogni file vale per una pagina sola: `/it/:slug`
+ * corrisponde anche a `/it/contatti`, che però è un'altra pagina.
+ */
 export function findDynamicPages(paths: readonly string[], prerendered: readonly string[]) {
-  const fixed = fixedPaths(paths)
-  // `/it/:slug` corrisponde anche a `/it/contatti`, che però è il file di un'altra pagina
-  const others = prerendered.filter((route) => !fixed.includes(route))
-  return paths.filter((path) => {
-    const files = hasParameters(path) ? others : prerendered
-    return !files.some((route) => routePattern(path).test(route))
-  })
+  const candidates = paths
+    .map((path) => ({ path, pattern: routePattern(path), vagueness: vagueness(path) }))
+    .sort((a, b) => a.vagueness - b.vagueness)
+  const withFile = new Set(
+    prerendered.map((route) => candidates.find(({ pattern }) => pattern.test(route))?.path),
+  )
+  return paths.filter((path) => !withFile.has(path))
 }
 
 /** Regole di `run_worker_first`: `*` vale qualsiasi testo, `!` davanti esclude. */

@@ -68,7 +68,9 @@ export default defineNuxtModule({
         }
       })
 
-      nitro.hooks.hook('prerender:done', async ({ prerenderedRoutes }) => {
+      nitro.hooks.hook('prerender:done', async ({ prerenderedRoutes, failedRoutes }) => {
+        // Il build si ferma già da solo e indica l'errore vero della pagina: qui sarebbe un altro
+        if (failedRoutes.length > 0) return
         // Solo le pagine: 404 e altri file (`/it/_payload.json`) sembrerebbero pagine con un parametro
         const files = prerenderedRoutes
           .filter(

@@ -1,4 +1,5 @@
 /** Ciò che cambia quando le pagine sono tutte file: 404 statici, "/" statica, contatti senza JS. */
+import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { company } from '../../site/company.ts'
 import { site } from '../../site/site.ts'
@@ -6,7 +7,14 @@ import { expect, randomEmail, test } from './support/fixtures.ts'
 import { mailpitMessagesFrom } from './support/mail.ts'
 import { waitForHydration } from './support/page.ts'
 
-const TITLES = { it: 'Pagina non trovata', en: 'Page not found' }
+/** Il testo può essere cambiato dal progetto: `project.json` vince su `base.json`. */
+const notFoundTitle = (locale: string) =>
+  ['project', 'base']
+    .map((file) => JSON.parse(readFileSync(`i18n/locales/${locale}/${file}.json`, 'utf8')))
+    .find((messages) => messages.error?.notFoundTitle).error.notFoundTitle as string
+const TITLES = Object.fromEntries(
+  site.locales.map((locale) => [locale, notFoundTitle(locale)]),
+) as Record<(typeof site.locales)[number], string>
 
 /** Contenuto visibile, senza i segnaposto con cui Vue ritrova gli elementi. */
 const contentOf = (html: string) =>
@@ -56,9 +64,12 @@ test.describe('404 statico', () => {
           await expect(page.locator('html')).toHaveAttribute('lang', new RegExp(`^${locale}-`))
           await expect(page).toHaveTitle(TITLES[locale])
           await expect(page.getByRole('heading', { level: 1 })).toHaveText(TITLES[locale])
-          await expect(page.getByRole('link')).toHaveCount(1)
+          for (const other of site.locales.filter((code) => code !== locale)) {
+            await expect(page.locator('main')).not.toContainText(TITLES[other])
+            await expect(page.locator(`main a[href="/${other}"]`)).toHaveCount(0)
+          }
           expect(pageProblems).toEqual([])
-          await page.getByRole('link').click()
+          await page.locator(`main a[href="/${locale}"]`).first().click()
           await expect(page).toHaveURL(`/${locale}`)
         })
       }

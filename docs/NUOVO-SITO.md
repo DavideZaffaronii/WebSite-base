@@ -131,7 +131,7 @@ yarn dev                               # http://localhost:3000
 
 - **Homepage** (`app/pages/index.vue`) e **pagina di errore** (`app/error.vue`) sono segnaposto: vanno rifatte. Nella homepage deve comparire la partita IVA. Per la pagina di errore leggi prima [come funziona il 404](PAGINE-STATICHE.md#pagina-404).
 - **Footer** di ogni pagina: partita IVA, link a privacy, cookie policy, note legali e accessibilità (`useLegalLink('privacy')`).
-- **Test da adattare**: `test/e2e/placeholder-pages.spec.ts` descrive la homepage segnaposto. Riscrivilo per quella vera.
+- **Test da adattare**: `test/e2e/placeholder-pages.spec.ts` descrive la homepage segnaposto. Riscrivilo per quella vera. `test/e2e/static-site.spec.ts` si aspetta che la pagina di errore abbia un `<main>` con il titolo, un `<h1>` e il link alla homepage: se la struttura cambia adatta i selettori. Se cambi gli indirizzi della pagina contatti, aggiornali anche lì e in `test/output/static-pages.test.ts`.
 - **Telefono prima di tutto**: [MOBILE.md](MOBILE.md).
 - **Vecchi indirizzi** di un sito che si rifà: [redirect](PAGINE-STATICHE.md#redirect), così chi li ha salvati e i motori di ricerca trovano le pagine nuove.
 

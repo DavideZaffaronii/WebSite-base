@@ -7,7 +7,7 @@ In un sito vetrina ogni pagina è un file creato da `yarn build`. Cloudflare lo 
 ## Cosa succede durante il build
 
 - **Tutte le pagine di `app/pages/` diventano file**, in ogni lingua: sia quelle raggiunte da un link, sia quelle che nessuno collega. Non c'è un elenco da aggiornare.
-- **Le pagine con un parametro** (`app/pages/blog/[slug].vue`) diventano file solo per gli indirizzi che il build conosce: quelli collegati da un'altra pagina e quelli scritti in `nitro.prerender.routes` (`nuxt.config.ts`). Senza nessun indirizzo il build si ferma. Vedi [sotto](#pagine-con-un-parametro).
+- **Le pagine con un parametro** (`app/pages/blog/[slug].vue`) diventano file solo per gli indirizzi che il build conosce: quelli collegati da un'altra pagina e quelli scritti in `nitro.prerender.routes` (`nuxt.config.ts`). Senza nessun indirizzo il build si ferma, se il browser non potrebbe aprirle. Vedi [sotto](#pagine-con-un-parametro).
 - **Un link interno che porta a una pagina inesistente ferma il build.** Unica eccezione: le pagine legali dichiarate in `site/site.ts` ma non ancora create, e solo con `ALLOW_EXAMPLE_DATA=true`. Senza quella variabile il build si ferma già prima, perché mancano.
 - **Il build si ferma anche se una pagina resta senza file** e il browser non potrebbe aprirla ([sotto](#rendere-dinamica-una-pagina)).
 - Vengono creati i 404 (`/404.html`, `/it/404.html`, `/en/404.html`), la sitemap e `_redirects`.

@@ -51,6 +51,13 @@ describe('pagine senza un file', () => {
     expect(findDynamicPages(pages, ['/it/contatti'])).toEqual(['/it/:slug()'])
     expect(findDynamicPages(pages, ['/it/contatti', '/it/novita'])).toEqual([])
   })
+
+  it('un file vale solo per la pagina che gli corrisponde meglio', () => {
+    const pages = ['/it/:slug(.*)*', '/it/:sezione()/:slug()', '/it/blog/:slug()']
+    expect(findDynamicPages(pages, ['/it/blog/primo'])).toEqual(pages.slice(0, 2))
+    expect(findDynamicPages(pages, ['/it/blog/primo', '/it/guide/uno'])).toEqual(pages.slice(0, 1))
+    expect(findDynamicPages(pages, ['/it/blog/primo', '/it/guide/uno', '/it/a/b/c'])).toEqual([])
+  })
 })
 
 describe('pagine dinamiche che il browser non può aprire', () => {
