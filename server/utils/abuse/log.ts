@@ -90,14 +90,24 @@ function allowedFields(event: unknown): Record<string, unknown> | null {
 }
 
 /**
+ * Separatori di riga che `JSON.stringify` non trasforma, a differenza di `\n` e `\r`: per alcuni
+ * programmi che leggono i log riga per riga sono un a capo. Scritti come `\u2028` il testo resta lo
+ * stesso e la riga resta una
+ */
+const LINE_SEPARATORS = /[\u0085\u2028\u2029]/g
+const escapeSeparator = (separator: string) =>
+  `\\u${separator.charCodeAt(0).toString(16).padStart(4, '0')}`
+
+/**
  * Una riga JSON per evento: si filtra nella dashboard di Cloudflare (docs/ANTI-ABUSO.md).
  *
  * I tipi non vedono un campo in più arrivato con `...oggetto` o da una variabile: qui si scrive solo
  * ciò che è in elenco e del tipo giusto, nell'ordine ricevuto. Non lancia mai un errore, nemmeno se
  * l'oggetto ricevuto ne lancia uno quando viene letto: un log non deve far fallire la richiesta. Con
  * un nome non dichiarato resta una riga fissa, senza nulla di ciò che è arrivato: scartarla del tutto
- * nasconderebbe il difetto.
+ * nasconderebbe il difetto. Un testo non può spezzare la riga: gli a capo diventano `\n`, `\u2028`…
  */
 export function logEvent(event: LogEvent): void {
-  console.warn(JSON.stringify(allowedFields(event) ?? { event: UNDECLARED_LOG_EVENT }))
+  const line = JSON.stringify(allowedFields(event) ?? { event: UNDECLARED_LOG_EVENT })
+  console.warn(line.replace(LINE_SEPARATORS, escapeSeparator))
 }

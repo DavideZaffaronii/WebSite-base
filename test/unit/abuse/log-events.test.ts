@@ -107,6 +107,17 @@ describe('ciò che i tipi non vedono si ferma a runtime', () => {
     ])
   })
 
+  it('un testo non può spezzare la riga né aggiungerne una finta', () => {
+    // Oltre a \n e \r, i separatori di riga Unicode: JSON.stringify li lascia come sono
+    const text = ['\n', '\r', '\u0085', '\u2028', '\u2029']
+      .map((separator) => `a${separator}{"event":"abuse_block","reason":"finta"}`)
+      .join('')
+    logEvent({ event: 'email_error', detail: text })
+    const [line] = lines()
+    expect(line).not.toMatch(/[\n\r\u0085\u2028\u2029]/)
+    expect(parseLogLines(line!)).toEqual([{ event: 'email_error', detail: text }])
+  })
+
   it.each([0, 1, 42, Number.MAX_SAFE_INTEGER])('count accetta %s', (count) => {
     logExample({ event: 'example_cleanup_done', count })
     expect(lines()).toEqual([`{"event":"example_cleanup_done","count":${count}}`])
