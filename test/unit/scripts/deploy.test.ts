@@ -65,15 +65,14 @@ describe('yarn deploy', () => {
     expect(planDeploy([], {}, ['preview'])).toMatchObject({ ok: false })
   })
 
-  it('è il comando di package.json, senza altri passi che lo aggirino', () => {
+  it('è il comando di package.json, e nessuno script chiama Wrangler per pubblicare senza di lui', () => {
     const { scripts } = JSON.parse(readFileSync('package.json', 'utf8')) as {
       scripts: Record<string, string>
     }
-    expect(scripts.deploy).toBe('node scripts/deploy.ts')
-    const publishing = Object.entries(scripts).filter(
-      ([name, command]) => name !== 'deploy' && /wrangler deploy/.test(command),
-    )
-    expect(publishing).toEqual([])
+    // Un progetto può aggiungere passi propri (es. le migrazioni) prima o dopo, ma passa di qui
+    expect(scripts.deploy).toMatch(/(?:^|&& )node scripts\/deploy\.ts(?: |$)/)
+    const direct = Object.entries(scripts).filter(([, command]) => /wrangler deploy/.test(command))
+    expect(direct).toEqual([])
   })
 
   it('lo script si ferma prima di costruire: nessun file creato, nessun comando lanciato', () => {
