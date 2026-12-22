@@ -54,6 +54,13 @@ async function solve(challenge: Challenge): Promise<string> {
   const mounted = new Promise((resolve) => widget.addEventListener('load', resolve, { once: true }))
   document.body.append(widget)
   const failedBefore = failedDownloads
+  // Un worker fermato dalla CSP dà lo stesso evento di uno non scaricato, ma è un difetto del sito:
+  // riprovare non serve. Il browser lo segnala prima, con questo evento
+  let isBlockedByPolicy = false
+  const onViolation = (event: SecurityPolicyViolationEvent) => {
+    if (event.effectiveDirective === 'worker-src') isBlockedByPolicy = true
+  }
+  document.addEventListener('securitypolicyviolation', onViolation)
   try {
     await mounted
     await widget.configure({
@@ -67,11 +74,14 @@ async function solve(challenge: Challenge): Promise<string> {
     const result = await widget.verify()
     if (!result) {
       // Come per gli altri file del sito (`import()`): un TypeError è un problema di rete
-      if (failedDownloads > failedBefore) throw new TypeError('Worker di ALTCHA non scaricato')
+      if (failedDownloads > failedBefore && !isBlockedByPolicy) {
+        throw new TypeError('Worker di ALTCHA non scaricato')
+      }
       throw new Error('Verifica ALTCHA non riuscita')
     }
     return result.payload
   } finally {
+    document.removeEventListener('securitypolicyviolation', onViolation)
     widget.remove()
   }
 }

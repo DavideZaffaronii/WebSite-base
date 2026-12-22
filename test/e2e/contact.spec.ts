@@ -217,6 +217,33 @@ test('rete caduta prima di scaricare il calcolo della verifica: stesso errore, n
   await expect(page.getByLabel('Messaggio')).not.toHaveValue('')
 })
 
+test('calcolo della verifica bloccato dalla CSP: è un guasto del sito, non della rete', async ({
+  page,
+}) => {
+  // Per il browser è lo stesso evento di un file non scaricato, ma riprovare non servirebbe: chi
+  // scrive deve vedere i contatti diretti
+  await page.route('**/it/contatti', async (route) => {
+    const response = await route.fetch()
+    const policy = response.headers()['content-security-policy'] ?? ''
+    const blocking = policy.replace(/worker-src[^;]*/, "worker-src 'none'")
+    expect(blocking).not.toBe(policy)
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), 'content-security-policy': blocking },
+    })
+  })
+  const violations: string[] = []
+  page.on('console', (message) => {
+    if (message.text().includes('worker-src')) violations.push(message.text())
+  })
+  await openForm(page)
+  await fillForm(page, randomEmail())
+  await send(page)
+  await expect(outcome(page)).toHaveText(/Scrivici per email o chiamaci/)
+  expect(violations.length).toBeGreaterThan(0)
+  await expect(page.getByLabel('Messaggio')).not.toHaveValue('')
+})
+
 test.describe('senza JavaScript', () => {
   test.use({ javaScriptEnabled: false })
 
