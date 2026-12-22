@@ -7,6 +7,15 @@ import { brevoAttempts, mailpitMessagesFrom, resetBrevo } from './support/mail.t
 
 const DAY = 86_400_000
 
+/**
+ * Apre la pagina e attende che il form sia attivo. Prima il pulsante è disattivato: un Tab lo salterebbe
+ * e una rete tolta in quel momento fermerebbe la pagina, non l'invio. Chi scrive prima ha un test suo.
+ */
+async function openForm(page: Page, path = '/it/contatti', button = 'Invia') {
+  await page.goto(path)
+  await expect(page.getByRole('button', { name: button })).toBeEnabled()
+}
+
 async function fillForm(page: Page, email: string, message = 'Buongiorno, vorrei un preventivo.') {
   await page.getByLabel('Nome').fill('Anna Verdi')
   await page.getByLabel('Email').fill(email)
@@ -21,7 +30,7 @@ test('invio valido: arriva l’email con il Reply-To di chi scrive', async ({
   pageProblems,
 }) => {
   const email = randomEmail()
-  await page.goto('/it/contatti')
+  await openForm(page)
   await fillForm(page, email)
   await page.getByLabel(/Telefono/).fill('333 1234567')
   await expect(page.getByRole('checkbox')).not.toBeChecked()
@@ -48,7 +57,7 @@ test('invio valido: arriva l’email con il Reply-To di chi scrive', async ({
 
 test('dopo un invio riuscito se ne può fare un altro, con una nuova verifica', async ({ page }) => {
   const email = randomEmail()
-  await page.goto('/it/contatti')
+  await openForm(page)
   for (let index = 1; index <= 2; index++) {
     await fillForm(page, email)
     await send(page)
@@ -65,7 +74,7 @@ test('rete lenta: l’invio non viene scartato come troppo veloce', async ({ pag
     await route.continue()
   })
   const email = randomEmail()
-  await page.goto('/it/contatti')
+  await openForm(page)
   await fillForm(page, email)
   await send(page)
   await expect(outcome(page)).toHaveText(/Messaggio inviato/, { timeout: 20_000 })
@@ -77,7 +86,7 @@ test('campi non validi: errori accanto ai campi, nulla viene inviato', async ({ 
   page.on('request', (request) => {
     if (request.url().endsWith('/api/contact')) sent.push(request.url())
   })
-  await page.goto('/it/contatti')
+  await openForm(page)
   await page.getByLabel('Email').fill('anna@')
   await page
     .getByLabel('Messaggio')
@@ -106,18 +115,27 @@ test('ciò che si scrive prima che JavaScript sia pronto non va perso', async ({
   await page.goto('/it/contatti', { waitUntil: 'commit' })
   const button = page.getByRole('button', { name: 'Invia' })
   await expect(button).toBeDisabled()
-  await fillForm(page, 'anna@posta.test')
+  const email = randomEmail()
+  await fillForm(page, email)
   await page.getByRole('checkbox').check()
+  await expect(page.getByRole('checkbox')).toBeFocused()
   release()
   await expect(button).toBeEnabled()
+  // Vue riusa gli elementi già presenti: chi sta compilando non perde nemmeno il punto in cui era
+  await expect(page.getByRole('checkbox')).toBeFocused()
   await expect(page.getByLabel('Nome')).toHaveValue('Anna Verdi')
-  await expect(page.getByLabel('Email')).toHaveValue('anna@posta.test')
+  await expect(page.getByLabel('Email')).toHaveValue(email)
   await expect(page.getByLabel('Messaggio')).toHaveValue(/preventivo/)
   await expect(page.getByRole('checkbox')).toBeChecked()
+  // E parte davvero ciò che si vede
+  await send(page)
+  await expect(outcome(page)).toHaveText(/Messaggio inviato/, { timeout: 20_000 })
+  const [message] = await mailpitMessagesFrom(email)
+  expect(message!.Text).toContain('Buongiorno, vorrei un preventivo.')
 })
 
 test('la pagina è adatta a tastiera, telefono e screen reader', async ({ page }) => {
-  await page.goto('/en/contact')
+  await openForm(page, '/en/contact', 'Send')
   await expect(page.getByLabel('Name')).toHaveAttribute('autocomplete', 'name')
   await expect(page.getByLabel('Email')).toHaveAttribute('type', 'email')
   await expect(page.getByLabel(/Phone/)).toHaveAttribute('inputmode', 'tel')
@@ -142,7 +160,7 @@ test('chi usa uno screen reader sente quando l’invio parte e com’è finito',
     await answered
     await route.fulfill({ json: { ok: true } })
   })
-  await page.goto('/it/contatti')
+  await openForm(page)
   await fillForm(page, 'anna@posta.test')
   await send(page)
   await expect(outcome(page)).toHaveText('Invio in corso…')
@@ -165,7 +183,7 @@ for (const [retryAfter, wait] of [
         json: { error: 'rate_limited' },
       }),
     )
-    await page.goto('/it/contatti')
+    await openForm(page)
     await fillForm(page, randomEmail())
     await send(page)
     await expect(outcome(page)).toContainText(`Riprova ${wait},`, { timeout: 20_000 })
@@ -174,7 +192,7 @@ for (const [retryAfter, wait] of [
 }
 
 test('rete assente: errore chiaro, senza perdere il testo', async ({ page, context }) => {
-  await page.goto('/it/contatti')
+  await openForm(page)
   await fillForm(page, randomEmail())
   await context.setOffline(true)
   await send(page)
@@ -191,7 +209,7 @@ test('rete caduta prima di scaricare il calcolo della verifica: stesso errore, n
     failures++
     return route.abort('internetdisconnected')
   })
-  await page.goto('/it/contatti')
+  await openForm(page)
   await fillForm(page, randomEmail())
   await send(page)
   await expect(outcome(page)).toHaveText(/Controlla la rete/, { timeout: 20_000 })
@@ -235,7 +253,7 @@ test.describe('provider email non raggiungibile', () => {
   for (const mode of ['error', 'hang'] as const) {
     test(`${mode}: errore con i contatti diretti, mai un falso "inviato"`, async ({ page }) => {
       await resetBrevo(mode)
-      await page.goto('/it/contatti')
+      await openForm(page)
       await page.getByRole('button', { name: 'Rifiuta tutti' }).click()
       await fillForm(page, randomEmail())
       await send(page)
