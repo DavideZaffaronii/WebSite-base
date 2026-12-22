@@ -103,7 +103,9 @@ yarn cf:check
 yarn deploy
 ```
 
-Esegue `yarn build` e `wrangler deploy --env production`. In un solo passaggio Cloudflare:
+Esegue `yarn build` e `wrangler deploy --env production`. Prima controlla che nella shell non sia rimasta la variabile `ALLOW_EXAMPLE_DATA`, usata per provare il template: con quella il build salterebbe i suoi controlli e andrebbero online dati di esempio o un sito senza pagine legali. Se c'è, si ferma senza costruire e dice come toglierla (`unset ALLOW_EXAMPLE_DATA`). Per questo si pubblica **sempre con `yarn deploy`**, mai chiamando Wrangler a mano dopo un build fatto in altro modo.
+
+In un solo passaggio Cloudflare:
 
 - carica il Worker e i file statici;
 - crea l'archivio dei contatori (il Durable Object `Limiter`, blocco `exports`): non c'è nulla da creare a mano;
@@ -169,7 +171,7 @@ yarn deploy
 È un secondo Worker, con bucket, segreti e contatori propri. Serve a mostrare modifiche prima di pubblicarle; le pagine dicono ai motori di ricerca di non indicizzarle.
 
 1. Crea il bucket `…-preview` (passo 4) e inserisci i tre segreti con `--env preview`.
-2. `yarn build && npx wrangler deploy --env preview`
+2. `yarn deploy --env preview`. Vale lo stesso controllo della produzione: anche l'anteprima è su Internet, invia email vere e raccoglie i dati di chi scrive, quindi servono dati aziendali e pagine legali veri. Un sito ancora con i dati di esempio si mostra in locale, con `yarn preview`.
 3. L'indirizzo è `https://<nome>-preview.<account>.workers.dev`. **Il form funziona solo con un dominio proprio**: indicalo in `previewDomain` (`site/site.ts`) e nelle `routes` del blocco `preview`, perché le richieste da `workers.dev` vengono rifiutate.
 
 Le immagini arrivano comunque da `mediaDomain`, cioè dal bucket di produzione. Le email partono davvero: usa un destinatario di prova.
@@ -197,8 +199,8 @@ Il template **non** pubblica nulla da solo. Per attivarlo:
        runs-on: ubuntu-24.04
        steps:
          # checkout, Node, Corepack, yarn install --immutable: come in ci.yml
-         - run: yarn build
-         - run: yarn wrangler deploy --env production
+         # Un passo solo: `yarn deploy` si rifiuta se trova ALLOW_EXAMPLE_DATA, che qui non va copiata
+         - run: yarn deploy
            env:
              CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
              CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

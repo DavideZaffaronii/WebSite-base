@@ -54,21 +54,21 @@ Nessun segreto va scritto a mano: `yarn setup:dev` li genera senza mostrarli. Pe
 
 ## Comandi
 
-| Comando           | Cosa fa                                                                                                                 |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `yarn setup:dev`  | Crea `.dev.vars` (se manca) e riempie il bucket locale delle immagini                                                   |
-| `yarn dev`        | Server di sviluppo con aggiornamento immediato                                                                          |
-| `yarn build`      | Build di produzione, con controllo dei tipi. Si blocca con dati di esempio (vedi sotto)                                 |
-| `yarn preview`    | Esegue l'ultimo build sul Worker locale (Wrangler): è il comportamento più vicino alla produzione                       |
-| `yarn deploy`     | Build e pubblicazione in produzione. Solo seguendo [docs/DEPLOY.md](docs/DEPLOY.md)                                     |
-| `yarn media:sync` | Prepara e carica le immagini di `media/` ([docs/IMMAGINI.md](docs/IMMAGINI.md))                                         |
-| `yarn cf:types`   | Rigenera i tipi dei binding dopo una modifica a `wrangler.jsonc`                                                        |
-| `yarn cf:check`   | Prova di deploy per ogni ambiente, senza account: configurazione, tipi e peso del Worker. Richiede un build             |
-| `yarn lint`       | ESLint, Prettier e coerenza tra `site/` e `wrangler.jsonc`                                                              |
-| `yarn format`     | Corregge formattazione ed errori semplici                                                                               |
-| `yarn typecheck`  | Controllo dei tipi                                                                                                      |
-| `yarn test`       | Test unitari                                                                                                            |
-| `yarn test:e2e`   | Build, test sull'output compilato e test nel browser sul Worker locale. Prima volta: `yarn playwright install chromium` |
+| Comando           | Cosa fa                                                                                                                                                          |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `yarn setup:dev`  | Crea `.dev.vars` (se manca) e riempie il bucket locale delle immagini                                                                                            |
+| `yarn dev`        | Server di sviluppo con aggiornamento immediato                                                                                                                   |
+| `yarn build`      | Build di produzione, con controllo dei tipi. Si blocca con dati di esempio (vedi sotto)                                                                          |
+| `yarn preview`    | Esegue l'ultimo build sul Worker locale (Wrangler): è il comportamento più vicino alla produzione                                                                |
+| `yarn deploy`     | Build e pubblicazione in produzione (`--env preview`: anteprima). Si rifiuta se è impostata `ALLOW_EXAMPLE_DATA`. Solo seguendo [docs/DEPLOY.md](docs/DEPLOY.md) |
+| `yarn media:sync` | Prepara e carica le immagini di `media/` ([docs/IMMAGINI.md](docs/IMMAGINI.md))                                                                                  |
+| `yarn cf:types`   | Rigenera i tipi dei binding dopo una modifica a `wrangler.jsonc`                                                                                                 |
+| `yarn cf:check`   | Prova di deploy per ogni ambiente, senza account: configurazione, tipi e peso del Worker. Richiede un build                                                      |
+| `yarn lint`       | ESLint, Prettier e coerenza tra `site/` e `wrangler.jsonc`                                                                                                       |
+| `yarn format`     | Corregge formattazione ed errori semplici                                                                                                                        |
+| `yarn typecheck`  | Controllo dei tipi                                                                                                                                               |
+| `yarn test`       | Test unitari                                                                                                                                                     |
+| `yarn test:e2e`   | Build, test sull'output compilato e test nel browser sul Worker locale. Prima volta: `yarn playwright install chromium`                                          |
 
 `yarn test:e2e` è autosufficiente: prepara i segreti di sviluppo, fa due build, avvia Mailpit (se non è già in ascolto), i finti servizi esterni e tre Worker, poi ferma ciò che ha avviato. Con `--skip-build` riusa l'ultimo build; gli altri argomenti vanno a Playwright. Log e stato in `.wrangler/e2e/`.
 
@@ -79,6 +79,8 @@ Nessun segreto va scritto a mano: `yarn setup:dev` li genera senza mostrarli. Pe
 ```sh
 ALLOW_EXAMPLE_DATA=true yarn build
 ```
+
+Scrivila sempre davanti al comando, come qui, e non con `export`: resterebbe nella shell. `yarn deploy` si rifiuta comunque di pubblicare finché è impostata.
 
 ## Differenze tra `yarn dev` e il Worker vero
 
