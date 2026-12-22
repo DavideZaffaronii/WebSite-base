@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import challengeHandler from '../../../server/api/challenge.post.ts'
 import {
@@ -21,7 +21,12 @@ type Level = { min: number; max: number }
 const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 const logs = () =>
   warn.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, string>)
-beforeEach(() => warn.mockClear())
+beforeEach(() => {
+  warn.mockClear()
+  // Orologio fermo: gli orari attesi sono esatti, qualunque sia la velocità del computer
+  vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
+})
+afterEach(() => void vi.useRealTimers())
 
 const protect = (handler: (context: ProtectedContext) => Promise<unknown>, purpose = 'contact') =>
   defineProtectedHandler({ purpose, handler })
@@ -208,9 +213,7 @@ describe('esiti interni', () => {
     expect(blocked.status).toBe(429)
     // Si riparte quando il primo invio esce dalla finestra di un giorno
     const expected = daily.seconds - (daily.limit * step) / 1000
-    const waited = Number(blocked.headers.get('Retry-After'))
-    expect(waited).toBeLessThanOrEqual(expected)
-    expect(waited).toBeGreaterThan(expected - 30)
+    expect(blocked.headers.get('Retry-After')).toBe(String(expected))
   })
 
   it('una finestra a cavallo della mezzanotte UTC non riparte da zero', async () => {
@@ -233,15 +236,15 @@ describe('esiti interni', () => {
     const headers = { 'x-test-clock-offset': '86400000' }
     const time = async (env: Record<string, unknown>) =>
       ((await serve(handler, env).post({ headers })).body as { now: number }).now - Date.now()
-    expect(await time(createTestEnv())).toBeGreaterThan(86_000_000)
-    expect(await time(createTestEnv({ TEST_HOOKS: undefined }))).toBeLessThan(1000)
+    expect(await time(createTestEnv())).toBe(86_400_000)
+    expect(await time(createTestEnv({ TEST_HOOKS: undefined }))).toBe(0)
     const production = {
       APP_ENV: 'production',
       EMAIL_PROVIDER: 'brevo',
       BREVO_API_KEY: 'x',
       TEST_HOOKS: undefined,
     }
-    expect(await time(createTestEnv(production))).toBeLessThan(1000)
+    expect(await time(createTestEnv(production))).toBe(0)
   })
 })
 
@@ -253,7 +256,7 @@ describe('agganci dei test', () => {
     (appEnv) => {
       const hooks = readTestHooks({ APP_ENV: appEnv, TEST_HOOKS: 'true' }, headers)
       expect(hooks.fault).toBeNull()
-      expect(hooks.now() - Date.now()).toBeLessThan(1000)
+      expect(hooks.now() - Date.now()).toBe(0)
     },
   )
 
@@ -262,7 +265,7 @@ describe('agganci dei test', () => {
     expect(readTestHooks({ ...local, TEST_HOOKS: undefined }, headers).fault).toBeNull()
     const active = readTestHooks({ ...local, TEST_HOOKS: 'true' }, headers)
     expect(active.fault).toBe('quota-store')
-    expect(active.now() - Date.now()).toBeGreaterThan(3_500_000)
+    expect(active.now() - Date.now()).toBe(3_600_000)
   })
 })
 

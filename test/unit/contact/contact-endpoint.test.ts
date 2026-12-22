@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import handler from '../../../server/api/contact.post.ts'
 import { contactClient, fakeNetwork } from '../../helpers/contact.ts'
 import { company, limits, site } from '../../helpers/site-server.ts'
@@ -16,7 +16,11 @@ let network: ReturnType<typeof fakeNetwork>
 beforeEach(() => {
   network = fakeNetwork()
   warn.mockClear()
+  // Orologio fermo: risolvere una prova ALTCHA richiede secondi su un computer lento, e quel tempo si
+  // sommerebbe a `offsetMs` facendo sembrare lento un invio immediato
+  vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
 })
+afterEach(() => void vi.useRealTimers())
 afterAll(() => vi.unstubAllGlobals())
 
 const DAY = 86_400_000
@@ -182,7 +186,7 @@ describe('limiti', () => {
     for (let index = 0; index < 3; index++) expect(await send(index)).toMatchObject(OK)
     const blocked = await send(4)
     expect(blocked).toMatchObject(LIMITED)
-    expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThan(590)
+    expect(blocked.headers.get('Retry-After')).toBe('600')
     expect(network.sent).toHaveLength(3)
     // Finestra scaduta
     const later = 5000 + 601_000
