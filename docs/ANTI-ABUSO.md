@@ -145,7 +145,7 @@ Il codice di un progetto scrive nei log solo con `logEvent()`, che accetta un el
 **1. Dichiara il nome** in `site/log-events.ts`, che è un file del progetto:
 
 ```ts
-export const logEvents = defineLogEvents(['hibp_unavailable', 'cleanup_failed'])
+export const logEvents = defineLogEvents(['hibp_unavailable', 'cleanup_finished'])
 ```
 
 Parole di minuscole e cifre unite da un trattino basso, con una lettera all'inizio e al massimo 50 caratteri. Non può essere un nome già usato dalla base, `server_error` e `undeclared_event` compresi. Un nome sbagliato, ripetuto o già usato dalla base ferma `yarn lint`, `yarn typecheck`, `yarn dev` e il build.
@@ -175,6 +175,16 @@ Un nome non dichiarato o un campo in più è un errore di `yarn typecheck`. Dove
 | `purpose` | Endpoint o scopo, con un nome fisso: `register`                                |
 | `ip`      | Solo l'impronta di `hashForLog()`, mai l'indirizzo                             |
 | `detail`  | Dettaglio tecnico: tipo di errore, codice HTTP (`http_503`), nomi di variabili |
+| `count`   | Quante cose: un intero da zero in su                                           |
+
+`count` serve a contare, per esempio le righe cancellate da una pulizia:
+
+```ts
+logEvent({ event: 'cleanup_finished', purpose: 'sessions', count: deletedRows }) // giusto
+logEvent({ event: 'cleanup_finished', purpose: 'sessions', count: userId }) // sbagliato: indica una persona
+```
+
+Mai numeri di telefono, identificativi o orari: sono interi validi e nessun controllo può distinguerli da un conteggio.
 
 **Mai**, in nessun campo: email, nomi di persone, testi scritti dagli utenti, IP in chiaro, token, segreti, identificativi di account, indirizzi di pagine con parti variabili. Nemmeno il messaggio di un errore (`error.message`), che può contenerli: usa `describeError(error).type`.
 

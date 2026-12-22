@@ -41,6 +41,11 @@ export interface LogEvent<ProjectEvent extends string = ProjectLogEvent> {
   ip?: string
   /** Dettaglio tecnico: tipo di errore, codice HTTP, nomi di variabili */
   detail?: string
+  /**
+   * Quante cose: un intero da zero in su, es. `count: deletedRows`. Mai un numero che indica una
+   * persona o un momento: telefono, identificativo (`count: userId`), orario (`count: Date.now()`)
+   */
+  count?: number
 }
 
 /**
@@ -63,6 +68,7 @@ const FIELDS: Record<keyof LogEvent, (value: unknown) => unknown> = {
   purpose: safeText,
   ip: (value) => (typeof value === 'string' && IP_FINGERPRINT.test(value) ? value : undefined),
   detail: safeText,
+  count: (value) => (Number.isSafeInteger(value) && Number(value) >= 0 ? value : undefined),
 }
 
 /**

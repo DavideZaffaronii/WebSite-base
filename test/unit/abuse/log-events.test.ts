@@ -60,10 +60,10 @@ describe('eventi scritti nei log', () => {
 
   it('un evento dichiarato dal progetto si scrive come quelli della base', () => {
     logExample({ event: 'example_service_down', purpose: 'register', detail: 'timeout' })
-    logExample({ event: 'example_cleanup_done' })
+    logExample({ event: 'example_cleanup_done', count: 42 })
     expect(lines()).toEqual([
       '{"event":"example_service_down","purpose":"register","detail":"timeout"}',
-      '{"event":"example_cleanup_done"}',
+      '{"event":"example_cleanup_done","count":42}',
     ])
   })
 })
@@ -107,6 +107,27 @@ describe('ciò che i tipi non vedono si ferma a runtime', () => {
     ])
   })
 
+  it.each([0, 1, 42, Number.MAX_SAFE_INTEGER])('count accetta %s', (count) => {
+    logExample({ event: 'example_cleanup_done', count })
+    expect(lines()).toEqual([`{"event":"example_cleanup_done","count":${count}}`])
+  })
+
+  it.each([
+    1.5,
+    -1,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.MAX_SAFE_INTEGER + 1,
+    '42',
+    42n,
+    [42],
+    null,
+    true,
+  ])('count rifiuta %s', (count) => {
+    logUnchecked({ event: 'example_cleanup_done', count, purpose: 'cron' })
+    expect(lines()).toEqual(['{"event":"example_cleanup_done","purpose":"cron"}'])
+  })
+
   it.each([
     ['un nome mai dichiarato', { event: 'evento_mai_dichiarato', detail: 'mario@posta.test' }],
     ['un dato personale come nome', { event: 'mario@posta.test' }],
@@ -148,11 +169,13 @@ describe('nomi e campi ammessi dai tipi', () => {
 
   it('nessun campo in più, nemmeno per gli eventi del progetto', () => {
     expectTypeOf<keyof ExampleLogEvent>().toEqualTypeOf<
-      'event' | 'reason' | 'purpose' | 'ip' | 'detail'
+      'event' | 'reason' | 'purpose' | 'ip' | 'detail' | 'count'
     >()
     void (() => {
       // @ts-expect-error: `email` non è un campo dei log
       logExample({ event: 'example_service_down', email: 'mario@posta.test' })
+      // @ts-expect-error: un numero scritto come testo
+      logExample({ event: 'example_cleanup_done', count: '42' })
     })
   })
 
@@ -201,7 +224,7 @@ describe('righe lette dai log dei test e2e', () => {
         purpose: '/api/contact',
         detail: 'http_401',
       }
-      expect(problemsOf({ ...line, ip: '0123456789abcdef' })).toEqual([])
+      expect(problemsOf({ ...line, ip: '0123456789abcdef', count: 42 })).toEqual([])
     }
   })
 
@@ -210,6 +233,9 @@ describe('righe lette dai log dei test e2e', () => {
     ['un campo in più', { event: 'example_cleanup_done', user: 'mario' }],
     ['un campo che ogni oggetto eredita', { event: 'example_cleanup_done', constructor: 'x' }],
     ['un valore che non è testo', { event: 'example_cleanup_done', detail: { a: 1 } }],
+    ['un conteggio scritto come testo', { event: 'example_cleanup_done', count: '42' }],
+    ['un conteggio negativo', { event: 'example_cleanup_done', count: -1 }],
+    ['un conteggio decimale', { event: 'example_cleanup_done', count: 1.5 }],
     ['un IP in chiaro', { event: 'example_cleanup_done', ip: '203.0.113.7' }],
     ['un IPv4 nel dettaglio', { event: 'example_cleanup_done', detail: 'da 203.0.113.7' }],
     ['un IPv6 nel dettaglio', { event: 'example_cleanup_done', detail: '2001:db8::1' }],

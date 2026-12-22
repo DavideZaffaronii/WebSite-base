@@ -8,6 +8,7 @@ const LOG_FIELDS: Record<keyof LogEvent, true> = {
   purpose: true,
   ip: true,
   detail: true,
+  count: true,
 }
 
 /** Un indirizzo email, un IPv4, un IPv6 abbreviato (`::`) o per esteso */
@@ -38,7 +39,11 @@ export function findLogLineProblems(line: LogLine, projectEvents: readonly strin
   for (const [field, value] of Object.entries(line)) {
     if (!Object.hasOwn(LOG_FIELDS, field)) problems.push(`${event}: campo non ammesso: ${field}`)
     // Il valore non si ripete nel messaggio: finirebbe nel resoconto dei test
-    else if (typeof value !== 'string') problems.push(`${event}: ${field} non è un testo`)
+    else if (field === 'count') {
+      if (!Number.isSafeInteger(value) || Number(value) < 0) {
+        problems.push(`${event}: count non è un conteggio`)
+      }
+    } else if (typeof value !== 'string') problems.push(`${event}: ${field} non è un testo`)
     else if (field === 'ip' ? !/^[0-9a-f]{16}$/.test(value) : PERSONAL_DATA.test(value)) {
       problems.push(`${event}: ${field} contiene un dato personale`)
     }

@@ -8,7 +8,7 @@
  * token o segreti, in nessun campo.
  *
  * Esempio:
- *   export const logEvents = defineLogEvents(['hibp_unavailable', 'cleanup_failed'])
+ *   export const logEvents = defineLogEvents(['hibp_unavailable', 'cleanup_finished'])
  *
  *   logEvent({ event: 'hibp_unavailable', purpose: 'register', detail: 'timeout' })
  */
