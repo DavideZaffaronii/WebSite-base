@@ -124,7 +124,8 @@ yarn dev                               # http://localhost:3000
 
 1. Crea le quattro pagine dichiarate in `legalPages` (`site/site.ts`) partendo dalle bozze: [legal-templates](legal-templates/README.md#creare-una-pagina). **Il build resta bloccato finché ne manca una**, in entrambe le lingue.
 2. Se cambi un percorso, cambialo sia nella pagina sia in `legalPages`.
-3. **[Tu]** Fai leggere i testi al legale o al DPO, e fatti confermare i tempi di conservazione. Nessun `{{…}}`, `[DA COMPLETARE]` o `[DA VERIFICARE]` deve restare nel sito.
+3. Apri ogni pagina e leggila. Se usi un componente per lingua, controlla il nome in `.nuxt/components.d.ts`: Nuxt toglie le parole ripetute, quindi `app/components/legal/LegalNoticeIt.vue` si usa come `<LegalNoticeIt>`. Con il nome sbagliato il build riesce ma la pagina esce **vuota**; se ne accorge solo `yarn test:e2e`.
+4. **[Tu]** Fai leggere i testi al legale o al DPO, e fatti confermare i tempi di conservazione. Nessun `{{…}}`, `[DA COMPLETARE]` o `[DA VERIFICARE]` deve restare nel sito.
 
 ## 6. Cookie
 

@@ -48,6 +48,14 @@ describe('pagine', () => {
     expect(html).toMatch(/<meta name="description" content="[^"]+"/)
     expect(html).not.toMatch(/<meta name="robots" content="[^"]*noindex/)
   })
+
+  // Con il nome di un componente sbagliato il build riesce lo stesso, ma la pagina esce vuota
+  it.each(pages)('$path: un solo titolo principale, con del testo', ({ html }) => {
+    const headings = [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map(([, text = '']) =>
+      text.replace(/<[^>]*>/g, '').trim(),
+    )
+    expect(headings).toEqual([expect.stringMatching(/\S/)])
+  })
 })
 
 describe('sitemap', () => {
