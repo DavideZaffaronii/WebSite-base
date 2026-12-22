@@ -30,7 +30,7 @@ const envSchema = z
     LOG_HMAC_KEY: secret,
     BREVO_API_KEY: z.string().optional(),
     MAILPIT_URL: localUrl.default('http://127.0.0.1:8025'),
-    /** Agganci dei test e2e: orologio, guasti simulati, finti servizi. Solo in sviluppo */
+    /** Agganci dei test e2e: orologio, guasti, limiti di tempo, finti servizi. Solo in sviluppo */
     TEST_HOOKS: z.literal('true').optional(),
     TEST_DOH_URL: localUrl.optional(),
     TEST_BREVO_URL: localUrl.optional(),

@@ -11,10 +11,11 @@ export const randomEmail = (name = 'anna') => `${name}-${hex()}${hex()}@posta.te
 
 export const CLOCK_HEADER = 'x-test-clock-offset'
 /**
- * I limiti di tempo del Worker (1 secondo per le quote, 1,5 per il DNS) valgono sulla rete di
+ * I limiti di tempo del Worker (quote, DNS, provider email: site/limits.ts) valgono sulla rete di
  * Cloudflare. In locale, con la CPU occupata da browser e compilatore, si superano senza un guasto:
- * i test li allungano, così un 503 è sempre un difetto. Quello delle quote si prova con l'orologio
- * finto in test/unit/abuse/protected-handler.test.ts
+ * i test li allungano, così un 503 è sempre un difetto. I valori veri li provano i test unitari:
+ * quello delle quote con l'orologio finto in test/unit/abuse/protected-handler.test.ts, gli altri due
+ * in test/unit/contact/contact-endpoint.test.ts
  */
 export const TIME_LIMITS = { 'x-test-time-limit-factor': '5' }
 
