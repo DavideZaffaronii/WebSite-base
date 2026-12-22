@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { EnvError, parseRuntimeEnv } from '../../../server/utils/env.ts'
+import { TEST_SECRETS } from '../../helpers/worker.ts'
 
-const SECRETS = { ALTCHA_HMAC_KEY: 'a'.repeat(44), LOG_HMAC_KEY: 'b'.repeat(44) }
-const development = { APP_ENV: 'development', EMAIL_PROVIDER: 'mailpit', ...SECRETS }
+const development = { APP_ENV: 'development', EMAIL_PROVIDER: 'mailpit', ...TEST_SECRETS }
 const production = {
   APP_ENV: 'production',
   EMAIL_PROVIDER: 'brevo',
   BREVO_API_KEY: 'c'.repeat(40),
-  ...SECRETS,
+  ...TEST_SECRETS,
 }
 
 /** Nomi delle variabili rifiutate, vuoto se la configurazione è valida. */
@@ -46,7 +46,7 @@ describe('variabili d’ambiente', () => {
   })
 
   it('rifiuta chiavi uguali per scopi diversi', () => {
-    expect(rejected({ ...development, LOG_HMAC_KEY: SECRETS.ALTCHA_HMAC_KEY })).toEqual([
+    expect(rejected({ ...development, LOG_HMAC_KEY: TEST_SECRETS.ALTCHA_HMAC_KEY })).toEqual([
       'LOG_HMAC_KEY',
     ])
   })

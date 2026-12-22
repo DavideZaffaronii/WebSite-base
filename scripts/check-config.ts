@@ -3,12 +3,12 @@ import { findConfigProblems } from '../modules/site/checks.ts'
 import { loadSiteConfig } from '../modules/site/load.ts'
 import { readWranglerConfigs } from './lib/read-wrangler.ts'
 import { findWranglerProblems } from './lib/wrangler-config.ts'
-import { publicVars } from '../site/env.ts'
+import { projectEnv, publicVars } from '../site/env.ts'
 
 const config = await loadSiteConfig(process.cwd())
 const problems = [
   ...findConfigProblems(config),
-  ...findWranglerProblems(readWranglerConfigs(), { ...config, publicVars }).map(
+  ...findWranglerProblems(readWranglerConfigs(), { ...config, publicVars, projectEnv }).map(
     (problem) => `wrangler.jsonc: ${problem}`,
   ),
 ]

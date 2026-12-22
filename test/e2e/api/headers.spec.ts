@@ -10,8 +10,10 @@ import { readSitemaps } from '../support/sitemap.ts'
 /** Servita come file, con le intestazioni di `_headers` */
 const STATIC_PAGE = '/it'
 /**
- * Renderizzata dal Worker, con le intestazioni messe dal codice. Una pagina inesistente lo è sempre,
- * anche in un sito tutto prerenderizzato
+ * Renderizzata dal Worker, con le intestazioni messe dal codice. Per le richieste di questi test una
+ * pagina inesistente lo è sempre, anche in un sito tutto prerenderizzato. Per chi naviga dipende da
+ * `not_found_handling` in wrangler.jsonc: con "404-page" il browser riceve il 404 statico, perché
+ * Cloudflare non passa al Worker le richieste con `Sec-Fetch-Mode: navigate`
  */
 const WORKER_PAGE = '/it/pagina-inesistente'
 

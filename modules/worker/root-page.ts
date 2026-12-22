@@ -19,6 +19,11 @@ interface RootPageOptions {
 /**
  * Pagina "/" statica (`rootPage: 'static'` in site/site.ts). Lo script è un file separato, quindi
  * rispetta la CSP senza hash. Senza JavaScript si va alla lingua di default.
+ *
+ * Per i motori di ricerca "/" non è una versione della home ma un doppione di quella nella lingua di
+ * default: stesso `canonical` e stessi `hreflang` che dichiarano /it, /en e la sitemap, `x-default`
+ * compreso. Con `rootPage: 'worker'` "/" è un redirect e non dichiara nulla: se qui `x-default`
+ * indicasse "/", le due modalità direbbero cose diverse e nessuna pagina ricambierebbe il link.
  */
 export function renderRootPage({
   domain,
@@ -35,7 +40,7 @@ export function renderRootPage({
     <title>${escapeHtml(projectName)}</title>
     <link rel="canonical" href="${url(defaultLocale)}">
 ${locales.map((locale) => `    <link rel="alternate" hreflang="${locale}" href="${url(locale)}">`).join('\n')}
-    <link rel="alternate" hreflang="x-default" href="https://${domain}/">
+    <link rel="alternate" hreflang="x-default" href="${url(defaultLocale)}">
     <script src="${ROOT_SCRIPT_PATH}"></script>
     <noscript><meta http-equiv="refresh" content="0; url=/${defaultLocale}"></noscript>
   </head>

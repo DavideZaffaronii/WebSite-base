@@ -80,6 +80,21 @@ describe('pagina "/" statica', () => {
     expect(html).toContain('hreflang="en" href="https://www.sito.example/en"')
   })
 
+  it('per i motori di ricerca è un doppione della home nella lingua di default', () => {
+    const links = [
+      ...renderRootPage(options).matchAll(
+        /<link rel="(\w+)"(?: hreflang="([\w-]+)")? href="([^"]+)">/g,
+      ),
+    ]
+    expect(links.map(([, rel, hreflang, href]) => [hreflang ?? rel, href])).toEqual([
+      ['canonical', 'https://www.sito.example/it'],
+      ['it', 'https://www.sito.example/it'],
+      ['en', 'https://www.sito.example/en'],
+      // Lo stesso valore dichiarato da /it, /en e dalla sitemap: "/" non è una versione della pagina
+      ['x-default', 'https://www.sito.example/it'],
+    ])
+  })
+
   function visit({ cookie = '', languages = ['de-DE'], search = '', hash = '' }) {
     const document = { cookie }
     const replace = vi.fn()

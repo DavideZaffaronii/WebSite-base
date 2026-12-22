@@ -3,6 +3,7 @@ import { categoriesNeedingConsent } from '../../shared/site/cookies.ts'
 import { companySchema } from '../../shared/site/company-schema.ts'
 import { cookiesSchema } from '../../shared/site/cookies-schema.ts'
 import { limitsSchema } from '../../shared/site/limits-schema.ts'
+import { logEventsSchema } from '../../shared/site/log-events-schema.ts'
 import { LOCALES } from '../../shared/site/locales.ts'
 import { missingAlt } from '../../shared/site/media.ts'
 import { mediaManifestSchema } from '../../shared/site/media-schema.ts'
@@ -46,6 +47,7 @@ export function findConfigProblems(config: SiteConfig): string[] {
     ...schemaProblems('site.ts', siteSchema, config.site),
     ...schemaProblems('cookies.ts', cookiesSchema, config.cookies),
     ...schemaProblems('limits.ts', limitsSchema, config.limits),
+    ...schemaProblems('log-events.ts', logEventsSchema, config.logEvents),
     ...schemaProblems('media.json', mediaManifestSchema, config.media),
   ]
   for (const [directive, sources] of Object.entries(config.security.csp)) {

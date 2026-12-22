@@ -23,6 +23,7 @@ async function postJson(
 /** Scrive l'email nel terminale. Solo sviluppo: fuori dal locale server/utils/env.ts lo rifiuta. */
 export const consoleTransport = (): EmailTransport => ({
   send(message, sender) {
+    // eslint-disable-next-line no-console -- non è un log: mostra l'email a chi sviluppa, solo in locale
     console.warn(
       [
         '--- Email (non inviata, EMAIL_PROVIDER=console) ---',

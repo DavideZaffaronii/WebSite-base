@@ -138,6 +138,60 @@ Un webhook non ha un'origine del sito né ALTCHA. L'esenzione va dichiarata, con
 
 Restano validi raffiche, dimensione massima e quota per IP. Un servizio esterno chiama sempre dagli stessi pochi indirizzi: se 20 richieste al minuto non bastano, aggiungi un binding a `ratelimits` in `wrangler.jsonc` (in ogni ambiente) e indicalo qui con `burstBinding: 'WEBHOOK_LIMITER'`. L'endpoint deve verificare **per prima cosa** il segreto, letto da un'intestazione (mai dall'indirizzo) e confrontato in tempo costante.
 
+## Registrare eventi del progetto
+
+Il codice di un progetto scrive nei log solo con `logEvent()`, che accetta un elenco chiuso di nomi e di campi: un dato personale non ci finisce per distrazione. Un progetto aggiunge i propri **nomi**, mai campi.
+
+`yarn lint` lo fa rispettare: in `server/`, `app/` e `shared/` un `console.warn()` o un `console.error()` diretto è un errore, perché tutto ciò che il Worker scrive con `console` finisce nei log di Cloudflare, anche dal codice di `app/` quando la pagina è renderizzata sul server. Un'eccezione vera si dichiara sulla riga, con il motivo: `// eslint-disable-next-line no-console -- <motivo>`. Nella base sono tre: `logEvent()` stesso, il gestore degli errori (`server_error`) e il provider email `console`, che esiste solo in locale.
+
+**1. Dichiara il nome** in `site/log-events.ts`, che è un file del progetto:
+
+```ts
+export const logEvents = defineLogEvents(['hibp_unavailable', 'cleanup_finished'])
+```
+
+Parole di minuscole e cifre unite da un trattino basso, con una lettera all'inizio e al massimo 50 caratteri. Non può essere un nome già usato dalla base, `server_error` e `undeclared_event` compresi. Un nome sbagliato, ripetuto o già usato dalla base ferma `yarn lint`, `yarn typecheck`, `yarn dev` e il build.
+
+**2. Scrivi l'evento** dal codice in `server/`:
+
+```ts
+import { logEvent } from '../utils/abuse/log'
+import { describeError } from '../utils/http/describe-error'
+
+try {
+  // … chiamata a Have I Been Pwned
+} catch (error) {
+  logEvent({ event: 'hibp_unavailable', purpose: 'register', detail: describeError(error).type })
+}
+```
+
+Un nome non dichiarato o un campo in più è un errore di `yarn typecheck`. Dove i tipi non arrivano (`...oggetto`, una variabile) ci pensa `logEvent()`, senza mai far fallire la richiesta:
+
+- un campo fuori elenco o del tipo sbagliato non viene scritto, e nemmeno un `ip` che non è un'impronta;
+- un testo oltre 300 caratteri, quasi sempre un messaggio d'errore o una risposta intera, diventa `[oltre 300 caratteri]`. Per un elenco di nomi scritti nel codice, come le variabili mancanti di `config_error`, c'è `splitNames()`: lo divide in più righe, senza perdere nomi;
+- al posto di un evento non dichiarato resta la riga `{"event":"undeclared_event"}`, senza nulla di ciò che è arrivato. Se la vedi nei log, c'è un errore nel codice.
+
+| Campo     | Cosa ci va                                                                     |
+| --------- | ------------------------------------------------------------------------------ |
+| `reason`  | Il controllo o il motivo, con parole fisse nel codice: `quota:registerPerIp`   |
+| `purpose` | Endpoint o scopo, con un nome fisso: `register`                                |
+| `ip`      | Solo l'impronta di `hashForLog()`, mai l'indirizzo                             |
+| `detail`  | Dettaglio tecnico: tipo di errore, codice HTTP (`http_503`), nomi di variabili |
+| `count`   | Quante cose: un intero da zero in su                                           |
+
+`count` serve a contare, per esempio le righe cancellate da una pulizia:
+
+```ts
+logEvent({ event: 'cleanup_finished', purpose: 'sessions', count: deletedRows }) // giusto
+logEvent({ event: 'cleanup_finished', purpose: 'sessions', count: userId }) // sbagliato: indica una persona
+```
+
+Mai numeri di telefono, identificativi o orari: sono interi validi e nessun controllo può distinguerli da un conteggio.
+
+**Mai**, in nessun campo: email, nomi di persone, testi scritti dagli utenti, IP in chiaro, token, segreti, identificativi di account, indirizzi di pagine con parti variabili. Nemmeno il messaggio di un errore (`error.message`), che può contenerli: usa `describeError(error).type`.
+
+Il **contenuto** di un testo ammesso resta responsabilità di chi scrive: nessun controllo automatico può fermare `detail: email`. Come rete in più, `yarn test:e2e` rilegge i log prodotti dai suoi test e fallisce se una riga ha un nome non dichiarato, un campo in più o del tipo sbagliato, un'email o un IP. Vede però solo gli eventi che i test fanno scattare, e non riconosce un nome o un testo: per ogni evento nuovo aggiungi un test che lo provochi e verifichi la riga scritta.
+
 ## Regolare i limiti
 
 Tutto in `site/limits.ts`, dove accanto a ogni valore c'è il motivo. Le modifiche valgono dal deploy successivo.

@@ -16,6 +16,7 @@ export interface SiteConfig {
   cookies: CookieEntry[]
   security: SecurityConfig
   limits: LimitsInput
+  logEvents: readonly string[]
   media: MediaManifest
 }
 
@@ -32,13 +33,15 @@ export async function loadSiteConfig(rootDir: string): Promise<SiteConfig> {
   const load = (file: string) => import(pathToFileURL(resolve(dir, file)).href)
   // La configurazione dei test non ha immagini proprie: usa quelle di site/
   const mediaDir = existsSync(resolve(dir, 'media.json')) ? dir : resolve(rootDir, 'site')
-  const [{ company }, { site }, { cookies }, { security }, { limits }, media] = await Promise.all([
-    load('company.ts'),
-    load('site.ts'),
-    load('cookies.ts'),
-    load('security.ts'),
-    load('limits.ts'),
-    readFile(resolve(mediaDir, 'media.json'), 'utf8').then((text) => JSON.parse(text)),
-  ])
-  return { dir, company, site, cookies, security, limits, media }
+  const [{ company }, { site }, { cookies }, { security }, { limits }, { logEvents }, media] =
+    await Promise.all([
+      load('company.ts'),
+      load('site.ts'),
+      load('cookies.ts'),
+      load('security.ts'),
+      load('limits.ts'),
+      load('log-events.ts'),
+      readFile(resolve(mediaDir, 'media.json'), 'utf8').then((text) => JSON.parse(text)),
+    ])
+  return { dir, company, site, cookies, security, limits, logEvents, media }
 }

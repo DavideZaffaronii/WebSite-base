@@ -12,10 +12,13 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import type { Server } from 'node:http'
+import { parseEnv } from 'node:util'
+import { projectEnv } from '../site/env.ts'
 import { projectSetup } from '../test/e2e/project-setup.ts'
 import { localUrl, ports } from './lib/e2e-ports.ts'
 import { instanceVars, type E2eInstance } from './lib/e2e-setup.ts'
 import { startFakeServices } from './lib/fake-services.ts'
+import { invalidProjectVars, loadedVars } from './lib/project-env.ts'
 import {
   isPortBusy,
   startProcess,
@@ -23,6 +26,7 @@ import {
   trackProcess,
   waitForUrl,
 } from './lib/processes.ts'
+import { readWranglerConfigs } from './lib/read-wrangler.ts'
 
 const STATE_DIR = '.wrangler/e2e'
 const VARIANT = 'variant'
@@ -139,9 +143,30 @@ async function checkPorts() {
   }
 }
 
+/** Con una variabile del progetto mancante ogni endpoint risponderebbe 503: meglio dirlo subito. */
+function checkProjectVars() {
+  const configs = readWranglerConfigs()
+  const problems = instances.flatMap((instance) => {
+    const { name, env } = instance
+    // Come Wrangler: se c'è il file di un ambiente, vale solo quello
+    const file = [`.dev.vars.${env}`, '.dev.vars'].find((path) => existsSync(path))
+    const devVars = file ? parseEnv(readFileSync(file, 'utf8')) : {}
+    const commandLine = Object.fromEntries(instanceVars(projectSetup, instance, fakeServices))
+    const invalid = invalidProjectVars(projectEnv, loadedVars(configs[env]!, devVars, commandLine))
+    return invalid.length > 0 ? [`  - Worker "${name}": ${invalid.join(', ')}`] : []
+  })
+  if (problems.length === 0) return
+  throw new Error(
+    `Variabili di site/env.ts mancanti o non valide:\n${problems.join('\n')}\n` +
+      'Servono un valore in .dev.vars e il nome in wrangler.jsonc, oppure un valore finto in ' +
+      'test/e2e/project-setup.ts (docs/SEGRETI.md, "Aggiungere un segreto")',
+  )
+}
+
 async function main() {
   await checkPorts()
   await runNode('Segreti di sviluppo', ['scripts/setup-dev.ts', '--no-media'])
+  checkProjectVars()
 
   // Si cerca il Worker e non la cartella: `yarn dev` la svuota senza toglierla
   const isBuilt = ['.output', `.output-${VARIANT}`].every((dir) =>

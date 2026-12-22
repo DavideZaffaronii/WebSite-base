@@ -11,7 +11,8 @@
  *   }
  *
  * Ogni nuovo segreto va aggiunto anche in .dev.vars.example, in `secrets.required` di
- * wrangler.jsonc e in docs/SEGRETI.md.
+ * wrangler.jsonc, con un valore finto in test/fixtures/project-env.ts e in docs/SEGRETI.md, dove
+ * sono spiegati tutti i passi ("Aggiungere un segreto").
  */
 export const projectEnv = {}
 

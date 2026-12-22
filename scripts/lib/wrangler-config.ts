@@ -1,6 +1,7 @@
 import type { Unstable_Config } from 'wrangler'
 import { expectedWorkerNames, type Site } from '../../shared/site/site-schema.ts'
 import type { LimitsInput } from '../../shared/site/limits-schema.ts'
+import { requiredProjectVars, type ProjectEnv } from './project-env.ts'
 
 /** Ambienti della base. Quelli in più, aggiunti da un progetto, passano gli stessi controlli. */
 export const LOCAL_ENV = ''
@@ -27,12 +28,14 @@ interface ProjectConfig {
   limits: LimitsInput
   /** Da site/env.ts: variabili pubbliche con un nome da segreto */
   publicVars: readonly string[]
+  /** Da site/env.ts: variabili e segreti del progetto */
+  projectEnv: ProjectEnv
 }
 
 function environmentProblems(
   env: string,
   config: WranglerEnvConfig,
-  { limits, publicVars }: ProjectConfig,
+  { limits, publicVars, projectEnv }: ProjectConfig,
 ) {
   const problems: string[] = []
   const vars = Object.keys(config.vars)
@@ -58,6 +61,12 @@ function environmentProblems(
     config.vars.EMAIL_PROVIDER === 'brevo' ? [...BASE_SECRETS, 'BREVO_API_KEY'] : BASE_SECRETS
   for (const name of expected.filter((name) => !required.includes(name))) {
     problems.push(`secrets.required non contiene ${name}`)
+  }
+  for (const name of requiredProjectVars(projectEnv)) {
+    if (required.includes(name) || vars.includes(name)) continue
+    problems.push(
+      `manca ${name}, obbligatoria in site/env.ts: un segreto va in secrets.required, il resto in vars`,
+    )
   }
 
   const burst = config.ratelimits.find(({ name }) => name === 'BURST_LIMITER')

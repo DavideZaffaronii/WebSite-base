@@ -11,7 +11,7 @@ import nitroHandler from '#preset-entry'
 import { limits, site } from '#site-server'
 import type { ApiErrorCode } from '../shared/api-errors'
 import { clientIpKey } from './utils/abuse/client-ip'
-import { hashForLog, logEvent } from './utils/abuse/log'
+import { hashForLog, logEvent, splitNames } from './utils/abuse/log'
 import { errorReply } from './utils/abuse/rejection'
 import {
   checkRequestHead,
@@ -41,8 +41,9 @@ function checkEnv(env: Env): RuntimeEnv | null {
   try {
     result = getRuntimeEnv(env)
   } catch (error) {
-    const detail = error instanceof EnvError ? error.variables.join(',') : 'errore inatteso'
-    logEvent({ event: 'config_error', detail })
+    // Con molte variabili insieme i nomi non stanno in un solo testo: una riga per parte
+    const details = error instanceof EnvError ? splitNames(error.variables) : ['errore inatteso']
+    for (const detail of details) logEvent({ event: 'config_error', detail })
   }
   checkedEnvs.set(env, result)
   return result

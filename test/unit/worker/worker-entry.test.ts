@@ -136,6 +136,21 @@ describe('richieste che modificano dati', () => {
     expect((await call(env, { method: 'GET', path: '/it' })).status).toBe(200)
   })
 
+  it('con molte variabili sbagliate insieme i nomi restano tutti leggibili, su più righe', async () => {
+    // In produzione le variabili TEST_* non sono ammesse: 30 nomi insieme superano i 300 caratteri
+    const names = Array.from({ length: 30 }, (_, index) => `TEST_VARIABILE_DI_PROVA_${index}`)
+    const forbidden = Object.fromEntries(names.map((name) => [name, 'x']))
+    const production = { APP_ENV: 'production', EMAIL_PROVIDER: 'brevo', BREVO_API_KEY: 'x' }
+    const env = createEnv({ ...production, ...forbidden })
+    expect((await call(env, { method: 'GET', path: '/it' })).status).toBe(200)
+    const details = logs().flatMap(({ event, detail }) =>
+      event === 'config_error' ? [detail!] : [],
+    )
+    expect(details.length).toBeGreaterThan(1)
+    expect(details.join(',').split(',')).toEqual(names)
+    for (const detail of details) expect(detail.length).toBeLessThanOrEqual(300)
+  })
+
   it('nei log il percorso scelto da chi chiama compare solo se è un endpoint dichiarato', async () => {
     const headers = { Origin: 'https://altro.example' }
     await call(createEnv(), { path: '/api/mario.rossi@posta.test', headers })
