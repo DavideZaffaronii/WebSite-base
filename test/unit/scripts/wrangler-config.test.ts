@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
+import type { ProjectEnv } from '../../../scripts/lib/project-env.ts'
 import { readWranglerConfigs } from '../../../scripts/lib/read-wrangler.ts'
 import { findWranglerProblems } from '../../../scripts/lib/wrangler-config.ts'
 import { readGzipSize } from '../../../scripts/lib/worker-size.ts'
 import type { LimitsInput } from '../../../shared/site/limits-schema.ts'
 import { limits } from '../../../site/limits.ts'
-import { publicVars } from '../../../site/env.ts'
+import { projectEnv, publicVars } from '../../../site/env.ts'
 import { site } from '../../../site/site.ts'
 
 const configs = readWranglerConfigs()
@@ -16,6 +18,7 @@ function problemsAfter(
   siteChanges = {},
   projectLimits: LimitsInput = limits,
   declaredVars: string[] = publicVars,
+  declaredEnv: ProjectEnv = projectEnv,
 ) {
   const copy = structuredClone(configs)
   change(copy)
@@ -23,6 +26,7 @@ function problemsAfter(
     site: { ...site, ...siteChanges },
     limits: projectLimits,
     publicVars: declaredVars,
+    projectEnv: declaredEnv,
   }
   return findWranglerProblems(copy, project).join('\n')
 }
@@ -73,6 +77,32 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     expect(problemsAfter(() => undefined, {}, limits, [...publicVars, 'LOG_HMAC_KEY'])).toContain(
       'LOG_HMAC_KEY è in secrets.required',
     )
+  })
+
+  it('segnala una variabile obbligatoria di site/env.ts che un ambiente non dichiara', () => {
+    const declared = { ...projectEnv, PROVA_SECRET: z.string(), PROVA_NOTA: z.string().optional() }
+    const problems = (change: (configs: Configs) => void) =>
+      problemsAfter(change, {}, limits, publicVars, declared)
+    const require = (config: Configs[string] | undefined) =>
+      config!.secrets!.required!.push('PROVA_SECRET')
+
+    // Senza, Wrangler ignora il valore in .dev.vars e in produzione gli endpoint rispondono 503
+    const missing = problems((all) => require(all.production))
+    expect(missing).toContain('primo livello (locale) → manca PROVA_SECRET')
+    expect(missing).toContain('preview → manca PROVA_SECRET')
+    expect(missing).not.toContain('production →')
+    expect(missing).not.toContain('PROVA_NOTA')
+    expect(problems((all) => Object.values(all).forEach(require))).toBe('')
+    // Se non è un segreto può stare in `vars`
+    expect(
+      problemsAfter(
+        (all) => Object.values(all).forEach(({ vars }) => (vars.PROVA_NOTA = 'x')),
+        {},
+        limits,
+        publicVars,
+        { ...projectEnv, PROVA_NOTA: z.string() },
+      ),
+    ).toBe('')
   })
 
   it('segnala un limite di raffiche proprio di un endpoint che manca in un ambiente', () => {
