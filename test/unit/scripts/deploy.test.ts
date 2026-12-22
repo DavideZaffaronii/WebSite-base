@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { planDeploy } from '../../../scripts/lib/deploy.ts'
+import { failureMessage, planDeploy } from '../../../scripts/lib/deploy.ts'
 import { listEnvironments } from '../../../scripts/lib/read-wrangler.ts'
 
 const environments = ['production', 'preview']
@@ -58,6 +58,18 @@ describe('yarn deploy', () => {
     const result = plan(args)
     expect(result).toMatchObject({ ok: false })
     expect(JSON.stringify(result)).toContain(hint)
+  })
+
+  it('se un passo fallisce dice che nulla è online solo quando è vero', () => {
+    const result = plan()
+    if (!result.ok) throw new Error(result.message)
+    const [build, publish] = result.steps.map(failureMessage)
+    expect(build).toContain('yarn build')
+    expect(build).toContain('nulla è stato pubblicato')
+    // Wrangler può fermarsi a metà, per esempio dopo aver caricato il Worker
+    expect(publish).toContain('wrangler deploy --env production')
+    expect(publish).not.toContain('nulla è stato pubblicato')
+    expect(publish).toContain('Cloudflare')
   })
 
   it('pubblica solo negli ambienti di wrangler.jsonc, e production c’è', () => {

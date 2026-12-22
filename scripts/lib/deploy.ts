@@ -5,8 +5,9 @@ const DEFAULT_ENV = 'production'
 /** Fa saltare i controlli del build: non deve esistere quando si pubblica, qualunque valore abbia */
 const BYPASS = 'ALLOW_EXAMPLE_DATA'
 
-export type DeployPlan =
-  { ok: false; message: string } | { ok: true; steps: [command: string, ...args: string[]][] }
+type Step = [command: string, ...args: string[]]
+
+export type DeployPlan = { ok: false; message: string } | { ok: true; steps: Step[] }
 
 const refuse = (message: string): DeployPlan => ({ ok: false, message })
 
@@ -48,4 +49,13 @@ export function planDeploy(
       ['wrangler', 'deploy', '--env', target],
     ],
   }
+}
+
+/** Cosa dire se un passo fallisce. Solo il build garantisce che non sia andato online nulla. */
+export function failureMessage(step: Step): string {
+  const failed = `\`${step.join(' ')}\` non riuscito`
+  return step[0] === 'wrangler'
+    ? `${failed}. Wrangler può essersi fermato a metà: prima di riprovare controlla qui sopra ` +
+        'cosa ha già fatto e, nella dashboard di Cloudflare, quale versione del Worker è attiva.'
+    : `${failed}: nulla è stato pubblicato.`
 }
