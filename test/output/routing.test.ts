@@ -3,7 +3,11 @@
  * Il Worker è sostituito da una spia (test/helpers/spy-worker.ts). Tutto in locale, con Wrangler:
  * come ripetere le prove su Cloudflare dopo il primo deploy è in docs/DEPLOY.md.
  */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { mergeRedirects } from '../../modules/static-pages/checks.ts'
 import { listEnvironments } from '../../scripts/lib/read-wrangler.ts'
 import { security } from '../../site/security.ts'
 import { site } from '../../site/site.ts'
@@ -136,6 +140,42 @@ describe.each(['', ...listEnvironments()])('ambiente "%s"', (env) => {
         expect(headers[name.toLowerCase()], `${path} ${name}`).toBe(value)
       }
     }
+  })
+})
+
+// Il template non ne dichiara: qui Wrangler esegue le righe che il build scriverebbe in `_redirects`
+describe('redirect di un progetto (routeRules e public/_redirects)', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'redirects-'))
+  afterAll(() => rmSync(directory, { recursive: true, force: true }))
+  const rules = {
+    '/chi-siamo.html': { redirect: { to: '/it', statusCode: 301 } },
+    '/vecchio/**': { redirect: { to: '/it/nuovo/**', statusCode: 301 } },
+  }
+  writeFileSync(join(directory, '_redirects'), mergeRedirects('/prodotti.html /it 302\n', rules))
+  for (const file of ['it.html', '404.html']) {
+    writeFileSync(join(directory, file), `<!doctype html><title>${file}</title>`)
+  }
+  const { get } = useSpy({ assets: { directory } })
+
+  it.each([
+    ['/chi-siamo.html', 301, '/it'],
+    ['/prodotti.html', 302, '/it'],
+    ['/vecchio', 301, '/it/nuovo'],
+    ['/vecchio/estate', 301, '/it/nuovo/estate'],
+    ['/vecchio/2024/estate?da=email', 301, '/it/nuovo/2024/estate?da=email'],
+    // Un indirizzo scritto per uscire dal sito resta nel sito
+    ['/vecchio//altro.example', 301, '/it/nuovo/altro.example'],
+  ])('%s: %i verso %s, per browser e bot, senza Worker', async (path, status, location) => {
+    for (const navigate of [true, false]) {
+      const response = await get(path, { navigate })
+      expect(summary(response), path).toEqual(fromFile(status))
+      expect(response.headers.location).toBe(location)
+    }
+  })
+
+  it('vale solo per gli indirizzi dichiarati', async () => {
+    expect(summary(await get('/vecchio-negozio', { navigate: true }))).toEqual(fromFile(404))
+    expect(summary(await get('/it', { navigate: true }))).toEqual(fromFile(200))
   })
 })
 

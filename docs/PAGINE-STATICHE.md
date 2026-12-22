@@ -123,7 +123,11 @@ routeRules: {
 
 Scrivi sempre lo stato: `301` dice ai motori di ricerca che lo spostamento è definitivo, mentre con la forma breve `redirect: '/it/chi-siamo'` è temporaneo (`307`).
 
+Un'intera sezione si sposta con una riga sola: `'/blog/**': { redirect: { to: '/it/notizie/**', statusCode: 301 } }` porta `/blog/estate` a `/it/notizie/estate`, e `/blog` a `/it/notizie`.
+
 Oppure, per elenchi lunghi, un file `public/_redirects` con una riga per indirizzo (`/chi-siamo.html /it/chi-siamo 301`). Il build unisce le due fonti in `_redirects`, che Cloudflare esegue senza il Worker. A parità di indirizzo vale la riga di `public/_redirects`.
+
+Per un indirizzo con un redirect il build non crea nessun file, e un link interno che lo usa non ferma il build: funziona, con un passaggio in più. Meglio correggere il link.
 
 ## Come sono fatti i test
 
