@@ -46,6 +46,8 @@ Configurazione del template: `"not_found_handling": "404-page"` in `wrangler.jso
 
 "Aperto dal browser" vuol dire con l'intestazione `Sec-Fetch-Mode: navigate`, che i browser aggiungono quando si apre un indirizzo o si segue un link. I bot di solito non la mandano: per questo consumano un po' di quota. Non è una protezione e non serve a esserlo: chi vuole esaurire la quota di proposito può farlo comunque ([ANTI-ABUSO.md](ANTI-ABUSO.md#cosa-questi-controlli-non-fermano)). Le pagine restano visibili anche a quota finita.
 
+Un caso raro: chi scrive a mano nella barra degli indirizzi un file di `/_nuxt/` che non esiste riceve il 404 statico con `immutable`, che resta nella cache del **suo** browser. Le pagine del sito non lo fanno mai.
+
 ### L'alternativa: `run_worker_first`
 
 Si può indicare a Cloudflare quali indirizzi vanno al Worker, e solo quelli:

@@ -98,6 +98,12 @@ describe.each(['', ...listEnvironments()])('ambiente "%s"', (env) => {
     }
   })
 
+  it('file con hash mancante scritto nella barra degli indirizzi: 404 statico, e resta in cache', async () => {
+    const response = await get('/_nuxt/inesistente.js', { navigate: true })
+    expect(summary(response)).toEqual(fromFile(404))
+    expect(response.headers['cache-control']).toMatch(/immutable/)
+  })
+
   it('endpoint: chiamato dalle pagine arriva al Worker, aperto dal browser no', async () => {
     expect(summary(await get('/api/contact', { method: 'POST' }))).toEqual(fromWorker)
     expect(summary(await get('/api/contact'))).toEqual(fromWorker)

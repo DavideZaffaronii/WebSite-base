@@ -252,20 +252,20 @@ SITO=https://www.azienda.example
 prova() { curl -s -o /dev/null -D - "$@" | tr -d '\r' | grep -iE '^(HTTP|location|etag|cache-control)'; }
 ```
 
-`etag` è il segno di un file: le risposte create dal Worker non ce l'hanno.
+`etag` è il segno di un file: le pagine create dal Worker non ce l'hanno. Fa eccezione la riga 10, dove il Worker gira la risposta di Cloudflare: lì conta `no-store`, che solo lui può mettere.
 
-| #   | Comando                                                         | Risultato atteso                                   |
-| --- | --------------------------------------------------------------- | -------------------------------------------------- |
-| 1   | `prova $SITO/it`                                                | `200`, con `etag`                                  |
-| 2   | `prova $SITO/`                                                  | `200`, con `etag`                                  |
-| 3   | `prova $SITO/it/`                                               | `307`, `location: /it`                             |
-| 4   | `prova $SITO/favicon.ico`                                       | `200`, con `etag`                                  |
-| 5   | `prova $SITO/sitemap.xml`                                       | `307`, `location: /sitemap_index.xml`              |
-| 6   | `prova -H 'Sec-Fetch-Mode: navigate' $SITO/it/prova-404`        | `404`, con `etag`: il file, senza Worker           |
-| 7   | `prova $SITO/it/prova-404`                                      | `404`, **senza** `etag`: risponde il Worker        |
-| 8   | `prova -H 'Sec-Fetch-Mode: navigate' $SITO/api/contact`         | `404`, con `etag`                                  |
-| 9   | `prova -X POST -H 'Sec-Fetch-Mode: navigate' $SITO/api/contact` | `405`                                              |
-| 10  | `prova $SITO/_nuxt/prova-404.js`                                | `404`, `cache-control: no-store`, **senza** `etag` |
+| #   | Comando                                                         | Risultato atteso                                     |
+| --- | --------------------------------------------------------------- | ---------------------------------------------------- |
+| 1   | `prova $SITO/it`                                                | `200`, con `etag`                                    |
+| 2   | `prova $SITO/`                                                  | `200`, con `etag`                                    |
+| 3   | `prova $SITO/it/`                                               | `307`, `location: /it`                               |
+| 4   | `prova $SITO/favicon.ico`                                       | `200`, con `etag`                                    |
+| 5   | `prova $SITO/sitemap.xml`                                       | `307`, `location: /sitemap_index.xml`                |
+| 6   | `prova -H 'Sec-Fetch-Mode: navigate' $SITO/it/prova-404`        | `404`, con `etag`: il file, senza Worker             |
+| 7   | `prova $SITO/it/prova-404`                                      | `404`, **senza** `etag`: risponde il Worker          |
+| 8   | `prova -H 'Sec-Fetch-Mode: navigate' $SITO/api/contact`         | `404`, con `etag`                                    |
+| 9   | `prova -X POST -H 'Sec-Fetch-Mode: navigate' $SITO/api/contact` | `405`                                                |
+| 10  | `prova $SITO/_nuxt/prova-404.js`                                | `404`, `cache-control: no-store`: risponde il Worker |
 
 Le lingue del 404 e le intestazioni di sicurezza:
 
@@ -278,7 +278,8 @@ curl -s -o /dev/null -D - -H 'Sec-Fetch-Mode: navigate' $SITO/it/prova-404 | gre
 Se un risultato è diverso:
 
 - **6 senza `etag`**: Cloudflare non sta usando il 404 statico. Il sito funziona lo stesso, ma ogni pagina inesistente conta nella quota.
-- **7 o 10 con `etag`**: le richieste dei bot non arrivano al Worker. Per la quota è meglio; per la riga 10 controlla `cache-control`, perché un `404` con `immutable` resterebbe un anno nella cache dei browser.
+- **7 con `etag`**: le richieste dei bot non arrivano al Worker. Per la quota è meglio.
+- **10 con `immutable`**: il `404` di un file mancante resterebbe un anno nella cache dei browser. Segnalalo: [perché è un problema](PAGINE-STATICHE.md#lalternativa-run_worker_first).
 - **1 o 2 senza `etag`**: controlla che nella dashboard non sia attiva una funzione che riscrive le pagine ([passo 10](#10-impostazioni-del-dominio)).
 
 In ogni caso annota il risultato e correggi [PAGINE-STATICHE.md](PAGINE-STATICHE.md).
