@@ -1,7 +1,7 @@
 {
-  "name": "web-base",
+  "name": "website-base",
   "version": "1.0.0",
-  "description": "Base comune dei template web (Nuxt 4 su Cloudflare Workers)",
+  "description": "Template per siti vetrina: pagine statiche in Nuxt 4 su Cloudflare Workers",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",

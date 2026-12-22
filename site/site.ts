@@ -5,7 +5,7 @@ export const site = defineSite({
   projectName: 'Azienda Esempio',
 
   /** Nome del Worker su Cloudflare. Se lo cambi, aggiorna anche wrangler.jsonc (yarn lint lo verifica) */
-  workerName: 'web-base',
+  workerName: 'website-base',
 
   /** Dominio principale, senza https:// */
   domain: 'www.azienda.example',
@@ -33,7 +33,7 @@ export const site = defineSite({
    * - 'static': un file statico rileva la lingua nel browser; funziona anche se il Worker non risponde
    *   (adatto ai siti tutti prerenderizzati). Differenze in docs/BASE-COMUNE.md
    */
-  rootPage: 'worker',
+  rootPage: 'static',
 
   themeColor: '#ffffff',
 

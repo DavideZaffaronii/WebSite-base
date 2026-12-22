@@ -11,7 +11,7 @@
   // `namespace_id` di ratelimits: un numero a scelta, ma UNICO in tutto l'account Cloudflare. Due siti
   // con lo stesso numero condividerebbero i contatori.
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "web-base-local",
+  "name": "website-base-local",
   "main": ".output/server/index.mjs",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -48,14 +48,14 @@
     { "name": "BURST_LIMITER", "namespace_id": "1000", "simple": { "limit": 20, "period": 60 } },
   ],
   "r2_buckets": [
-    { "binding": "MEDIA", "bucket_name": "web-base-media-local", "jurisdiction": "eu" },
+    { "binding": "MEDIA", "bucket_name": "website-base-media-local", "jurisdiction": "eu" },
   ],
   // Aggiunte del progetto (D1, altri bucket, cron…): da qui in poi
 
   "env": {
     // --- Produzione ---
     "production": {
-      "name": "web-base",
+      "name": "website-base",
       "routes": [{ "pattern": "www.azienda.example", "custom_domain": true }],
       "vars": { "APP_ENV": "production", "EMAIL_PROVIDER": "brevo" },
       "secrets": { "required": ["ALTCHA_HMAC_KEY", "LOG_HMAC_KEY", "BREVO_API_KEY"] },
@@ -67,13 +67,15 @@
           "simple": { "limit": 20, "period": 60 },
         },
       ],
-      "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "web-base-media", "jurisdiction": "eu" }],
+      "r2_buckets": [
+        { "binding": "MEDIA", "bucket_name": "website-base-media", "jurisdiction": "eu" },
+      ],
       // Aggiunte del progetto: da qui in poi
     },
 
     // --- Anteprima (facoltativa) ---
     "preview": {
-      "name": "web-base-preview",
+      "name": "website-base-preview",
       // Con `previewDomain` in site/site.ts: [{ "pattern": "<previewDomain>", "custom_domain": true }]
       "routes": [],
       "workers_dev": true,
@@ -88,7 +90,7 @@
         },
       ],
       "r2_buckets": [
-        { "binding": "MEDIA", "bucket_name": "web-base-media-preview", "jurisdiction": "eu" },
+        { "binding": "MEDIA", "bucket_name": "website-base-media-preview", "jurisdiction": "eu" },
       ],
       // Aggiunte del progetto: da qui in poi
     },
