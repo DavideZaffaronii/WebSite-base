@@ -5,6 +5,7 @@
 import { company } from '../../site/company.ts'
 import { site } from '../../site/site.ts'
 import { expect, test } from './support/fixtures.ts'
+import { waitForHydration } from './support/page.ts'
 
 test('la homepage mostra dati aziendali e immagine servita da R2', async ({
   page,
@@ -36,16 +37,26 @@ test('la navigazione tra le pagine e il cambio lingua funzionano senza ricaricar
   pageProblems,
 }) => {
   await page.goto('/it')
+  // Prima che Vue sia attivo il link ricaricherebbe la pagina
+  await waitForHydration(page)
+  const loads: string[] = []
+  page.on('request', (request) => {
+    if (request.isNavigationRequest()) loads.push(request.url())
+  })
   await page.getByRole('link', { name: 'Contatti' }).click()
   await expect(page).toHaveURL('/it/contatti')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Contatti')
   await expect(page).toHaveTitle(/Contatti/)
+  expect(loads).toEqual([])
   expect(pageProblems).toEqual([])
 })
 
 test('cambiando pagina il nuovo titolo viene annunciato agli screen reader', async ({ page }) => {
   await page.goto('/it')
+  await waitForHydration(page)
   await page.getByRole('link', { name: 'Contatti' }).click()
   await expect(page).toHaveURL('/it/contatti')
+  // Il titolo cambia dopo l'indirizzo: letto subito sarebbe ancora quello della homepage
+  await expect(page).toHaveTitle(/Contatti/)
   await expect(page.locator('.nuxt-route-announcer')).toHaveText(await page.title())
 })
