@@ -32,6 +32,36 @@ describe('findConfigProblems', () => {
     expect(findConfigProblems({ ...config, security })).toHaveLength(1)
   })
 
+  it.each([
+    ['style-src', "'unsafe-inline'"],
+    ['style-src-elem', "'unsafe-inline'"],
+    ['default-src', "'unsafe-inline'"],
+    ['worker-src', "'unsafe-eval'"],
+    ['worker-src', 'blob:'],
+    ['script-src', 'blob:'],
+    ['script-src', 'data:'],
+    ['default-src', 'data:'],
+    ['child-src', 'blob:'],
+  ])('vieta in %s la fonte %s', (directive, source) => {
+    const security = {
+      ...config.security,
+      csp: { ...config.security.csp, [directive]: ["'self'", source] },
+    }
+    expect(findConfigProblems({ ...config, security })).toEqual([
+      `site/security.ts → ${directive}: ${source} non è ammesso`,
+    ])
+  })
+
+  it('ammette unsafe-inline solo per gli attributi style e data: solo dove non si esegue codice', () => {
+    expect(config.security.csp['style-src-attr']).toEqual(["'unsafe-inline'"])
+    expect(config.security.csp['img-src']).toContain('data:')
+    const security = {
+      ...config.security,
+      csp: { ...config.security.csp, 'font-src': ["'self'", 'data:'], 'media-src': ['blob:'] },
+    }
+    expect(findConfigProblems({ ...config, security })).toEqual([])
+  })
+
   it('segnala cookie ripetuti nel registro', () => {
     const cookies = [...config.cookies, config.cookies[0]!]
     expect(findConfigProblems({ ...config, cookies })[0]).toContain('cookie ripetuto')

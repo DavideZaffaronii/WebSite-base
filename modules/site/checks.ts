@@ -9,7 +9,27 @@ import { mediaManifestSchema } from '../../shared/site/media-schema.ts'
 import { siteSchema, type Site } from '../../shared/site/site-schema.ts'
 import type { SiteConfig } from './load.ts'
 
-const UNSAFE_SCRIPT_SOURCES = ["'unsafe-inline'", "'unsafe-eval'"]
+/** Direttive che decidono quale codice può girare; `default-src` vale per quelle non scritte */
+const CODE_DIRECTIVES = [
+  'default-src',
+  'script-src',
+  'script-src-elem',
+  'script-src-attr',
+  'worker-src',
+  'child-src',
+]
+/** Indirizzi che contengono il codice stesso: ammetterli equivale ad ammettere codice inline */
+const INLINE_CODE_SCHEMES = ['blob:', 'data:']
+
+/**
+ * Fonti che annullano la protezione della CSP. `'unsafe-inline'` è ammesso solo per gli attributi
+ * `style`, che Vue scrive nell'HTML: mai per i tag `<style>` né per gli script.
+ */
+function isUnsafeCspSource(directive: string, source: string): boolean {
+  if (source === "'unsafe-eval'") return true
+  if (source === "'unsafe-inline'") return directive !== 'style-src-attr'
+  return CODE_DIRECTIVES.includes(directive) && INLINE_CODE_SCHEMES.includes(source)
+}
 
 function schemaProblems(file: string, schema: z.ZodType, value: unknown): string[] {
   const result = schema.safeParse(value)
@@ -28,9 +48,9 @@ export function findConfigProblems(config: SiteConfig): string[] {
     ...schemaProblems('limits.ts', limitsSchema, config.limits),
     ...schemaProblems('media.json', mediaManifestSchema, config.media),
   ]
-  for (const directive of ['default-src', 'script-src', 'script-src-elem', 'script-src-attr']) {
-    for (const source of config.security.csp[directive] ?? []) {
-      if (UNSAFE_SCRIPT_SOURCES.includes(source)) {
+  for (const [directive, sources] of Object.entries(config.security.csp)) {
+    for (const source of sources) {
+      if (isUnsafeCspSource(directive, source)) {
         problems.push(`site/security.ts → ${directive}: ${source} non è ammesso`)
       }
     }
