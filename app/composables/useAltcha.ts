@@ -7,8 +7,14 @@ export interface AltchaProof {
   formToken: string
 }
 
+interface ReceivedProof {
+  proof: AltchaProof
+  /** Quando è arrivata la risposta del server: il token del form è stato creato prima */
+  receivedAt: number
+}
+
 interface PendingProof {
-  proof: Promise<AltchaProof>
+  result: Promise<ReceivedProof>
   requestedAt: number
 }
 
@@ -64,19 +70,20 @@ async function solve(challenge: Challenge): Promise<string> {
 export function useAltcha(purpose: string) {
   let pending: PendingProof | null = null
 
-  async function request(): Promise<AltchaProof> {
+  async function request(): Promise<ReceivedProof> {
     const { challenge, formToken } = await $fetch<{ challenge: Challenge; formToken: string }>(
       '/api/challenge',
       { method: 'POST', body: { purpose }, retry: 0, timeout: CHALLENGE_TIMEOUT_MS },
     )
-    return { altcha: await solve(challenge), formToken }
+    const receivedAt = Date.now()
+    return { proof: { altcha: await solve(challenge), formToken }, receivedAt }
   }
 
   function start(): PendingProof {
-    const proof = request()
+    const result = request()
     // L'errore lo riceve chi chiama getProof(); qui si evita solo l'avviso "unhandled rejection"
-    proof.catch(() => undefined)
-    return { proof, requestedAt: Date.now() }
+    result.catch(() => undefined)
+    return { result, requestedAt: Date.now() }
   }
 
   const isFresh = ({ requestedAt }: PendingProof) => Date.now() - requestedAt < MAX_AGE_MS
@@ -94,12 +101,14 @@ export function useAltcha(purpose: string) {
   /** Prova pronta per l'invio, dopo il tempo minimo di compilazione. */
   async function getProof(): Promise<AltchaProof> {
     prepare()
-    const { proof, requestedAt } = pending!
+    const { result } = pending!
     try {
-      const result = await proof
-      const wait = requestedAt + MIN_AGE_MS - Date.now()
+      const { proof, receivedAt } = await result
+      // Dalla risposta e non dalla richiesta: su una rete lenta la richiesta può metterci secondi ad
+      // arrivare, e il server conta il tempo da quando ha creato il token
+      const wait = receivedAt + MIN_AGE_MS - Date.now()
       if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
-      return result
+      return proof
     } catch (error) {
       reset()
       throw error

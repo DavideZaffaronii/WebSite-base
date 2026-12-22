@@ -57,6 +57,21 @@ test('dopo un invio riuscito se ne può fare un altro, con una nuova verifica', 
   }
 })
 
+test('rete lenta: l’invio non viene scartato come troppo veloce', async ({ page }) => {
+  // La richiesta della verifica impiega 2 secondi ad arrivare al server, che conta il tempo minimo
+  // di compilazione da quando la riceve: il form deve aspettare a partire dalla risposta
+  await page.route('**/api/challenge', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+    await route.continue()
+  })
+  const email = randomEmail()
+  await page.goto('/it/contatti')
+  await fillForm(page, email)
+  await send(page)
+  await expect(outcome(page)).toHaveText(/Messaggio inviato/, { timeout: 20_000 })
+  expect(await mailpitMessagesFrom(email)).toHaveLength(1)
+})
+
 test('campi non validi: errori accanto ai campi, nulla viene inviato', async ({ page }) => {
   const sent: string[] = []
   page.on('request', (request) => {
