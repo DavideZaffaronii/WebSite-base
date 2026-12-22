@@ -182,6 +182,23 @@ test('rete assente: errore chiaro, senza perdere il testo', async ({ page, conte
   await expect(page.getByLabel('Messaggio')).not.toHaveValue('')
 })
 
+test('rete caduta prima di scaricare il calcolo della verifica: stesso errore, non un guasto', async ({
+  page,
+}) => {
+  // Il worker di ALTCHA si scarica dopo la challenge: su una rete instabile può mancare solo quello
+  let failures = 0
+  await page.route('**/_nuxt/pbkdf2-*.js', (route) => {
+    failures++
+    return route.abort('internetdisconnected')
+  })
+  await page.goto('/it/contatti')
+  await fillForm(page, randomEmail())
+  await send(page)
+  await expect(outcome(page)).toHaveText(/Controlla la rete/, { timeout: 20_000 })
+  expect(failures).toBeGreaterThan(0)
+  await expect(page.getByLabel('Messaggio')).not.toHaveValue('')
+})
+
 test.describe('senza JavaScript', () => {
   test.use({ javaScriptEnabled: false })
 

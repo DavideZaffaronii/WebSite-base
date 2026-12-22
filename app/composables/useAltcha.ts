@@ -25,6 +25,9 @@ const MIN_AGE_MS = formLimits.minSeconds * 1000 + 250
 
 const CHALLENGE_TIMEOUT_MS = 10_000
 
+/** Worker che il browser non è riuscito a scaricare, da quando la pagina è aperta */
+let failedDownloads = 0
+
 /** Il widget e il suo worker pesano: si scaricano solo quando servono, dal nostro dominio. */
 async function loadWidget() {
   const [, { default: Pbkdf2Worker }] = await Promise.all([
@@ -32,7 +35,14 @@ async function loadWidget() {
     import('altcha/external'),
     import('altcha/workers/pbkdf2?worker'),
   ])
-  globalThis.$altcha.algorithms.set('PBKDF2/SHA-256', () => new Pbkdf2Worker())
+  globalThis.$altcha.algorithms.set('PBKDF2/SHA-256', () => {
+    const worker = new Pbkdf2Worker()
+    // Se manca il file arriva un `Event` semplice; un errore del codice sarebbe un `ErrorEvent`
+    worker.addEventListener('error', (event) => {
+      if (!(event instanceof ErrorEvent)) failedDownloads++
+    })
+    return worker
+  })
 }
 
 /** Fa risolvere la challenge al widget ALTCHA, in modalità invisibile: nessun clic richiesto. */
@@ -43,6 +53,7 @@ async function solve(challenge: Challenge): Promise<string> {
   // I metodi del widget esistono solo dopo questo evento
   const mounted = new Promise((resolve) => widget.addEventListener('load', resolve, { once: true }))
   document.body.append(widget)
+  const failedBefore = failedDownloads
   try {
     await mounted
     await widget.configure({
@@ -54,7 +65,11 @@ async function solve(challenge: Challenge): Promise<string> {
       workers: 2,
     })
     const result = await widget.verify()
-    if (!result) throw new Error('Verifica ALTCHA non riuscita')
+    if (!result) {
+      // Come per gli altri file del sito (`import()`): un TypeError è un problema di rete
+      if (failedDownloads > failedBefore) throw new TypeError('Worker di ALTCHA non scaricato')
+      throw new Error('Verifica ALTCHA non riuscita')
+    }
     return result.payload
   } finally {
     widget.remove()
