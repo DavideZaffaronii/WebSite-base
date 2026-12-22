@@ -51,7 +51,7 @@ yarn install
 yarn lint && yarn typecheck && yarn test && yarn test:e2e
 ```
 
-Come risolvere i conflitti: [BASE-COMUNE.md](BASE-COMUNE.md#aggiornare-una-derivata). Sono pochi se si modificano solo i file di progetto elencati lì.
+Come risolvere i conflitti: [BASE-COMUNE.md](BASE-COMUNE.md#aggiornare-una-derivata). Sono pochi se si modificano solo i file di progetto elencati lì e i test del template indicati al [passo 4](#4-pagine-e-grafica), dove si toccano solo selettori e indirizzi.
 
 ### Con "Use this template"
 
@@ -75,7 +75,7 @@ yarn dev                               # http://localhost:3000
    - `projectName`: nome che compare nel sito;
    - `workerName`: nome del Worker su Cloudflare, in minuscolo con trattini, es. `rossi-sito`. **Diverso da quello di ogni altro sito dello stesso account**: con lo stesso nome il deploy sostituirebbe l'altro sito;
    - `domain`: dominio principale senza `https://`, es. `www.rossi.it`;
-   - `email.sender`: mittente su un sottodominio dedicato, es. `noreply@mail.rossi.it` ([passo 9](#9-email-brevo));
+   - `email.sender`: nome e indirizzo del mittente, su un sottodominio dedicato, es. `noreply@mail.rossi.it` ([passo 9](#9-email-brevo));
    - `themeColor`: colore della barra del browser sul telefono;
    - `mediaDomain`: dominio delle immagini, es. `media.rossi.it` ([passo 8](#bucket-delle-immagini)). Compilandolo ora, le immagini non si vedono finché non le pubblichi: puoi lasciarlo per dopo.
 2. `wrangler.jsonc`, in tutti e tre i blocchi (locale, `production`, `preview`):
@@ -133,7 +133,7 @@ yarn dev                               # http://localhost:3000
 
 - **Homepage** (`app/pages/index.vue`) e **pagina di errore** (`app/error.vue`) sono segnaposto: vanno rifatte. Nella homepage deve comparire la partita IVA. Per la pagina di errore leggi prima [come funziona il 404](PAGINE-STATICHE.md#pagina-404).
 - **Footer** di ogni pagina: partita IVA, link a privacy, cookie policy, note legali e accessibilità (`useLegalLink('privacy')`).
-- **Test da adattare**: `test/e2e/placeholder-pages.spec.ts` descrive la homepage segnaposto. Riscrivilo per quella vera. `test/e2e/static-site.spec.ts` si aspetta che la pagina di errore abbia un `<main>` con il titolo, un `<h1>` e il link alla homepage: se la struttura cambia adatta i selettori. Se cambi gli indirizzi della pagina contatti, aggiornali anche lì e in `test/output/static-pages.test.ts`.
+- **Test da adattare**: `test/e2e/placeholder-pages.spec.ts` descrive la homepage segnaposto. Riscrivilo per quella vera. `test/e2e/static-site.spec.ts` si aspetta che la pagina di errore abbia un `<main>` con il titolo, un `<h1>` e il link alla homepage: se la struttura cambia adatta i selettori. Gli indirizzi della pagina contatti (`/it/contatti`, `/en/contact`) conviene non cambiarli: sono scritti lì, in `test/output/static-pages.test.ts` e in diversi test della base.
 - **Telefono prima di tutto**: [MOBILE.md](MOBILE.md).
 - **Vecchi indirizzi** di un sito che si rifà: [redirect](PAGINE-STATICHE.md#redirect), così chi li ha salvati e i motori di ricerca trovano le pagine nuove.
 
@@ -141,7 +141,7 @@ yarn dev                               # http://localhost:3000
 
 1. Crea le quattro pagine dichiarate in `legalPages` (`site/site.ts`) partendo dalle bozze: [legal-templates](legal-templates/README.md#creare-una-pagina). **Il build resta bloccato finché ne manca una**, in entrambe le lingue.
 2. Se cambi un percorso, cambialo sia nella pagina sia in `legalPages`.
-3. Apri ogni pagina e leggila. Se usi un componente per lingua, controlla il nome in `.nuxt/components.d.ts`: Nuxt toglie le parole ripetute, quindi `app/components/legal/LegalNoticeIt.vue` si usa come `<LegalNoticeIt>`. Con il nome sbagliato il build riesce ma la pagina esce **vuota**; se ne accorge solo `yarn test:e2e`.
+3. Apri ogni pagina e leggila. Se usi un componente per lingua, controlla il nome in `.nuxt/components.d.ts`: Nuxt toglie le parole ripetute, quindi `app/components/legal/LegalNoticeIt.vue` si usa come `<LegalNoticeIt>`. Con il nome sbagliato il build riesce ma la pagina esce **vuota**. `yarn test:e2e` se ne accorge solo se nel componente c'è anche il titolo `<h1>`: per questo le pagine vanno aperte.
 4. **[Tu]** Fai leggere i testi al legale o al DPO, e fatti confermare i tempi di conservazione. Nessun `{{…}}`, `[DA COMPLETARE]` o `[DA VERIFICARE]` deve restare nel sito.
 
 ## 6. Cookie

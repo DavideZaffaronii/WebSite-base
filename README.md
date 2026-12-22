@@ -2,7 +2,7 @@
 
 Template per **siti vetrina**: pagine statiche in Nuxt 4 su Cloudflare Workers, in italiano e inglese, con form di contatto, protezione dagli abusi, consenso ai cookie, immagini su Cloudflare R2 e documentazione legale. Senza account né database.
 
-- **Ogni pagina è un file** creato al build: gratuito, senza limiti di visite, visibile anche se il Worker non risponde. Il Worker riceve solo gli invii del form ([come funziona](docs/PAGINE-STATICHE.md)).
+- **Ogni pagina è un file** creato al build: gratuito, senza limiti di visite, visibile anche se il Worker non risponde. Il Worker serve solo agli endpoint, come il form di contatto, e risponde ai bot che chiedono indirizzi inesistenti ([come funziona](docs/PAGINE-STATICHE.md)).
 - **Niente grafica**: homepage, contatti e pagina di errore sono segnaposto senza stile, da costruire per ogni cliente.
 - Deriva da `web-base`, la base comune con `WebApp-base` (web app con account e database), e ne riceve gli aggiornamenti: [docs/BASE-COMUNE.md](docs/BASE-COMUNE.md).
 
@@ -96,7 +96,7 @@ ALLOW_EXAMPLE_DATA=true yarn build
 
 `yarn dev` è comodo ma crea le pagine a ogni visita, invece di usare i file del build, e non esegue il Worker. In particolare:
 
-- **le pagine non sono statiche**: un errore di prerender, un link rotto o una pagina irraggiungibile si vedono solo con `yarn build`; il 404 statico e i redirect solo con `yarn preview`;
+- **le pagine non sono statiche**: un errore di prerender, un link rotto o una pagina irraggiungibile si vedono solo con `yarn build`; il 404 statico e i redirect eseguiti da Cloudflare (`_redirects`) solo con `yarn preview`;
 - **i limiti anti-abuso stanno in memoria**: stessa logica, ma si azzerano a ogni riavvio. L'emulazione usata da Nuxt non supporta i Durable Object definiti nello stesso Worker né il binding Rate Limiting, quindi il controllo delle raffiche è spento;
 - **le intestazioni di sicurezza e la CSP non sono attive**.
 

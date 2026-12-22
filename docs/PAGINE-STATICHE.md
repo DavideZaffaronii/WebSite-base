@@ -8,7 +8,7 @@ In un sito vetrina ogni pagina è un file creato da `yarn build`. Cloudflare lo 
 
 - **Tutte le pagine di `app/pages/` diventano file**, in ogni lingua: sia quelle raggiunte da un link, sia quelle che nessuno collega. Non c'è un elenco da aggiornare.
 - **Le pagine con un parametro** (`app/pages/blog/[slug].vue`) diventano file solo per gli indirizzi che il build conosce: quelli collegati da un'altra pagina e quelli scritti in `nitro.prerender.routes` (`nuxt.config.ts`). Senza nessun indirizzo il build si ferma, se il browser non potrebbe aprirle. Vedi [sotto](#pagine-con-un-parametro).
-- **Un link interno che porta a una pagina inesistente ferma il build.** Unica eccezione: le pagine legali dichiarate in `site/site.ts` ma non ancora create, e solo con `ALLOW_EXAMPLE_DATA=true`. Senza quella variabile il build si ferma già prima, perché mancano.
+- **Un link interno che porta a una pagina inesistente ferma il build.** Vale per i link alle pagine, non per quelli a un file con un'estensione (`/listino.pdf`, `/vecchia.html`), che il build non segue. Unica eccezione: le pagine legali dichiarate in `site/site.ts` ma non ancora create, e solo con `ALLOW_EXAMPLE_DATA=true`. Senza quella variabile il build si ferma già prima, perché mancano.
 - **Il build si ferma anche se una pagina resta senza file** e il browser non potrebbe aprirla ([sotto](#rendere-dinamica-una-pagina)).
 - Vengono creati i 404 (`/404.html`, `/it/404.html`, `/en/404.html`), la sitemap e `_redirects`.
 
@@ -127,7 +127,7 @@ Un'intera sezione si sposta con una riga sola: `'/blog/**': { redirect: { to: '/
 
 Oppure, per elenchi lunghi, un file `public/_redirects` con una riga per indirizzo (`/chi-siamo.html /it/chi-siamo 301`). Il build unisce le due fonti in `_redirects`, che Cloudflare esegue senza il Worker. A parità di indirizzo vale la riga di `public/_redirects`.
 
-Per un indirizzo con un redirect il build non crea nessun file, e un link interno che lo usa non ferma il build: funziona, con un passaggio in più. Meglio correggere il link.
+Per un indirizzo con un redirect di `routeRules` il build non crea nessun file, e un link interno che lo usa non ferma il build: funziona, con un passaggio in più. Meglio correggere il link. Un vecchio indirizzo scritto solo in `public/_redirects` il build invece non lo conosce: un link interno che lo usa lo ferma, come ogni link rotto.
 
 ## Come sono fatti i test
 
