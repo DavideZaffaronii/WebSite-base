@@ -18,6 +18,21 @@ const expectLimited = async (response: APIResponse) => {
   expect(Number(response.headers()['retry-after'])).toBeGreaterThan(0)
 }
 
+/**
+ * Il limite delle raffiche conta per minuto di orologio, in Wrangler come su Cloudflare: richieste a
+ * cavallo di due minuti finiscono in due conteggi e possono non superarlo mai. Se succede la misura non
+ * vale e si ripete da capo; `send` deve usare un IP nuovo a ogni chiamata.
+ */
+async function withinOneWindow<T>(send: () => Promise<T>): Promise<T> {
+  const currentWindow = () => Math.floor(Date.now() / (limits.burst.periodSeconds * 1000))
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const before = currentWindow()
+    const result = await send()
+    if (currentWindow() === before) return result
+  }
+  throw new Error('Le richieste non stanno in una sola finestra: il Worker è troppo lento')
+}
+
 test('un invio valido via HTTP arriva a destinazione', async ({ request }) => {
   const email = randomEmail()
   await expectReply(await submitContact(request, { contact: { email } }), 200, SUCCESS)
@@ -103,14 +118,16 @@ test.describe('ALTCHA', () => {
 
   // L'aumento della difficoltà è verificato in test/unit/abuse/protected-handler.test.ts
   test('chiederne molte di seguito fa scattare il limite delle raffiche', async ({ request }) => {
-    const ip = randomIp()
-    const statuses: number[] = []
-    for (let index = 0; index <= limits.burst.limit; index++) {
-      const reply = await postJson(request, '/api/challenge', { purpose: 'contact' }, { ip })
-      statuses.push(reply.status())
-    }
-    expect(statuses.at(0)).toBe(200)
-    expect(statuses.at(-1)).toBe(429)
+    const statuses = await withinOneWindow(async () => {
+      const ip = randomIp()
+      const received: number[] = []
+      for (let index = 0; index <= limits.burst.limit; index++) {
+        const reply = await postJson(request, '/api/challenge', { purpose: 'contact' }, { ip })
+        received.push(reply.status())
+      }
+      return received
+    })
+    expect(statuses).toEqual([...Array<number>(limits.burst.limit).fill(200), 429])
   })
 })
 
@@ -213,33 +230,37 @@ test.describe('limiti', () => {
   test('raffiche: oltre 20 richieste al minuto dallo stesso IP, 429 immediato', async ({
     request,
   }) => {
-    const ip = randomIp()
-    const replies = await Promise.all(
-      Array.from({ length: 40 }, () => postJson(request, '/api/consent', {}, { ip })),
-    )
+    const replies = await withinOneWindow(() => {
+      const ip = randomIp()
+      return Promise.all(
+        Array.from({ length: 40 }, () => postJson(request, '/api/consent', {}, { ip })),
+      )
+    })
     const limited = replies.filter((reply) => reply.status() === 429)
-    expect(limited.length).toBeGreaterThanOrEqual(15)
+    expect(limited).toHaveLength(40 - limits.burst.limit)
     await expectLimited(limited[0]!)
   })
 
   test('raffiche: scrivere lo stesso indirizzo in altri modi non crea contatori nuovi', async ({
     request,
   }) => {
-    const ip = randomIp()
     // /api/%63onsent, /api/c%6Fnsent…: per il sito sono tutti /api/consent
     const encode = (letter: string) => `%${letter.charCodeAt(0).toString(16)}`
     const paths = [...'consent'].map(
       (letter, index, all) =>
         `/api/${all.map((other, i) => (i === index ? encode(letter) : other)).join('')}`,
     )
-    const replies = await Promise.all(
-      Array.from({ length: 42 }, (_, index) =>
-        postJson(request, paths[index % paths.length]!, {}, { ip }),
-      ),
-    )
+    const replies = await withinOneWindow(() => {
+      const ip = randomIp()
+      return Promise.all(
+        Array.from({ length: 42 }, (_, index) =>
+          postJson(request, paths[index % paths.length]!, {}, { ip }),
+        ),
+      )
+    })
     const statuses = replies.map((reply) => reply.status())
     expect(statuses).not.toContain(404)
-    expect(statuses.filter((status) => status === 429).length).toBeGreaterThanOrEqual(15)
+    expect(statuses.filter((status) => status === 429)).toHaveLength(42 - limits.burst.limit)
   })
 
   // `quota-timeout` tiene fermo l'archivio per 60 secondi e poi lo lascia rispondere: senza il limite di
