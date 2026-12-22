@@ -15,6 +15,9 @@ export default defineConfig({
           alias: {
             '#site-server': resolve('test/helpers/site-server.ts'),
             '#disposable-domains': resolve('test/helpers/disposable-domains.ts'),
+            // Ingresso generato da Nitro e classi Durable Object: servono a server/worker-entry.ts
+            '#preset-entry': resolve('test/helpers/preset-entry.ts'),
+            '#durable-objects': resolve('test/helpers/durable-objects.ts'),
             '#site': resolve('site'),
           },
         },

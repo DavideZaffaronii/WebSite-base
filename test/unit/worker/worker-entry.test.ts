@@ -1,0 +1,167 @@
+/** Ingresso del Worker: i controlli fatti prima che la richiesta arrivi a Nuxt. */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import worker from '../../../server/worker-entry.ts'
+import { forwarded } from '../../helpers/preset-entry.ts'
+import { limits, securityHeaders } from '../../helpers/site-server.ts'
+import { TEST_SECRETS } from '../../helpers/worker.ts'
+
+const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+const logs = () =>
+  warn.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, string>)
+beforeEach(() => {
+  warn.mockClear()
+  forwarded.length = 0
+})
+
+const IP = '203.0.113.7'
+const burstLimiter = (success = true) => ({ limit: vi.fn(() => Promise.resolve({ success })) })
+
+function createEnv(overrides: Record<string, unknown> = {}) {
+  return {
+    APP_ENV: 'development',
+    EMAIL_PROVIDER: 'mailpit',
+    BURST_LIMITER: burstLimiter(),
+    ...TEST_SECRETS,
+    ...overrides,
+  }
+}
+
+interface CallOptions {
+  method?: string
+  path?: string
+  headers?: Record<string, string>
+  body?: BodyInit
+}
+
+function call(env: Record<string, unknown>, options: CallOptions = {}) {
+  const { method = 'POST', path = '/api/contact', headers = {}, body = '{"a":1}' } = options
+  const hasBody = method !== 'GET'
+  const request = new Request(`http://localhost:8787${path}`, {
+    method,
+    headers: {
+      ...(hasBody && { Origin: 'http://localhost:8787', 'Content-Type': 'application/json' }),
+      'CF-Connecting-IP': IP,
+      ...headers,
+    },
+    ...(hasBody && { body, duplex: 'half' }),
+  } as RequestInit)
+  const context = { waitUntil: () => undefined, passThroughOnException: () => undefined }
+  return worker.fetch(request, env as never, context as never)
+}
+
+const errorOf = async (response: Response) => [response.status, await response.json()]
+
+describe('richieste che modificano dati', () => {
+  it('una richiesta valida arriva a Nuxt con il suo contenuto, dopo il conteggio delle raffiche', async () => {
+    const env = createEnv()
+    const response = await call(env)
+    expect(response.status).toBe(200)
+    expect(forwarded).toEqual([{ method: 'POST', path: '/api/contact', body: '{"a":1}' }])
+    expect(env.BURST_LIMITER.limit).toHaveBeenCalledExactlyOnceWith({ key: `${IP}|/api/contact` })
+  })
+
+  it.each([
+    ['manca', undefined],
+    ['non risponde', { limit: vi.fn(() => Promise.reject(new Error('binding non disponibile'))) }],
+  ])('se il contatore delle raffiche %s la richiesta si ferma con 503', async (_, binding) => {
+    const response = await call(createEnv({ BURST_LIMITER: binding }))
+    expect(await errorOf(response)).toEqual([503, { error: 'unavailable' }])
+    expect(response.headers.has('Retry-After')).toBe(true)
+    expect(forwarded).toEqual([])
+    expect(logs().map(({ reason }) => reason)).toEqual(['burst:unavailable'])
+  })
+
+  it('oltre il limite delle raffiche risponde 429 senza arrivare a Nuxt', async () => {
+    const response = await call(createEnv({ BURST_LIMITER: burstLimiter(false) }))
+    expect(await errorOf(response)).toEqual([429, { error: 'rate_limited' }])
+    expect(response.headers.get('Retry-After')).toBe(String(limits.burst.periodSeconds))
+    expect(forwarded).toEqual([])
+  })
+
+  it('senza CF-Connecting-IP non conta su una chiave comune: rifiuta', async () => {
+    const env = createEnv()
+    const response = await call(env, {
+      headers: { 'CF-Connecting-IP': '', 'X-Forwarded-For': IP },
+    })
+    expect(response.status).toBe(429)
+    expect(env.BURST_LIMITER.limit).not.toHaveBeenCalled()
+    expect(forwarded).toEqual([])
+  })
+
+  it('origine e tipo di contenuto si controllano prima di contare e di leggere', async () => {
+    const env = createEnv()
+    const foreign = await call(env, { headers: { Origin: 'https://altro.example' } })
+    expect(await errorOf(foreign)).toEqual([403, { error: 'invalid' }])
+    const form = await call(env, {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    })
+    expect(await errorOf(form)).toEqual([415, { error: 'invalid' }])
+    expect(env.BURST_LIMITER.limit).not.toHaveBeenCalled()
+    expect(forwarded).toEqual([])
+  })
+
+  it('un body oltre il massimo viene rifiutato anche se la dimensione non è dichiarata', async () => {
+    const { maxBodyBytes } = limits.request.endpoints['/api/contact']!
+    const chunk = new Uint8Array(8192).fill(120)
+    let sent = 0
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += chunk.byteLength
+        controller.enqueue(chunk)
+      },
+    })
+    const response = await call(createEnv(), { body: stream })
+    expect(await errorOf(response)).toEqual([413, { error: 'invalid' }])
+    expect(forwarded).toEqual([])
+    // La lettura si ferma subito dopo il massimo, non a fine stream (che qui non finisce mai)
+    expect(sent).toBeLessThan(maxBodyBytes + 10 * chunk.byteLength)
+  })
+
+  it('con una configurazione non valida gli invii si fermano, il sito resta visibile', async () => {
+    const env = createEnv({ ALTCHA_HMAC_KEY: undefined })
+    expect(await errorOf(await call(env))).toEqual([503, { error: 'unavailable' }])
+    expect(forwarded).toEqual([])
+    expect(logs()).toContainEqual({ event: 'config_error', detail: 'ALTCHA_HMAC_KEY' })
+    expect((await call(env, { method: 'GET', path: '/it' })).status).toBe(200)
+  })
+
+  it('nei log il percorso scelto da chi chiama compare solo se è un endpoint dichiarato', async () => {
+    const headers = { Origin: 'https://altro.example' }
+    await call(createEnv(), { path: '/api/mario.rossi@posta.test', headers })
+    await call(createEnv(), { path: '/api/contact', headers })
+    expect(logs().map(({ purpose }) => purpose)).toEqual(['altro', '/api/contact'])
+    expect(JSON.stringify(logs())).not.toContain(IP)
+  })
+})
+
+describe('ogni risposta', () => {
+  it('le letture passano senza contare le raffiche', async () => {
+    const env = createEnv()
+    expect((await call(env, { method: 'GET', path: '/it' })).status).toBe(200)
+    expect(env.BURST_LIMITER.limit).not.toHaveBeenCalled()
+    expect(forwarded).toEqual([{ method: 'GET', path: '/it', body: '' }])
+  })
+
+  it('ha le intestazioni di sicurezza, anche quando la richiesta è rifiutata', async () => {
+    const accepted = await call(createEnv())
+    const rejected = await call(createEnv(), { headers: { Origin: 'https://altro.example' } })
+    for (const response of [accepted, rejected]) {
+      for (const [name, value] of Object.entries(securityHeaders)) {
+        expect(response.headers.get(name), name).toBe(value)
+      }
+      expect(response.headers.get('Content-Security-Policy')).toContain("default-src 'self'")
+      expect(response.headers.get('Cache-Control')).toBe('no-store')
+      expect(response.headers.has('Access-Control-Allow-Origin')).toBe(false)
+    }
+  })
+
+  it.each(['PROPFIND', 'OPTIONS'])(
+    'rifiuta il metodo %s senza intestazioni CORS',
+    async (method) => {
+      const response = await call(createEnv(), { method })
+      expect(await errorOf(response)).toEqual([405, { error: 'invalid' }])
+      expect(response.headers.has('Access-Control-Allow-Origin')).toBe(false)
+      expect(forwarded).toEqual([])
+    },
+  )
+})
