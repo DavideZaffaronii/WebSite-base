@@ -58,6 +58,15 @@ describe('pagine', () => {
   })
 })
 
+it('ogni pagina di una lingua ha un titolo diverso', () => {
+  for (const locale of site.locales) {
+    const titles = pages
+      .filter(({ path }) => path.split('/')[1] === locale)
+      .map(({ html }) => /<title>([^<]+)/.exec(html)![1])
+    expect(titles).toEqual([...new Set(titles)])
+  }
+})
+
 describe('sitemap', () => {
   const entries = sitemapEntries()
 
@@ -101,7 +110,9 @@ describe('CSP dei file statici', () => {
       .filter((file) => file.endsWith('.html'))
       .flatMap((file) =>
         [...readOutput(file).matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)]
-          .filter(([, tag = '']) => !/\ssrc=/.test(tag) && !/type="application\/json"/.test(tag))
+          .filter(
+            ([, tag = '']) => !/\ssrc=/.test(tag) && !/type="application\/(?:ld\+)?json"/.test(tag),
+          )
           .map(([, , code = '']) => ({ file, code })),
       )
     expect(new Set(scripts.map(({ file }) => file)).size).toBeGreaterThan(NOT_FOUND_FILES.length)

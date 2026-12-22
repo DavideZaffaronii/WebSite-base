@@ -114,6 +114,21 @@ yarn dev                               # http://localhost:3000
 
   I testi vanno in `i18n/locales/it/project.json` e `i18n/locales/en/project.json`, con le stesse chiavi. Titolo e descrizione sono obbligatori: un test li pretende. La pagina diventa da sola un file statico ed entra nella sitemap ([PAGINE-STATICHE.md](PAGINE-STATICHE.md)).
 
+- **Titoli e descrizioni segnaposto**: in `project.json` di ogni lingua riscrivi `home.title`, `home.description`, `contact.title` e `contact.description`. Una chiave uguale a quella di `base.json` la sostituisce. Se te ne dimentichi, su Google il sito si chiama "Pagina segnaposto".
+- **Anteprima nei social e nelle chat**: in `app/app.vue`, una volta per tutte le pagine. L'immagine va in `public/`, 1200×630 pixel, e l'indirizzo deve essere completo:
+
+  ```ts
+  useSeoMeta({
+    titleTemplate: (title) => (title ? `${title} · ${site.projectName}` : site.projectName),
+    ogSiteName: site.projectName,
+    ogType: 'website',
+    ogImage: `https://${site.domain}/anteprima.png`,
+    twitterCard: 'summary_large_image',
+  })
+  ```
+
+  Titolo e descrizione dell'anteprima si aggiungono in ogni pagina, con `ogTitle` e `ogDescription` accanto a `title` e `description`.
+
 - **Homepage** (`app/pages/index.vue`) e **pagina di errore** (`app/error.vue`) sono segnaposto: vanno rifatte. Nella homepage deve comparire la partita IVA. Per la pagina di errore leggi prima [come funziona il 404](PAGINE-STATICHE.md#pagina-404).
 - **Footer** di ogni pagina: partita IVA, link a privacy, cookie policy, note legali e accessibilità (`useLegalLink('privacy')`).
 - **Test da adattare**: `test/e2e/placeholder-pages.spec.ts` descrive la homepage segnaposto. Riscrivilo per quella vera.

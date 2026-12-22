@@ -119,7 +119,9 @@ routeRules: {
 },
 ```
 
-oppure, per elenchi lunghi, un file `public/_redirects` con una riga per indirizzo (`/chi-siamo.html /it/chi-siamo 301`). Il build unisce le due fonti in `_redirects`, che Cloudflare esegue senza il Worker. A parità di indirizzo vale la riga di `public/_redirects`.
+Scrivi sempre lo stato: `301` dice ai motori di ricerca che lo spostamento è definitivo, mentre con la forma breve `redirect: '/it/chi-siamo'` è temporaneo (`307`).
+
+Oppure, per elenchi lunghi, un file `public/_redirects` con una riga per indirizzo (`/chi-siamo.html /it/chi-siamo 301`). Il build unisce le due fonti in `_redirects`, che Cloudflare esegue senza il Worker. A parità di indirizzo vale la riga di `public/_redirects`.
 
 ## Come sono fatti i test
 
