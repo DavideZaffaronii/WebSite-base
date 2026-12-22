@@ -102,6 +102,23 @@ describe('blocchi', () => {
     expect(reasons().at(-1)).toBe('altcha:replay')
   })
 
+  it('il token del form vale solo con la challenge con cui è arrivato', async () => {
+    const { submit, prepare } = contactClient(handler)
+    const old = await prepare()
+    expect(await submit({ envelope: old })).toMatchObject(OK)
+    // Cinque secondi dopo: challenge nuova, risolta e inviata subito con il token di prima, che
+    // da solo risulterebbe abbastanza vecchio da superare il tempo minimo di compilazione
+    const fresh = await prepare(5000)
+    const mixed = { altcha: fresh.altcha, formToken: old.formToken }
+    expect(await submit({ envelope: mixed, offsetMs: 5000 })).toMatchObject(INVALID)
+    expect(reasons().at(-1)).toBe('form:signature')
+    // Con il suo token la stessa fretta si vede
+    const hasty = await prepare(5000)
+    expect(await submit({ envelope: hasty, offsetMs: 5000 })).toMatchObject(INVALID)
+    expect(reasons().at(-1)).toBe('form:too_fast')
+    expect(network.sent).toHaveLength(1)
+  })
+
   it('honeypot e spam evidente ricevono un successo finto, senza email', async () => {
     const { submit } = contactClient(handler)
     expect(await submit({ envelope: { referral: 'https://spam.test' } })).toMatchObject(OK)

@@ -106,11 +106,12 @@ describe('difficoltà adattiva', () => {
 
 describe('token del form', () => {
   const form = limits.form
-  const verify = (token: string | undefined, at: number, purpose = 'contact') =>
-    verifyFormToken(token, SECRET, purpose, form, at)
+  const NONCE = 'a'.repeat(32)
+  const verify = (token: string | undefined, at: number, purpose = 'contact', nonce = NONCE) =>
+    verifyFormToken(token, SECRET, purpose, nonce, form, at)
 
   it('rifiuta gli invii troppo veloci e i token scaduti', async () => {
-    const token = await issueFormToken(SECRET, 'contact', now)
+    const token = await issueFormToken(SECRET, 'contact', NONCE, now)
     expect(await verify(token, now + form.minSeconds * 1000 - 1)).toMatchObject({
       reason: 'too_fast',
     })
@@ -122,11 +123,18 @@ describe('token del form', () => {
   })
 
   it('rifiuta un token mancante, di un altro form o con l’ora modificata', async () => {
-    const token = await issueFormToken(SECRET, 'contact', now)
+    const token = await issueFormToken(SECRET, 'contact', NONCE, now)
     const [, signature] = token.split('.')
     expect(await verify(undefined, now)).toMatchObject({ reason: 'missing' })
     expect(await verify(token, now + 5000, 'register')).toMatchObject({ reason: 'signature' })
     expect(await verify(`${now - 60_000}.${signature}`, now)).toMatchObject({ reason: 'signature' })
     expect(await verify('x', now)).toMatchObject({ reason: 'signature' })
+  })
+
+  it('vale solo con la challenge con cui è stato creato', async () => {
+    const token = await issueFormToken(SECRET, 'contact', NONCE, now)
+    const other = 'b'.repeat(32)
+    expect(await verify(token, now + 5000, 'contact', other)).toMatchObject({ reason: 'signature' })
+    expect(await verify(token, now + 5000, 'contact', '')).toMatchObject({ reason: 'signature' })
   })
 })

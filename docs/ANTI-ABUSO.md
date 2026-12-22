@@ -13,7 +13,7 @@ Dal più economico al più costoso. Se uno blocca la richiesta, i successivi non
 | 2   | Raffiche: 20 richieste al minuto per IP e per endpoint. Veloce ma approssimato, separato per ogni data center | binding `BURST_LIMITER`         | `429`                                    |
 | 3   | Quote precise: per IP, per email, totale giornaliero di email. Uguali in tutto il mondo                       | Durable Object `Limiter`        | `429`; `503` per il tetto di email       |
 | 4   | ALTCHA: il dispositivo risolve un piccolo calcolo. Vale una volta, 10 minuti, per un solo endpoint            | `abuse/altcha.ts`               | `400`                                    |
-| 5   | Campo trappola, tempo minimo di compilazione (3 secondi), token del form                                      | endpoint, `abuse/form-token.ts` | successo finto o `400`                   |
+| 5   | Campo trappola, tempo minimo di compilazione (3 secondi), token del form legato alla sua challenge ALTCHA     | endpoint, `abuse/form-token.ts` | successo finto o `400`                   |
 | 6   | Contenuto: lunghezze, caratteri, link, dominio email che può ricevere posta                                   | schema, `abuse/email-domain.ts` | `400`; successo finto se è spam evidente |
 | 7   | Email sicura: mittente e destinatario fissi, testo sempre come testo, niente a capo nei campi                 | `server/utils/email/`           | —                                        |
 
@@ -118,7 +118,7 @@ Quelli `enforce…` interrompono la richiesta con la risposta generica; gli altr
 | `enforceQuota(nome, chi, risposta?)`, `consume(…)` | Quote. `chi` è `guard.ip`, `{ email }` oppure `{ key: 'account:123' }`                  |
 | `lockStatus`, `recordFailure`, `clearFailures`     | Blocco temporaneo dopo troppi fallimenti, es. login                                     |
 | `enforceAltcha(payload)`, `checkAltcha(payload)`   | Verifica anti-bot. Per chiederla solo a volte: controlla prima `lockStatus` o `consume` |
-| `enforceFormToken(token)`                          | Tempo minimo e scadenza del form                                                        |
+| `enforceFormToken(token)`                          | Tempo minimo e scadenza del form. Solo dopo ALTCHA: il token vale con quella soluzione  |
 | `enforceEmailDomain(email)`                        | Il dominio può ricevere posta? Fa una richiesta DNS: sempre dopo ALTCHA e quote         |
 | `claimOnce(ambito, id, secondi)`                   | Vero solo la prima volta: evita doppioni, es. eventi di un webhook                      |
 

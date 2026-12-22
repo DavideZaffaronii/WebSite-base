@@ -45,6 +45,8 @@ export class AbuseGuard {
   readonly ip: Subject
   readonly #options: GuardOptions
   readonly #store: QuotaStore
+  /** Nonce della soluzione ALTCHA accettata in questa richiesta: a quella è legato il token del form */
+  #altchaNonce: string | null = null
 
   constructor(options: GuardOptions) {
     this.#options = options
@@ -133,10 +135,8 @@ export class AbuseGuard {
     const level = selectLevel({ perIp: byIp.used, perPurpose: byPurpose.used }, limits.altcha)
     const secret = this.#options.env.ALTCHA_HMAC_KEY
     const now = this.now()
-    const [challenge, formToken] = await Promise.all([
-      issueChallenge(secret, purpose, level, limits.altcha, now),
-      issueFormToken(secret, purpose, now),
-    ])
+    const challenge = await issueChallenge(secret, purpose, level, limits.altcha, now)
+    const formToken = await issueFormToken(secret, purpose, challenge.parameters.nonce, now)
     return { challenge, formToken }
   }
 
@@ -153,7 +153,9 @@ export class AbuseGuard {
       result.nonce,
       result.remainingSeconds,
     )
-    return isFirstUse ? result : { valid: false, reason: 'replay' }
+    if (!isFirstUse) return { valid: false, reason: 'replay' }
+    this.#altchaNonce = result.nonce
+    return result
   }
 
   async enforceAltcha(payload: string | undefined): Promise<void> {
@@ -161,9 +163,19 @@ export class AbuseGuard {
     if (!result.valid) throw new AbuseRejection(`altcha:${result.reason}`, 'invalid')
   }
 
+  /** Va chiamato dopo `enforceAltcha`: il token vale solo con la soluzione arrivata insieme. */
   async enforceFormToken(token: string | undefined): Promise<void> {
+    const nonce = this.#altchaNonce
+    if (nonce === null) throw new AbuseRejection('form:no_altcha', 'invalid')
     const secret = this.#options.env.ALTCHA_HMAC_KEY
-    const result = await verifyFormToken(token, secret, this.purpose, limits.form, this.now())
+    const result = await verifyFormToken(
+      token,
+      secret,
+      this.purpose,
+      nonce,
+      limits.form,
+      this.now(),
+    )
     if (!result.valid) throw new AbuseRejection(`form:${result.reason}`, 'invalid')
   }
 

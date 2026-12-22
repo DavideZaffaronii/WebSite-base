@@ -293,6 +293,23 @@ describe('challenge ALTCHA', () => {
     },
   )
 
+  it('il token del form non si accetta da solo: serve la soluzione arrivata con lui', async () => {
+    const tokenOnly = protect(async ({ guard, readJson }) => {
+      const { formToken } = await readJson(z.object({ formToken: z.string() }))
+      await guard.enforceFormToken(formToken)
+      return SUCCESS
+    })
+    const env = createTestEnv()
+    const { body } = await serve(challengeHandler, env).post({ body: { purpose: 'contact' } })
+    const { formToken } = body as { formToken: string }
+    const reply = await serve(tokenOnly, env).post({
+      body: { formToken },
+      headers: { 'x-test-clock-offset': '5000' },
+    })
+    expect(reply).toMatchObject({ status: 400, body: { error: 'invalid' } })
+    expect(logs().map(({ reason }) => reason)).toEqual(['form:no_altcha'])
+  })
+
   it('oltre 30 richieste in 10 minuti dallo stesso IP risponde 429', async () => {
     const app = serve(challengeHandler)
     const request = () => app.post({ body: { purpose: 'contact' } }).then(({ status }) => status)

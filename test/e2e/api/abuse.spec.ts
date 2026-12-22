@@ -133,6 +133,17 @@ test.describe('contenuto', () => {
     await expectInvalid(await submitContact(request, { envelope }))
   })
 
+  test('token del form di un invio precedente con una ALTCHA nuova: rifiutato', async ({
+    request,
+  }) => {
+    const old = await getProof(request)
+    await expectReply(await submitContact(request, { envelope: old }), 200, SUCCESS)
+    // Il token di prima ha già l'età giusta: senza il legame con la challenge passerebbe subito
+    const fresh = await getProof(request, { offsetMs: 5000 })
+    const envelope = { altcha: fresh.altcha, formToken: old.formToken }
+    await expectInvalid(await submitContact(request, { envelope }))
+  })
+
   for (const [label, contact] of [
     ['header injection nel nome', { name: 'Anna\r\nBcc: vittima@altro.test' }],
     ['header injection nell’email', { email: 'anna@posta.test\r\nBcc: vittima@altro.test' }],
