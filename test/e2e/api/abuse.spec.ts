@@ -2,7 +2,7 @@ import { request as httpRequest } from 'node:http'
 import type { APIResponse } from '@playwright/test'
 import { limits } from '../../../site/limits.ts'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
-import { SUCCESS, getProof, postJson, submitContact } from '../support/contact.ts'
+import { SUCCESS, TYPING_MS, getProof, postJson, submitContact } from '../support/contact.ts'
 import { expect, randomEmail, randomIp, test } from '../support/fixtures.ts'
 import { mailpitHeaders, mailpitMessagesFrom } from '../support/mail.ts'
 
@@ -145,9 +145,12 @@ test.describe('contenuto', () => {
   })
 
   test('invio troppo veloce: rifiutato', async ({ request }) => {
-    // submitContact aggiunge 5 secondi: qui l'orologio della challenge è avanti di altrettanto
-    const envelope = await getProof(request, { offsetMs: 5000 })
-    await expectInvalid(await submitContact(request, { envelope }))
+    const envelope = await getProof(request)
+    // L'orologio dell'invio torna all'istante scritto nel token: il tempo speso a risolvere la prova,
+    // che su un computer lento supera da solo il minimo, non conta come tempo di compilazione
+    const issuedAt = Number(envelope.formToken.split('.')[0])
+    const offsetMs = issuedAt - Date.now() - TYPING_MS
+    await expectInvalid(await submitContact(request, { envelope, offsetMs }))
   })
 
   test('token del form di un invio precedente con una ALTCHA nuova: rifiutato', async ({

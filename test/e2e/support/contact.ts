@@ -6,7 +6,7 @@ import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { CLOCK_HEADER, TIME_LIMITS, randomEmail, randomIp } from './fixtures.ts'
 
 /** Tempo minimo di compilazione, simulato spostando l'orologio tra challenge e invio */
-const TYPING_MS = 5000
+export const TYPING_MS = 5000
 
 // `type` e non `interface`: si può passare come Record<string, unknown>
 export type Proof = { altcha: string; formToken: string }
