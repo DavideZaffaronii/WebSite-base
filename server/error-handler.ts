@@ -11,6 +11,7 @@ import { describeError, describePath } from './utils/http/describe-error'
 export default defineNitroErrorHandler(async (error, event, { defaultHandler }) => {
   if (error.unhandled || error.fatal) {
     const path = describePath(event.path)
+    // eslint-disable-next-line no-console -- campi propri (percorso, tipo, punti del codice), già senza dati della richiesta
     console.error(JSON.stringify({ event: 'server_error', path, ...describeError(error) }))
   }
   const silentHandler: typeof defaultHandler = (cause, target, options) =>

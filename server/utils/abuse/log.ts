@@ -128,5 +128,6 @@ const escapeSeparator = (separator: string) =>
  */
 export function logEvent(event: LogEvent): void {
   const line = JSON.stringify(allowedFields(event) ?? { event: UNDECLARED_LOG_EVENT })
+  // eslint-disable-next-line no-console -- è il punto d'uscita dei log: tutti gli altri passano di qui
   console.warn(line.replace(LINE_SEPARATORS, escapeSeparator))
 }

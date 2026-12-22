@@ -142,6 +142,8 @@ Restano validi raffiche, dimensione massima e quota per IP. Un servizio esterno 
 
 Il codice di un progetto scrive nei log solo con `logEvent()`, che accetta un elenco chiuso di nomi e di campi: un dato personale non ci finisce per distrazione. Un progetto aggiunge i propri **nomi**, mai campi.
 
+`yarn lint` lo fa rispettare: in `server/`, `app/` e `shared/` un `console.warn()` o un `console.error()` diretto è un errore, perché tutto ciò che il Worker scrive con `console` finisce nei log di Cloudflare, anche dal codice di `app/` quando la pagina è renderizzata sul server. Un'eccezione vera si dichiara sulla riga, con il motivo: `// eslint-disable-next-line no-console -- <motivo>`. Nella base sono tre: `logEvent()` stesso, il gestore degli errori (`server_error`) e il provider email `console`, che esiste solo in locale.
+
 **1. Dichiara il nome** in `site/log-events.ts`, che è un file del progetto:
 
 ```ts
