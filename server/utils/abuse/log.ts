@@ -82,7 +82,7 @@ function allowedFields(event: unknown): Record<string, unknown> | null {
         return safe === undefined ? [] : [[field, safe]]
       }),
     )
-    return 'event' in line ? line : null
+    return Object.hasOwn(line, 'event') ? line : null
   } catch {
     // Un getter o un Proxy che lancia un errore: nemmeno il suo messaggio va nei log
     return null

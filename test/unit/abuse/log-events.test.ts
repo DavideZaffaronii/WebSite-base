@@ -169,6 +169,17 @@ describe('ciò che i tipi non vedono si ferma a runtime', () => {
     expect(() => logUnchecked(event)).not.toThrow()
     expect(lines()).toEqual(['{"event":"undeclared_event"}'])
   })
+
+  it('un nome ereditato da Object.prototype non vale come nome dell’evento', () => {
+    const prototype = Object.prototype as { event?: string }
+    prototype.event = 'email_error'
+    try {
+      logUnchecked({ detail: 'mario@posta.test' })
+    } finally {
+      delete prototype.event
+    }
+    expect(lines()).toEqual(['{"event":"undeclared_event"}'])
+  })
 })
 
 // Prove di tipo: le verifica `yarn typecheck`, che fallisce anche se un errore atteso non c'è più.
