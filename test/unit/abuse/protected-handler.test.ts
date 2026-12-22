@@ -319,6 +319,30 @@ describe('archivio delle quote che non risponde', () => {
     expect((await reply).status).toBe(503)
     expect(logs()).toEqual([{ event: 'quota_store_error', purpose: 'contact', detail: 'timeout' }])
   })
+
+  it('in produzione nessuna intestazione allunga il limite', async () => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    // Qui i guasti simulati non esistono: è l'archivio a non rispondere mai
+    const { namespace } = fakeNamespace(() => new Promise<never>(() => undefined))
+    const production = {
+      APP_ENV: 'production',
+      EMAIL_PROVIDER: 'brevo',
+      BREVO_API_KEY: 'x',
+      TEST_HOOKS: undefined,
+      LIMITER: namespace,
+    }
+    const handler = protect(({ guard }) => guard.enforceQuota('contactPerIp', guard.ip))
+    const reply = serve(handler, createTestEnv(production)).post({
+      headers: { 'x-test-time-limit-factor': '5' },
+    })
+    while (vi.getTimerCount() === 0) await new Promise((resolve) => setImmediate(resolve))
+    await vi.advanceTimersByTimeAsync(timeoutMs - 1)
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(vi.getTimerCount()).toBe(0)
+    expect((await reply).status).toBe(503)
+    expect(logs()).toEqual([{ event: 'quota_store_error', purpose: 'contact', detail: 'timeout' }])
+  })
 })
 
 describe('challenge ALTCHA', () => {
