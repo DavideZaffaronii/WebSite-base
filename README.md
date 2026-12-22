@@ -1,27 +1,39 @@
-# web-base
+# WebSite-base
 
-Base comune dei template web: **Nuxt 4 su Cloudflare Workers**, multilingua (IT/EN), con form di contatto, invio email, protezione dagli abusi, consenso ai cookie, immagini su Cloudflare R2 e documentazione legale.
+Template per **siti vetrina**: pagine statiche in Nuxt 4 su Cloudflare Workers, in italiano e inglese, con form di contatto, protezione dagli abusi, consenso ai cookie, immagini su Cloudflare R2 e documentazione legale. Senza account né database.
 
-> **Non si usa direttamente per un progetto.** Da qui derivano due template, che ricevono gli aggiornamenti con `git merge`:
->
-> - **`WebSite-base`**: siti vetrina, pagine statiche, senza account
-> - **`WebApp-base`**: web app con account, login e database
->
-> Un progetto nuovo parte da uno di questi due. Come funziona la derivazione: [docs/BASE-COMUNE.md](docs/BASE-COMUNE.md).
+- **Ogni pagina è un file** creato al build: gratuito, senza limiti di visite, visibile anche se il Worker non risponde. Il Worker riceve solo gli invii del form ([come funziona](docs/PAGINE-STATICHE.md)).
+- **Niente grafica**: homepage, contatti e pagina di errore sono segnaposto senza stile, da costruire per ogni cliente.
+- Deriva da `web-base`, la base comune con `WebApp-base` (web app con account e database), e ne riceve gli aggiornamenti: [docs/BASE-COMUNE.md](docs/BASE-COMUNE.md).
 
-La base contiene logica e configurazione, **non la grafica**: le uniche pagine sono una homepage segnaposto, la pagina di errore e una pagina contatti di riferimento, tutte senza stile.
+## Creare un nuovo sito
+
+Guida completa, dai dati del cliente alla pubblicazione: **[docs/NUOVO-SITO.md](docs/NUOVO-SITO.md)**. Pubblicazione su Cloudflare: **[docs/DEPLOY.md](docs/DEPLOY.md)**.
+
+La prima scelta è come copiare il template:
+
+- **Clone, con il template tenuto come remote** (consigliato): il sito conserva la storia del template e ne riceve le correzioni con `git merge`, come fa questa repo con la base.
+
+  ```sh
+  git clone <indirizzo di WebSite-base> sito-cliente && cd sito-cliente
+  git remote rename origin template
+  git remote set-url --push template NESSUNA    # impedisce di pubblicare per sbaglio sul template
+  git remote add origin <indirizzo della repository del sito>
+  ```
+
+- **"Use this template"** su GitHub: più rapido, ma la repository nasce **senza storia**. `git merge` non può portare le correzioni del template: andrebbero ricopiate a mano, sito per sito.
 
 ## Stack
 
-| Ambito        | Strumenti                                                          |
-| ------------- | ------------------------------------------------------------------ |
-| Applicazione  | Nuxt 4, Vue 3, TypeScript, Tailwind CSS 4, Zod                     |
-| Lingue, SEO   | @nuxtjs/i18n (`/it/`, `/en/`), @nuxtjs/sitemap, @nuxtjs/robots     |
-| Hosting       | Cloudflare Workers con static assets, Durable Object, R2, Wrangler |
-| Immagini      | @nuxt/image con varianti già pronte, sharp (solo sul computer)     |
-| Form ed email | ALTCHA, Brevo in produzione, Mailpit in locale                     |
-| Cookie        | vanilla-cookieconsent                                              |
-| Qualità       | ESLint, Prettier, Vitest, Playwright, gitleaks, lefthook           |
+| Ambito        | Strumenti                                                      |
+| ------------- | -------------------------------------------------------------- |
+| Applicazione  | Nuxt 4, Vue 3, TypeScript, Tailwind CSS 4, Zod                 |
+| Lingue, SEO   | @nuxtjs/i18n (`/it/`, `/en/`), @nuxtjs/sitemap, @nuxtjs/robots |
+| Hosting       | Cloudflare: file statici, Worker, Durable Object, R2, Wrangler |
+| Immagini      | @nuxt/image con varianti già pronte, sharp (solo sul computer) |
+| Form ed email | ALTCHA, Brevo in produzione, Mailpit in locale                 |
+| Cookie        | vanilla-cookieconsent                                          |
+| Qualità       | ESLint, Prettier, Vitest, Playwright, gitleaks, lefthook       |
 
 Tutto open source e gratuito, oppure nei piani gratuiti di Cloudflare e Brevo.
 
@@ -80,14 +92,15 @@ Nessun segreto va scritto a mano: `yarn setup:dev` li genera senza mostrarli. Pe
 ALLOW_EXAMPLE_DATA=true yarn build
 ```
 
-## Differenze tra `yarn dev` e il Worker vero
+## Differenze tra `yarn dev` e il sito vero
 
-`yarn dev` è comodo ma non esegue il Worker. In particolare:
+`yarn dev` è comodo ma crea le pagine a ogni visita, invece di usare i file del build, e non esegue il Worker. In particolare:
 
+- **le pagine non sono statiche**: un errore di prerender, un link rotto o una pagina irraggiungibile si vedono solo con `yarn build`; il 404 statico e i redirect solo con `yarn preview`;
 - **i limiti anti-abuso stanno in memoria**: stessa logica, ma si azzerano a ogni riavvio. L'emulazione usata da Nuxt non supporta i Durable Object definiti nello stesso Worker né il binding Rate Limiting, quindi il controllo delle raffiche è spento;
 - **le intestazioni di sicurezza e la CSP non sono attive**.
 
-Prima di considerare finita una modifica a endpoint, script o intestazioni, provala con `yarn build` e `yarn preview`, oppure con `yarn test:e2e`.
+Prima di considerare finita una modifica a pagine, endpoint, script o intestazioni, provala con `yarn build` e `yarn preview`, oppure con `yarn test:e2e`.
 
 ## Porte
 
@@ -132,6 +145,8 @@ WRANGLER_PORT=8887 WRANGLER_INSPECTOR_PORT=9329 MAILPIT_HTTP_PORT=8125 \
 
 | File                                                    | Quando serve                                                       |
 | ------------------------------------------------------- | ------------------------------------------------------------------ |
+| [docs/NUOVO-SITO.md](docs/NUOVO-SITO.md)                | Tutti i passi per un nuovo cliente                                 |
+| [docs/PAGINE-STATICHE.md](docs/PAGINE-STATICHE.md)      | Prerender, 404, redirect; aggiungere una pagina dinamica           |
 | [AGENTS.md](AGENTS.md)                                  | Regole per chi sviluppa, persona o AI                              |
 | [docs/BASE-COMUNE.md](docs/BASE-COMUNE.md)              | Cosa appartiene alla base e come aggiornare le repo derivate       |
 | [docs/DEPLOY.md](docs/DEPLOY.md)                        | Pubblicazione su Cloudflare, passo per passo                       |

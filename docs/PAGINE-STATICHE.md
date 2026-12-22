@@ -1,0 +1,111 @@
+# Pagine statiche
+
+In un sito vetrina ogni pagina è un file creato da `yarn build`. Cloudflare lo serve da solo: è gratis, senza limiti di richieste, e funziona anche se il Worker non risponde. Il Worker esiste solo per gli endpoint, come il form di contatto.
+
+> **Verificato solo in locale.** Tutto ciò che questa pagina dice sulle risposte è provato da test eseguiti con Wrangler sul computer (`test/output/routing.test.ts`, `test/e2e/api/static-routing.spec.ts`). Su Cloudflare va confermato dopo il primo deploy, con i comandi in [DEPLOY.md](DEPLOY.md#verifica-delle-pagine-statiche).
+
+## Cosa succede durante il build
+
+- **Tutte le pagine di `app/pages/` diventano file**, in ogni lingua: sia quelle raggiunte da un link, sia quelle che nessuno collega. Non c'è un elenco da aggiornare.
+- **Le pagine con un parametro** (`app/pages/blog/[slug].vue`) diventano file solo per gli indirizzi che il build conosce: quelli collegati da un'altra pagina e quelli scritti in `nitro.prerender.routes` (`nuxt.config.ts`).
+- **Un link interno che porta a una pagina inesistente ferma il build.** Unica eccezione: le pagine legali dichiarate in `site/site.ts` ma non ancora create, e solo con `ALLOW_EXAMPLE_DATA=true`. Senza quella variabile il build si ferma già prima, perché mancano.
+- **Il build si ferma anche se una pagina resta senza file** e il browser non potrebbe aprirla ([sotto](#rendere-dinamica-una-pagina)).
+- Vengono creati i 404 (`/404.html`, `/it/404.html`, `/en/404.html`), la sitemap e `_redirects`.
+
+Se una pagina non riesce a diventare un file perché legge qualcosa che al build non c'è (la data di oggi, l'indirizzo di chi visita, un parametro dopo `?`), quella parte va calcolata nel browser, dentro `onMounted()`.
+
+## Chi risponde
+
+Configurazione del template: `"not_found_handling": "404-page"` in `wrangler.jsonc`, senza `run_worker_first`.
+
+| Richiesta                                                                   | Risposta                                                | Conta nella quota del Worker |
+| --------------------------------------------------------------------------- | ------------------------------------------------------- | ---------------------------- |
+| Una pagina, `/`, `robots.txt`, sitemap, favicon, un file di `/_nuxt/`       | Il file, `200`                                          | No                           |
+| `/it/`, `/it.html`                                                          | `307` verso `/it`                                       | No                           |
+| `/sitemap.xml`                                                              | `307` verso `/sitemap_index.xml`                        | No                           |
+| Pagina inesistente **aperta dal browser**                                   | Il 404 statico, nella lingua dell'indirizzo             | No                           |
+| Pagina inesistente chiesta da un **bot** o da uno script (`/wp-login.php`…) | `404` creato dal Worker                                 | **Sì**                       |
+| `/api/…` chiamato da una pagina con `$fetch`                                | Il Worker                                               | **Sì**                       |
+| `/api/…` **aperto dal browser** (link, form HTML classico)                  | Il 404 statico; `405` se è un `POST`. **Mai il Worker** | No                           |
+| Un file di `/_nuxt/` che non c'è, chiesto da una pagina                     | `404` del Worker con `no-store`: non resta in cache     | **Sì**                       |
+
+"Aperto dal browser" vuol dire con l'intestazione `Sec-Fetch-Mode: navigate`, che i browser aggiungono quando si apre un indirizzo o si segue un link. I bot di solito non la mandano: per questo consumano un po' di quota. Non è una protezione e non serve a esserlo: chi vuole esaurire la quota di proposito può farlo comunque ([ANTI-ABUSO.md](ANTI-ABUSO.md#cosa-questi-controlli-non-fermano)). Le pagine restano visibili anche a quota finita.
+
+### L'alternativa: `run_worker_first`
+
+Si può indicare a Cloudflare quali indirizzi vanno al Worker, e solo quelli:
+
+```jsonc
+"not_found_handling": "404-page",
+"run_worker_first": ["/api/*", "/_media/*"],
+```
+
+|                                             | Template: solo `404-page` | Con `run_worker_first`                                      |
+| ------------------------------------------- | ------------------------- | ----------------------------------------------------------- |
+| Bot su indirizzi inesistenti                | Invocano il Worker        | Ricevono il 404 statico, gratis                             |
+| `/api/…` aperto dal browser                 | 404 statico               | Arriva al Worker                                            |
+| File di `/_nuxt/` che non c'è               | `no-store`                | 404 con `max-age=31536000, immutable`: **un anno in cache** |
+| `/_media/…` (immagini in locale e nei test) | Arriva al Worker          | Solo se è nell'elenco: altrimenti in locale non si caricano |
+| Pagina dinamica                             | Serve `"none"` (sotto)    | Va aggiunta all'elenco, una riga per lingua                 |
+
+Il template non la usa per la terza riga. Quando si pubblica, i file di `/_nuxt/` cambiano nome: chi ha ancora aperta la versione precedente può chiederne uno che non c'è più. Se poi si torna indietro con `wrangler rollback` quel file esiste di nuovo, ma il suo browser continuerebbe a usare il 404 salvato e il sito gli resterebbe rotto. Inoltre un test della base (`test/e2e/api/headers.spec.ts`) pretende `no-store`, e con questa opzione fallisce.
+
+## Rendere dinamica una pagina
+
+Serve solo se il contenuto cambia a ogni visita e non si può caricare nel browser dopo l'apertura.
+
+1. In `nuxt.config.ts`, un percorso per lingua:
+
+   ```ts
+   routeRules: {
+     '/it/disponibilita': { prerender: false },
+     '/en/availability': { prerender: false },
+   },
+   ```
+
+2. In `wrangler.jsonc`: `"not_found_handling": "none"`.
+
+**Il passo 2 è obbligatorio.** Con `404-page` Cloudflare risponde con il 404 statico a chi apre un indirizzo senza file, senza chiedere al Worker: la pagina funzionerebbe con uno script e non nel browser. Il build se ne accorge e si ferma, con l'elenco delle pagine.
+
+Cosa cambia:
+
+- ogni visita a quella pagina conta nella quota del Worker (100.000 richieste al giorno nel piano gratuito, per tutto l'account), e a quota finita la pagina non si apre;
+- anche tutte le pagine inesistenti le crea il Worker, quindi contano;
+- le altre pagine restano file, gratuite come prima;
+- i test che descrivono il 404 statico (`test/output/routing.test.ts`, `test/e2e/static-site.spec.ts`, `test/e2e/api/static-routing.spec.ts`) vanno adattati alla scelta, perché verificano la configurazione del template.
+
+## Aggiungere un endpoint
+
+**Chiamato da una pagina** con `$fetch`: un file in `server/api/` e una voce in `site/limits.ts` ([ANTI-ABUSO.md](ANTI-ABUSO.md#proteggere-un-nuovo-endpoint)). Le pagine restano statiche. Ogni chiamata conta nella quota.
+
+**Aperto dal browser**: il link di conferma in un'email, il ritorno da un pagamento o da un accesso esterno, un form HTML classico. Con la configurazione del template **riceve il 404 statico** e **nessun controllo del build se ne accorge**: il build conosce le pagine, non sa come verrà usato un endpoint. Due strade:
+
+1. **Una pagina statica che chiama l'endpoint** (consigliata). Il link porta a `/it/conferma?codice=…`, una pagina normale che nel browser legge il codice e lo manda all'endpoint con `$fetch` in `POST`. Non cambia nessuna configurazione. In più, i programmi di posta che aprono i link in anticipo non confermano nulla al posto della persona, perché l'azione parte solo dalla pagina: meglio ancora dopo la pressione di un pulsante.
+2. **`"not_found_handling": "none"`**, con gli effetti descritti sopra. È obbligata quando è un servizio esterno a decidere come si torna sul sito, per esempio con un `POST` da un'altra pagina.
+
+In entrambi i casi aggiungi un test e2e che apra il link **con il browser** (`page.goto`): una richiesta fatta da uno script arriva al Worker e non vedrebbe il problema.
+
+## Pagina 404
+
+- **Con una lingua nell'indirizzo** (`/it/…`): il 404 di quella lingua, qualunque siano il browser e la lingua salvata.
+- **Senza** (`/qualcosa`): i testi di tutte le lingue insieme. Il file è uno solo per tutti: sceglierne una in base al browser vorrebbe dire cambiare il testo sotto gli occhi di chi legge.
+
+La grafica si fa in `app/error.vue`. I testi arrivano da `useErrorPage()`, che restituisce `versions`: una voce oppure una per lingua, da mostrare **tutte**. Non sostituirlo con `useI18n()`: la lingua seguirebbe il browser e Vue segnalerebbe un errore in console a ogni visita. Vale anche per ciò che si aggiunge alla pagina, per esempio un menu.
+
+I file dei 404 rispondono anche al proprio indirizzo (`/404`, `/it/404`) con stato `200`, perché per Cloudflare sono file come gli altri. Contengono `noindex`, non sono nella sitemap e nessuna pagina li collega.
+
+## Redirect
+
+Per i vecchi indirizzi di un sito che si rifà, in `nuxt.config.ts`:
+
+```ts
+routeRules: {
+  '/chi-siamo.html': { redirect: { to: '/it/chi-siamo', statusCode: 301 } },
+},
+```
+
+oppure, per elenchi lunghi, un file `public/_redirects` con una riga per indirizzo (`/chi-siamo.html /it/chi-siamo 301`). Il build unisce le due fonti in `_redirects`, che Cloudflare esegue senza il Worker. A parità di indirizzo vale la riga di `public/_redirects`.
+
+## Come sono fatti i test
+
+`test/helpers/spy-worker.ts` avvia Wrangler con i file veri e `wrangler.jsonc`, ma al posto del Worker del sito mette una "spia" che risponde a tutto con un'intestazione riconoscibile. Così si sa con certezza quali richieste invocano il Worker. La spia viene scritta in `.wrangler/` quando partono i test: non fa parte del build e il codice del sito non sa che esiste.

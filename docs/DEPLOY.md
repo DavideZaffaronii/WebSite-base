@@ -240,3 +240,45 @@ Restano nella UE, per configurazione, le immagini (bucket R2) e i contatori anti
 ## Passi del progetto
 
 Nella base non ce ne sono. Le repo derivate aggiungono qui i propri (database, altri bucket, attività pianificate).
+
+### Verifica delle pagine statiche
+
+Da fare dopo il primo deploy e ogni volta che cambia `assets` in `wrangler.jsonc`. Le regole descritte in [PAGINE-STATICHE.md](PAGINE-STATICHE.md#chi-risponde) sono provate **solo con Wrangler in locale**: questi comandi le confermano su Cloudflare. Non inviano nulla e non servono credenziali.
+
+Copia nel terminale, con il dominio vero:
+
+```sh
+SITO=https://www.azienda.example
+prova() { curl -s -o /dev/null -D - "$@" | tr -d '\r' | grep -iE '^(HTTP|location|etag|cache-control)'; }
+```
+
+`etag` è il segno di un file: le risposte create dal Worker non ce l'hanno.
+
+| #   | Comando                                                         | Risultato atteso                                   |
+| --- | --------------------------------------------------------------- | -------------------------------------------------- |
+| 1   | `prova $SITO/it`                                                | `200`, con `etag`                                  |
+| 2   | `prova $SITO/`                                                  | `200`, con `etag`                                  |
+| 3   | `prova $SITO/it/`                                               | `307`, `location: /it`                             |
+| 4   | `prova $SITO/favicon.ico`                                       | `200`, con `etag`                                  |
+| 5   | `prova $SITO/sitemap.xml`                                       | `307`, `location: /sitemap_index.xml`              |
+| 6   | `prova -H 'Sec-Fetch-Mode: navigate' $SITO/it/prova-404`        | `404`, con `etag`: il file, senza Worker           |
+| 7   | `prova $SITO/it/prova-404`                                      | `404`, **senza** `etag`: risponde il Worker        |
+| 8   | `prova -H 'Sec-Fetch-Mode: navigate' $SITO/api/contact`         | `404`, con `etag`                                  |
+| 9   | `prova -X POST -H 'Sec-Fetch-Mode: navigate' $SITO/api/contact` | `405`                                              |
+| 10  | `prova $SITO/_nuxt/prova-404.js`                                | `404`, `cache-control: no-store`, **senza** `etag` |
+
+Le lingue del 404 e le intestazioni di sicurezza:
+
+```sh
+curl -s -H 'Sec-Fetch-Mode: navigate' $SITO/en/prova-404 | grep -o '<title>[^<]*'    # Page not found
+curl -s -H 'Sec-Fetch-Mode: navigate' $SITO/prova-404 | grep -o '<title>[^<]*'       # tutte le lingue
+curl -s -o /dev/null -D - -H 'Sec-Fetch-Mode: navigate' $SITO/it/prova-404 | grep -ic '^content-security-policy'    # 1
+```
+
+Se un risultato è diverso:
+
+- **6 senza `etag`**: Cloudflare non sta usando il 404 statico. Il sito funziona lo stesso, ma ogni pagina inesistente conta nella quota.
+- **7 o 10 con `etag`**: le richieste dei bot non arrivano al Worker. Per la quota è meglio; per la riga 10 controlla `cache-control`, perché un `404` con `immutable` resterebbe un anno nella cache dei browser.
+- **1 o 2 senza `etag`**: controlla che nella dashboard non sia attiva una funzione che riscrive le pagine ([passo 10](#10-impostazioni-del-dominio)).
+
+In ogni caso annota il risultato e correggi [PAGINE-STATICHE.md](PAGINE-STATICHE.md).

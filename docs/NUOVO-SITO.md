@@ -1,0 +1,232 @@
+# Creare un nuovo sito
+
+Lista completa per ogni nuovo cliente, dall'inizio alla pubblicazione. I passi sono in ordine: quelli più avanti hanno bisogno dei precedenti.
+
+- **[Tu]**: lo fa il titolare o chi gestisce gli account. Un agente AI prepara tutto il resto e si ferma ([AGENTS.md](../AGENTS.md#quando-fermarsi-e-chiedere)).
+- **Password, chiavi e token non si scrivono mai in chat**, né a una persona né a un agente AI. Dove serve inserirne uno c'è il comando che lo chiede direttamente a te.
+- Tempi da mettere in conto: il dominio può impiegare fino a un giorno per diventare attivo, i testi legali vanno fatti leggere a un professionista. Inizia da quelli.
+
+## Cosa serve prima di iniziare
+
+- [ ] Visura camerale recente, email, PEC e telefono del cliente
+- [ ] Accesso al pannello di chi ha venduto il dominio
+- [ ] Logo, colori, font (con licenza) e immagini con i relativi diritti
+- [ ] Testi in italiano e in inglese
+- [ ] Una casella email che riceverà i messaggi del form
+- [ ] Un professionista (legale o DPO) che leggerà i testi legali
+- [ ] Un password manager, ad esempio [Bitwarden](https://bitwarden.com)
+
+## 1. Creare la repository
+
+Ci sono due strade. **Usa la prima** se vuoi che il sito riceva le correzioni fatte al template in futuro.
+
+|                                            | Clone con il template come remote | "Use this template" di GitHub           |
+| ------------------------------------------ | --------------------------------- | --------------------------------------- |
+| Storia del template                        | Conservata                        | Assente: si parte da un solo commit     |
+| Aggiornamenti dal template con `git merge` | **Sì**                            | No: ogni correzione va ricopiata a mano |
+| Adatta a                                   | Siti da mantenere nel tempo       | Prove, siti che non verranno aggiornati |
+
+### Con il clone (consigliato)
+
+1. **[Tu]** Su [github.com/new](https://github.com/new) crea una repository **privata** e **vuota**: nome del sito, nessuna spunta su README, `.gitignore` o licenza.
+2. **[Tu]** Nel terminale, nella cartella in cui tieni i progetti. **Non** una cartella sincronizzata con iCloud, Dropbox o simili (sul Mac spesso lo sono Scrivania e Documenti): i file di `node_modules` si rovinano.
+
+   ```sh
+   git clone <indirizzo di WebSite-base> sito-cliente
+   cd sito-cliente
+   git remote rename origin template
+   git remote set-url --push template NESSUNA    # impedisce di pubblicare per sbaglio sul template
+   git remote add origin <indirizzo della repository nuova>
+   git push -u origin main
+   ```
+
+   L'indirizzo di una repository si copia dal pulsante verde **Code** della sua pagina su GitHub.
+
+Per ricevere gli aggiornamenti, con l'albero git pulito:
+
+```sh
+git fetch template
+git merge template/main
+yarn install
+yarn lint && yarn typecheck && yarn test && yarn test:e2e
+```
+
+Come risolvere i conflitti: [BASE-COMUNE.md](BASE-COMUNE.md#aggiornare-una-derivata). Sono pochi se si modificano solo i file di progetto elencati lì.
+
+### Con "Use this template"
+
+**[Tu]** Pagina di `WebSite-base` su GitHub → **Use this template** → **Create a new repository** → privata. Poi `git clone` della repository nuova.
+
+### Primo avvio
+
+Strumenti da installare una volta sola: [README.md](../README.md#primo-avvio). Poi:
+
+```sh
+yarn install
+yarn setup:dev                         # segreti di sviluppo casuali e immagini di prova
+yarn playwright install chromium       # il browser dei test, la prima volta
+mailpit                                # in un secondo terminale: le email di prova
+yarn dev                               # http://localhost:3000
+```
+
+## 2. Nome del Worker e dati del sito
+
+1. `site/site.ts`:
+   - `projectName`: nome che compare nel sito;
+   - `workerName`: nome del Worker su Cloudflare, in minuscolo con trattini, es. `rossi-sito`. **Diverso da quello di ogni altro sito dello stesso account**: con lo stesso nome il deploy sostituirebbe l'altro sito;
+   - `domain`: dominio principale senza `https://`, es. `www.rossi.it`;
+   - `email.sender`: mittente su un sottodominio dedicato, es. `noreply@mail.rossi.it` ([passo 9](#9-email-brevo));
+   - `themeColor`: colore della barra del browser sul telefono;
+   - `mediaDomain`: dominio delle immagini, es. `media.rossi.it` ([passo 8](#bucket-delle-immagini)). Compilandolo ora, le immagini non si vedono finché non le pubblichi: puoi lasciarlo per dopo.
+2. `wrangler.jsonc`, in tutti e tre i blocchi (locale, `production`, `preview`):
+   - `name`: `rossi-sito-local`, `rossi-sito`, `rossi-sito-preview`;
+   - `bucket_name`: es. `rossi-sito-media-local`, `rossi-sito-media`, `rossi-sito-media-preview`;
+   - `namespace_id` di `ratelimits`: numeri **mai usati da altri siti dello stesso account**, es. 2000, 2001 e 2002 per il secondo sito. Con lo stesso numero due siti condividerebbero i contatori;
+   - `routes` di `production`: il valore di `domain`.
+3. `package.json`: `name` e `description`. Poi `yarn install`, che aggiorna `yarn.lock`.
+4. `yarn setup:dev` ricrea le immagini di prova nel bucket locale con il nome nuovo.
+5. `yarn lint` controlla che `site/` e `wrangler.jsonc` coincidano.
+
+## 3. Dati aziendali
+
+`site/company.ts`: sostituisci **tutti** i dati di esempio, copiandoli dalla visura, e imposta `isExample: false`. I campi obbligatori dipendono dalla forma giuridica; se ne manca uno o la partita IVA è sbagliata, il build dice quale. Dove vanno mostrati: [CHECKLIST-LEGALE.md](CHECKLIST-LEGALE.md#informazioni-obbligatorie).
+
+## 4. Pagine e grafica
+
+- **Colori, font e raggi**: solo in `app/assets/css/main.css`, blocco `@theme`. I font vanno in `public/fonts/` come `.woff2`, mai da Google Fonts o altri siti.
+- **Favicon**: `public/favicon.ico` è un quadrato grigio provvisorio. **Sostituiscilo con quello del cliente**, con lo stesso nome: è l'icona che si vede nella scheda del browser e nei risultati di ricerca. Se lo togli, ogni visita consuma una richiesta del Worker.
+- **Pagine**: un file in `app/pages/`, sempre con i due percorsi:
+
+  ```vue
+  <script setup lang="ts">
+  definePageMeta({ i18n: { paths: { it: '/servizi', en: '/services' } } })
+
+  const { t } = useI18n()
+  useSeoMeta({ title: () => t('services.title'), description: () => t('services.description') })
+  </script>
+
+  <template>
+    <main>
+      <h1>{{ t('services.title') }}</h1>
+    </main>
+  </template>
+  ```
+
+  I testi vanno in `i18n/locales/it/project.json` e `i18n/locales/en/project.json`, con le stesse chiavi. Titolo e descrizione sono obbligatori: un test li pretende. La pagina diventa da sola un file statico ed entra nella sitemap ([PAGINE-STATICHE.md](PAGINE-STATICHE.md)).
+
+- **Homepage** (`app/pages/index.vue`) e **pagina di errore** (`app/error.vue`) sono segnaposto: vanno rifatte. Nella homepage deve comparire la partita IVA. Per la pagina di errore leggi prima [come funziona il 404](PAGINE-STATICHE.md#pagina-404).
+- **Footer** di ogni pagina: partita IVA, link a privacy, cookie policy, note legali e accessibilità (`useLegalLink('privacy')`).
+- **Test da adattare**: `test/e2e/placeholder-pages.spec.ts` descrive la homepage segnaposto. Riscrivilo per quella vera.
+- **Telefono prima di tutto**: [MOBILE.md](MOBILE.md).
+- **Vecchi indirizzi** di un sito che si rifà: [redirect](PAGINE-STATICHE.md#redirect), così chi li ha salvati e i motori di ricerca trovano le pagine nuove.
+
+## 5. Testi legali
+
+1. Crea le quattro pagine dichiarate in `legalPages` (`site/site.ts`) partendo dalle bozze: [legal-templates](legal-templates/README.md#creare-una-pagina). **Il build resta bloccato finché ne manca una**, in entrambe le lingue.
+2. Se cambi un percorso, cambialo sia nella pagina sia in `legalPages`.
+3. **[Tu]** Fai leggere i testi al legale o al DPO, e fatti confermare i tempi di conservazione. Nessun `{{…}}`, `[DA COMPLETARE]` o `[DA VERIFICARE]` deve restare nel sito.
+
+## 6. Cookie
+
+Con i soli cookie tecnici non c'è banner e non devi fare nulla. Se il cliente vuole statistiche, mappe, video o chat, per **ognuno** segui [COOKIE.md](COOKIE.md#aggiungere-un-servizio-di-terze-parti): dichiarazione in `site/site.ts`, cookie in `site/cookies.ts` con testi IT/EN, caricamento solo dopo il consenso, link "Preferenze cookie" in ogni pagina, informative aggiornate.
+
+## 7. Immagini
+
+1. Metti gli originali in `media/` (git la ignora: tienine una copia altrove).
+2. `yarn media:sync` le prepara e le carica nel bucket **locale**.
+3. In `site/media.json` scrivi `alt` in italiano e in inglese, oppure `"decorative": true`.
+4. Si mostrano solo con `<MediaImage>`.
+5. Togli da `site/media.json` l'immagine `esempio` quando nessuna pagina la usa più.
+
+Dettagli: [IMMAGINI.md](IMMAGINI.md#aggiungere-unimmagine).
+
+## 8. Cloudflare
+
+### Account e dominio
+
+**[Tu]** Account, verifica in due passaggi, dominio e _nameserver_: [DEPLOY.md, passo 1](DEPLOY.md#1-account-e-dominio). Prima di cambiare i _nameserver_ controlla che i record della posta del cliente siano stati copiati, altrimenti le sue email smettono di arrivare. Poi collega il computer: [passo 3](DEPLOY.md#3-accesso-dal-computer).
+
+### Bucket delle immagini
+
+1. **[Tu]** Crea il bucket con il nome scritto nel blocco `production` di `wrangler.jsonc`. La giurisdizione UE si sceglie solo adesso, non si può cambiare dopo:
+
+   ```sh
+   npx wrangler r2 bucket create <nome-bucket> --jurisdiction eu
+   ```
+
+   La prima volta R2 va attivato nella dashboard e Cloudflare chiede un metodo di pagamento, anche per restare nella quota gratuita.
+
+2. **[Tu]** Collega il dominio (es. `media.rossi.it`) e aggiungi l'intestazione `nosniff`: [IMMAGINI.md](IMMAGINI.md#bucket-e-dominio).
+3. `site/site.ts`: `mediaDomain: 'media.rossi.it'`. Il build resta bloccato finché manca.
+4. **[Tu]** Crea le credenziali e scrivile in `.env` **con il tuo editor**: [IMMAGINI.md](IMMAGINI.md#credenziali-per-pubblicare).
+5. **[Tu]** Pubblica: `yarn media:sync --remote --dry-run` mostra cosa farebbe, `yarn media:sync --remote` lo fa.
+
+### Token per il deploy da GitHub
+
+**[Tu]** Facoltativo. Se pubblichi dal tuo computer basta `npx wrangler login` e non serve nessun token. Per pubblicare da GitHub: [DEPLOY.md](DEPLOY.md#deploy-da-github-actions-facoltativo), **dopo** il primo deploy a mano.
+
+## 9. Email (Brevo)
+
+**[Tu]** Segui [FORM-CONTATTO.md, "Configurare Brevo"](FORM-CONTATTO.md#configurare-brevo):
+
+1. account intestato al cliente, con verifica in due passaggi. Il limite gratuito (300 email al giorno) è per account: non condividerlo tra clienti;
+2. dominio mittente dedicato (es. `mail.rossi.it`), con i record **DKIM**, **SPF** (se Brevo lo indica) e **DMARC** in Cloudflare → DNS, nuvola grigia;
+3. mittente uguale a `email.sender` di `site/site.ts`;
+4. chiave API limitata alle email transazionali. Brevo la mostra **una volta sola**: inseriscila subito con il comando del [passo 12](#12-segreti-di-produzione);
+5. blocco degli IP sconosciuti **disattivato**, altrimenti nessuna email parte;
+6. contratto sul trattamento dei dati accettato e archiviato.
+
+## 10. Form di contatto
+
+- **Destinatario**: `email.contactRecipient` in `site/site.ts`. Con `null` i messaggi arrivano all'email di `site/company.ts`.
+- **Risposta automatica**: `email.autoReply`, spenta. Decidi con il cliente **dopo** aver letto [i rischi](ANTI-ABUSO.md#risposta-automatica): chiunque potrebbe far arrivare email dal suo dominio a un'altra persona. Nel dubbio lasciala spenta.
+- **Grafica**: parti da `app/pages/contact.vue` e tieni tutti i collegamenti con `useContactForm()` elencati in [FORM-CONTATTO.md](FORM-CONTATTO.md#costruire-la-grafica), compreso l'avviso `<noscript>` con email e telefono. La logica non si copia né si riscrive.
+- Se cambi etichette o struttura, in `test/e2e/contact.spec.ts` e `test/e2e/static-site.spec.ts` adatta **solo** i selettori, mai ciò che il test verifica.
+
+## 11. Protezione dagli abusi
+
+1. `site/limits.ts`: i valori predefiniti vanno bene per un sito piccolo. Cambiali se dallo stesso ufficio o evento scrivono in molti (`contactPerIp`), o se il cliente ha un piano Brevo a pagamento (`email.dailyCap`): [ANTI-ABUSO.md](ANTI-ABUSO.md#regolare-i-limiti).
+2. **[Tu]** Dopo il primo deploy, crea la **regola WAF** su `/api/`: [passi nella dashboard](ANTI-ABUSO.md#regola-waf).
+3. **[Tu]** **Bot Fight Mode**: lascialo spento. Aggiunge alle pagine uno script che la CSP blocca, con un errore in console su ogni pagina. Pro e contro: [ANTI-ABUSO.md](ANTI-ABUSO.md#bot-fight-mode).
+4. Dopo il deploy, [invio di prova](#14-verifica-finale).
+
+## 12. Segreti di produzione
+
+**[Tu]** Sono tre. I comandi li inseriscono direttamente in Cloudflare: le prime due chiavi non compaiono nemmeno sullo schermo, la terza si incolla quando il comando la chiede. **Non incollarla in chat.**
+
+```sh
+openssl rand -base64 32 | npx wrangler secret put ALTCHA_HMAC_KEY --env production
+openssl rand -base64 32 | npx wrangler secret put LOG_HMAC_KEY --env production
+npx wrangler secret put BREVO_API_KEY --env production
+npx wrangler secret list --env production    # mostra i tre nomi, mai i valori
+```
+
+Se un valore finisce per sbaglio in una chat o in un commit: [SEGRETI.md](SEGRETI.md#se-un-segreto-è-stato-esposto).
+
+## 13. Pubblicare
+
+1. In `.github/workflows/ci.yml` togli il blocco `env` con `ALLOW_EXAMPLE_DATA` dal passo "Build": in un sito vero nasconderebbe pagine legali o immagini mancanti.
+2. Controlla tutto, **senza** `ALLOW_EXAMPLE_DATA`:
+
+   ```sh
+   yarn lint && yarn typecheck && yarn test && yarn test:e2e
+   yarn build
+   yarn cf:check
+   ```
+
+   `yarn build` va **dopo** i test: `yarn test:e2e` rifà il build con le immagini locali, che non va pubblicato.
+
+3. **[Tu]** `yarn deploy`. Rifà il build e pubblica; Cloudflare crea il record DNS e il certificato del dominio. Prima elimina, in DNS → Records, un eventuale record con lo stesso nome.
+4. **[Tu]** Impostazioni del dominio: [DEPLOY.md, passo 10](DEPLOY.md#10-impostazioni-del-dominio). Spegni Email Address Obfuscation, Web Analytics e Rocket Loader; crea il redirect dal dominio senza `www`.
+
+## 14. Verifica finale
+
+- [ ] **[Tu]** [Invio di prova](DEPLOY.md#9-invio-di-prova) dal telefono, con la rete mobile: arriva l'email, non nello spam, con SPF, DKIM e DMARC superati; il quarto invio di seguito viene rifiutato
+- [ ] [Verifica delle pagine statiche](DEPLOY.md#verifica-delle-pagine-statiche): i comandi `curl`, con il risultato atteso di ognuno
+- [ ] Il sito aperto da un telefono vero, in entrambe le lingue
+- [ ] Nessun errore nella console del browser, su ogni pagina
+- [ ] Anteprima dei risultati di ricerca: titolo e descrizione giusti in ogni pagina
+- [ ] **[Tu]** Sito registrato su [Google Search Console](https://search.google.com/search-console) e sitemap inviata: `https://<dominio>/sitemap_index.xml`
+- [ ] [CHECKLIST-LEGALE.md](CHECKLIST-LEGALE.md#prima-di-andare-online) completata
+- [ ] **[Tu]** Avviso di consumo per R2: dashboard → Notifications → Add → Usage Based Billing
+- [ ] Al cliente: chi rinnova il dominio, chi riceve i messaggi, per quanto tempo si conservano

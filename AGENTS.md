@@ -91,3 +91,15 @@ All'inizio controlla quali sono disponibili (possono avere il prefisso `ecc:`). 
 ## Regole del progetto
 
 <!-- Le repo derivate aggiungono qui le proprie regole, senza modificare quelle sopra. -->
+
+### Sito vetrina
+
+Questa repo è il template dei siti vetrina: tutte le pagine sono file statici, il Worker serve solo agli endpoint. Come funziona e perché: [docs/PAGINE-STATICHE.md](docs/PAGINE-STATICHE.md). Creare un sito: [docs/NUOVO-SITO.md](docs/NUOVO-SITO.md).
+
+1. **Ogni pagina deve essere prerenderizzabile**: nulla che dipenda da chi visita, dall'ora o da un parametro dopo `?` durante il rendering. Ciò che cambia si calcola nel browser, in `onMounted()`.
+2. **Ogni pagina esiste in italiano e in inglese**, con i due percorsi in `definePageMeta({ i18n: { paths: { it, en } } })`, `title` e `description` propri.
+3. **Non rendere dinamica una pagina senza un motivo**, e mai da soli: ha un costo (quota del Worker) e richiede `"not_found_handling": "none"` in `wrangler.jsonc`. È una decisione del titolare.
+4. **Un endpoint che il browser deve aprire** (link in un'email, ritorno da un servizio esterno, form HTML classico) con la configurazione attuale riceve il 404 statico, e **il build non se ne accorge**. Si fa con una pagina statica che lo chiama con `$fetch`; altrimenti vale la regola 3. Sempre con un test e2e che apre il link con `page.goto` → [docs/PAGINE-STATICHE.md](docs/PAGINE-STATICHE.md#aggiungere-un-endpoint).
+5. **La pagina di errore prende i testi da `useErrorPage()`** e mostra tutte le `versions`. Mai `useI18n()` in `app/error.vue`: la lingua cambierebbe dopo il caricamento.
+6. **I redirect** vanno in `routeRules` o in `public/_redirects`, non in un middleware del server: li esegue Cloudflare, senza Worker.
+7. **Non cambiare `assets` in `wrangler.jsonc`** senza aggiornare `docs/PAGINE-STATICHE.md` e i test che la descrivono (`test/output/routing.test.ts`).
