@@ -25,9 +25,11 @@ export default defineConfig({
           name: 'unit',
           include: ['test/unit/**/*.test.ts'],
           environment: 'node',
-          // Molti test risolvono vere prove ALTCHA: è calcolo, non attesa, e su un computer carico o
-          // in CI supera i 5 secondi predefiniti
-          testTimeout: 30_000,
+          // Molti test risolvono vere prove ALTCHA, elaborano immagini o lanciano processi figli
+          // (`nuxt build`, gli script): è solo calcolo, senza attese né gare. La durata dipende da
+          // quanta CPU lasciano gli altri file: 2 secondi diventano 30 su un computer lento e
+          // carico. Il tempo massimo serve solo a fermare un test bloccato
+          testTimeout: 180_000,
         },
       },
       // Controlli sul build già fatto: li esegue solo `yarn test:e2e`

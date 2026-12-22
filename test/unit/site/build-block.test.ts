@@ -25,7 +25,7 @@ describe('yarn build senza ALLOW_EXAMPLE_DATA', () => {
   it.each([
     ['di norma', {}],
     ['anche con TEST=1, che per Nuxt significa "test"', { TEST: '1' }],
-  ])('fallisce con un messaggio chiaro e non produce output: %s', { timeout: 60_000 }, (_, env) => {
+  ])('fallisce con un messaggio chiaro e non produce output: %s', (_, env) => {
     const result = build(env)
     const output = result.stdout + result.stderr
     rmSync('.nuxt-blocked', { recursive: true, force: true })

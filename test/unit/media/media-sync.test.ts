@@ -208,7 +208,7 @@ describe('--dry-run, --prune e --seed', () => {
 })
 
 describe('archivi', () => {
-  it('bucket locale: carica, elenca ed elimina', { timeout: 30_000 }, async () => {
+  it('bucket locale: carica, elenca ed elimina', async () => {
     const store = await openLocalStore(join(sourceDir, 'stato'), 'prova')
     try {
       await store.put('img/a.webp', Buffer.from('a'), 'image/webp')

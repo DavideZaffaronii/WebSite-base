@@ -278,20 +278,16 @@ describe('challenge ALTCHA', () => {
     return solveAltcha((body as { challenge: Challenge }).challenge)
   }
 
-  it(
-    'una soluzione vale una volta sola, anche con richieste contemporanee',
-    { timeout: 30_000 },
-    async () => {
-      const env = createTestEnv()
-      const altcha = await solve(env)
-      const app = serve(verify, env)
-      const replies = await Promise.all(
-        Array.from({ length: 5 }, () => app.post({ body: { altcha } })),
-      )
-      expect(replies.map(({ status }) => status).sort()).toEqual([200, 400, 400, 400, 400])
-      expect(logs().map(({ reason }) => reason)).toEqual(Array(4).fill('altcha:replay'))
-    },
-  )
+  it('una soluzione vale una volta sola, anche con richieste contemporanee', async () => {
+    const env = createTestEnv()
+    const altcha = await solve(env)
+    const app = serve(verify, env)
+    const replies = await Promise.all(
+      Array.from({ length: 5 }, () => app.post({ body: { altcha } })),
+    )
+    expect(replies.map(({ status }) => status).sort()).toEqual([200, 400, 400, 400, 400])
+    expect(logs().map(({ reason }) => reason)).toEqual(Array(4).fill('altcha:replay'))
+  })
 
   it('il token del form non si accetta da solo: serve la soluzione arrivata con lui', async () => {
     const tokenOnly = protect(async ({ guard, readJson }) => {
@@ -343,7 +339,7 @@ describe('challenge ALTCHA', () => {
     expect(counter).toBeLessThanOrEqual(max)
   }
 
-  it('diventa più difficile quando lo stesso IP ne chiede molte', { timeout: 60_000 }, async () => {
+  it('diventa più difficile quando lo stesso IP ne chiede molte', async () => {
     const app = serve(challengeHandler)
     const ip = '203.0.113.60'
     expectLevel(await difficulty(app, ip), normal)
@@ -357,19 +353,15 @@ describe('challenge ALTCHA', () => {
     expectLevel(await difficulty(app, '203.0.113.61'), normal)
   })
 
-  it(
-    'diventa più difficile per tutti quando le richieste arrivano da molti IP',
-    { timeout: 60_000 },
-    async () => {
-      const app = serve(challengeHandler)
-      const ip = (index: number) => `198.51.${100 + Math.floor(index / 250)}.${index % 250}`
-      await requestMany(59, app, ip)
-      expectLevel(await difficulty(app, '203.0.113.70'), normal)
-      expectLevel(await difficulty(app, '203.0.113.71'), suspicious)
-      await requestMany(239, app, (index) => ip(index + 500))
-      expectLevel(await difficulty(app, '203.0.113.72'), highest)
-    },
-  )
+  it('diventa più difficile per tutti quando le richieste arrivano da molti IP', async () => {
+    const app = serve(challengeHandler)
+    const ip = (index: number) => `198.51.${100 + Math.floor(index / 250)}.${index % 250}`
+    await requestMany(59, app, ip)
+    expectLevel(await difficulty(app, '203.0.113.70'), normal)
+    expectLevel(await difficulty(app, '203.0.113.71'), suspicious)
+    await requestMany(239, app, (index) => ip(index + 500))
+    expectLevel(await difficulty(app, '203.0.113.72'), highest)
+  })
 
   it('rifiuta uno scopo non dichiarato in site/limits.ts', async () => {
     const reply = await serve(challengeHandler).post({ body: { purpose: 'altro' } })
