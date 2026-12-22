@@ -243,7 +243,7 @@ Nella base non ce ne sono. Le repo derivate aggiungono qui i propri (database, a
 
 ### Verifica delle pagine statiche
 
-Da fare dopo il primo deploy e ogni volta che cambia `assets` in `wrangler.jsonc`. Le regole descritte in [PAGINE-STATICHE.md](PAGINE-STATICHE.md#chi-risponde) sono provate **solo con Wrangler in locale**: questi comandi le confermano su Cloudflare. Non inviano nulla e non servono credenziali.
+Da fare dopo il primo deploy e ogni volta che cambia `assets` in `wrangler.jsonc`. Le regole descritte in [PAGINE-STATICHE.md](PAGINE-STATICHE.md#chi-risponde) sono provate **solo con Wrangler in locale**: questi comandi le confermano su Cloudflare. Non inviano email e non servono credenziali: la `POST` della riga 9 è vuota e, se arrivasse al Worker, verrebbe rifiutata.
 
 Copia nel terminale, con il dominio vero:
 
@@ -272,7 +272,9 @@ Le lingue del 404 e le intestazioni di sicurezza:
 ```sh
 curl -s -H 'Sec-Fetch-Mode: navigate' $SITO/en/prova-404 | grep -o '<title>[^<]*'    # Page not found
 curl -s -H 'Sec-Fetch-Mode: navigate' $SITO/prova-404 | grep -o '<title>[^<]*'       # tutte le lingue
-curl -s -o /dev/null -D - -H 'Sec-Fetch-Mode: navigate' $SITO/it/prova-404 | grep -ic '^content-security-policy'    # 1
+for p in /it /it/ /it/prova-404 /favicon.ico /sitemap.xml; do    # 3 per ogni riga
+  echo "$p $(curl -s -o /dev/null -D - -H 'Sec-Fetch-Mode: navigate' $SITO$p | grep -icE '^(content-security-policy|strict-transport-security|x-content-type-options):')"
+done
 ```
 
 Se un risultato è diverso:

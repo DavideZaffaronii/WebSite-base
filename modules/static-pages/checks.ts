@@ -82,6 +82,20 @@ interface RedirectRule {
 export const redirectSources = (rules: Record<string, RedirectRule>) =>
   Object.keys(rules).filter((path) => rules[path]?.redirect)
 
+/** Una riga di `_redirects` è testo separato da spazi: un valore sbagliato ne cambierebbe il senso. */
+function assertRedirect(from: string, { to, statusCode }: NonNullable<RedirectRule['redirect']>) {
+  const fail = (problem: string) => {
+    throw new Error(`Redirect da ${JSON.stringify(from)}: ${problem}`)
+  }
+  if (!to) fail('manca la destinazione')
+  if (/\s/.test(from + to)) fail('gli indirizzi non possono contenere spazi (usa %20)')
+  if (![301, 302, 303, 307, 308].includes(statusCode)) {
+    fail(`stato ${statusCode} non valido: usa 301 o 302`)
+  }
+  // `/vecchio//altro.example` diventerebbe `//altro.example`
+  if (to === '/**') fail('verso "/**" si potrebbe finire fuori dal sito: usa per esempio "/it/**"')
+}
+
 /**
  * Porta in `_redirects` i redirect di `routeRules`, compreso quello di `/sitemap.xml` aggiunto dal
  * modulo della sitemap. Da soli li eseguirebbe il Worker: una richiesta contata a ogni visita, e con
@@ -95,10 +109,21 @@ export function mergeRedirects(current: string, rules: Record<string, RedirectRu
   const added = redirectSources(rules)
     // Doppioni interni di Nuxt, uno per ogni redirect
     .filter((path) => !path.endsWith('/_payload.json'))
-    .map((path) => {
-      const { to, statusCode } = rules[path]!.redirect!
-      const from = path.replace(/\/\*\*$/, '/*')
-      return { from, line: `${from} ${to.replace(/\/\*\*$/, '/:splat')} ${statusCode}` }
+    .flatMap((path) => {
+      const redirect = rules[path]!.redirect!
+      assertRedirect(path, redirect)
+      const { to, statusCode } = redirect
+      const row = (from: string, target: string) => ({
+        from,
+        line: `${from} ${target} ${statusCode}`,
+      })
+      if (!path.endsWith('/**')) return [row(path, to)]
+      const section = path.slice(0, -'/**'.length)
+      const rows = [row(`${section}/*`, to.replace(/\/\*\*$/, '/:splat'))]
+      // Per Nitro `/vecchio/**` comprende `/vecchio`, per Cloudflare no
+      return section && !rules[section]?.redirect
+        ? [row(section, to.replace(/\/\*\*$/, '')), ...rows]
+        : rows
     })
     .filter(({ from }) => !declared.has(from))
     .map(({ line }) => line)

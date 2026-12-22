@@ -104,8 +104,19 @@ describe('_redirects', () => {
       '/it/prezzi': {},
     }
     expect(mergeRedirects('', rules)).toBe(
-      '/sitemap.xml /sitemap_index.xml 307\n/vecchio/* /it/nuovo/:splat 301\n',
+      '/vecchio /it/nuovo 301\n/sitemap.xml /sitemap_index.xml 307\n/vecchio/* /it/nuovo/:splat 301\n',
     )
+  })
+
+  it.each([
+    ['/a', to('/b\n/it https://altro.example', 301), 'spazi'],
+    ['/a b', to('/it', 301), 'spazi'],
+    ['/a', to('/it', 200), 'stato 200'],
+    ['/a', to('', 301), 'destinazione'],
+    // `/vecchio//altro.example` porterebbe a `//altro.example`, cioè fuori dal sito
+    ['/vecchio/**', to('/**', 301), 'fuori dal sito'],
+  ])('rifiuta %j → %j (%s)', (from, rule, reason) => {
+    expect(() => mergeRedirects('', { [from]: rule })).toThrow(reason)
   })
 
   it('conserva le righe scritte dal progetto, che hanno la precedenza', () => {
@@ -114,6 +125,11 @@ describe('_redirects', () => {
     expect(mergeRedirects(current, { '/sitemap.xml': to('/x.xml'), '/a': to('/it') })).toBe(
       '/chi-siamo.html /it/chi-siamo 301\n/sitemap.xml /altra.xml 301\n/a /it 307\n/old/* /it 302\n',
     )
+  })
+
+  it('una regola scritta per la sezione vince su quella che comprende anche le sue pagine', () => {
+    const rules = { '/old/**': to('/it/**', 301), '/old': to('/it/storia', 301) }
+    expect(mergeRedirects('', rules)).toBe('/old /it/storia 301\n/old/* /it/:splat 301\n')
   })
 
   it('senza redirect non crea il file', () => {

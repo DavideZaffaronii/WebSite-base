@@ -112,12 +112,13 @@ describe.each(['', ...listEnvironments()])('ambiente "%s"', (env) => {
     expect(summary(form)).toEqual(fromFile(405))
   })
 
-  it('ogni pagina, anche di errore, ha le intestazioni di sicurezza e la stessa CSP', async () => {
+  it('ogni risposta senza Worker ha le intestazioni di sicurezza e la stessa CSP', async () => {
     const pages = [
-      ...outputFiles()
-        .filter((file) => file.endsWith('.html'))
-        .map(servedPath),
-      '/favicon.ico',
+      ...outputFiles().map((file) => encodeURI(servedPath(file))),
+      // Redirect
+      '/sitemap.xml',
+      ...sitePages().flatMap(({ path }) => [`${path}/`, `${path}.html`]),
+      // 404
       '/inesistente',
       ...site.locales.map((locale) => `/${locale}/inesistente`),
     ]
