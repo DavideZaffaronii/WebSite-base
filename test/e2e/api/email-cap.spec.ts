@@ -2,9 +2,13 @@
 import type { APIRequestContext } from '@playwright/test'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { company } from '../../../site/company.ts'
+import { site } from '../../../site/site.ts'
 import { SUCCESS, submitContact } from '../support/contact.ts'
 import { expect, randomEmail, test } from '../support/fixtures.ts'
 import { brevoEmails, resetBrevo } from '../support/mail.ts'
+
+/** Chi riceve i messaggi del form */
+const recipient = site.email.contactRecipient ?? company.email
 
 const DAY = 86_400_000
 const base = localUrl(ports.variant)
@@ -28,7 +32,7 @@ test('risposta automatica: una sola per indirizzo, senza testo dell’utente', a
   expect((await send(request, 1, contact, 'en')).status()).toBe(200)
   await expect.poll(subjects).toEqual(['Nuovo messaggio dal sito', 'We have received your message'])
   const [notification, reply] = await brevoEmails()
-  expect(notification).toMatchObject({ to: [{ email: company.email }], replyTo: { email } })
+  expect(notification).toMatchObject({ to: [{ email: recipient }], replyTo: { email } })
   expect(reply).toMatchObject({ to: [{ email }] })
   expect(JSON.stringify(reply)).not.toMatch(/Occulta|prodotto/)
 

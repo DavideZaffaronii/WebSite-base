@@ -143,7 +143,11 @@ async function main() {
   await checkPorts()
   await runNode('Segreti di sviluppo', ['scripts/setup-dev.ts', '--no-media'])
 
-  if (skipBuild && existsSync('.output') && existsSync(`.output-${VARIANT}`)) {
+  // Si cerca il Worker e non la cartella: `yarn dev` la svuota senza toglierla
+  const isBuilt = ['.output', `.output-${VARIANT}`].every((dir) =>
+    existsSync(`${dir}/server/index.mjs`),
+  )
+  if (skipBuild && isBuilt) {
     console.log('\n▶ Build: riuso quello esistente')
   } else {
     await run('Build', 'yarn', ['build'], buildEnv)
