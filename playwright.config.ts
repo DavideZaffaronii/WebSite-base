@@ -10,10 +10,11 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   // Le attese dei test finiscono quando la pagina arriva allo stato giusto: qui il tempo dipende solo
-  // dalla CPU, che su un runner con 2 processori è poca. Questi limiti fermano un test bloccato; un
-  // comportamento sbagliato fallisce comunque, solo più tardi
-  timeout: 90_000,
-  expect: { timeout: 15_000 },
+  // dalla CPU, e un computer carico può fermarsi del tutto per mezzo minuto (visto succedere: 21
+  // secondi per una verifica che ne richiede meno di 1). Questi limiti fermano solo un test bloccato;
+  // un comportamento sbagliato fallisce comunque, più tardi
+  timeout: 180_000,
+  expect: { timeout: 60_000 },
   reporter: [['list']],
   use: { baseURL: localUrl(ports.main), locale: 'it-IT', trace: 'retain-on-failure' },
   projects: [
