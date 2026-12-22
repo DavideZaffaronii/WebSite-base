@@ -1,6 +1,6 @@
 /**
  * Sito tutto statico: ogni pagina diventa un file al build e il Worker serve solo per gli endpoint.
- * - Prerenderizza tutte le pagine, anche quelle che nessun link raggiunge.
+ * - Prerenderizza tutte le pagine, anche quelle che nessun link raggiunge, e segue i link.
  * - Crea un 404 per ogni lingua (`/it/404.html`), oltre a quello generale di Nuxt: Cloudflare usa il
  *   più vicino all'indirizzo chiesto.
  * - Fa eseguire i redirect a Cloudflare, senza Worker (`_redirects`).
@@ -27,6 +27,11 @@ export default defineNuxtModule({
   meta: { name: 'static-pages' },
   async setup(_options, nuxt) {
     const { site } = await loadSiteConfig(nuxt.options.rootDir)
+
+    // Il crawler trova gli indirizzi delle pagine con un parametro e ferma il build su un link rotto.
+    // Si accende qui e non in nuxt.config.ts: lì la riga appartiene alla base (docs/BASE-COMUNE.md)
+    nuxt.options.nitro.prerender = { ...nuxt.options.nitro.prerender, crawlLinks: true }
+
     // Quello generale lo sa creare Nuxt (`experimental.prerenderErrorPages`), ma da solo non lo fa
     const notFoundFiles = ['/404.html', ...site.locales.map(notFoundFile)]
 

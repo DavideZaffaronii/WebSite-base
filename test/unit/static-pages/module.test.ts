@@ -109,6 +109,11 @@ async function build({
 }
 
 describe('pagine da creare', () => {
+  it('accende il crawler dei link, senza toccare le altre opzioni di nuxt.config.ts', async () => {
+    const { nuxt } = await build()
+    expect(nuxt.options.nitro.prerender).toEqual({ crawlLinks: true, routes: ['/x'] })
+  })
+
   it('ogni pagina con un indirizzo solo e i 404, ma non "/" né le pagine con un parametro', async () => {
     expect((await (await build()).routes()).sort()).toEqual(
       [

@@ -41,10 +41,9 @@ export default defineNuxtConfig({
     // main e assets sono in wrangler.jsonc: la configurazione generata da Nitro non ammette ambienti
     cloudflare: { deployConfig: false },
     prerender: {
-      // Tutte le pagine diventano file: i link vengono seguiti da soli, e modules/static-pages/ aggiunge
-      // quelle che nessun link raggiunge. Qui vanno solo gli indirizzi con un parametro non collegati
+      // La base prerenderizza solo la homepage; i progetti aggiungono qui o in routeRules
       routes: ['/robots.txt', ...site.locales.map((locale) => `/${locale}`)],
-      crawlLinks: true,
+      crawlLinks: false,
       failOnError: true,
       // it.html invece di it/index.html: /it risponde subito, senza redirect a /it/
       autoSubfolderIndex: false,
@@ -108,6 +107,11 @@ export default defineNuxtConfig({
   },
 
   // --- Aggiunte del progetto: da qui in poi (routeRules, altri moduli…). Vedi docs/BASE-COMUNE.md ---
+
+  // TUTTE LE PAGINE DIVENTANO FILE. Lo fa modules/static-pages/, che aggiunge le pagine di app/pages/
+  // e accende il crawler dei link: `crawlLinks: false` qui sopra è la riga della base, lasciata
+  // com'è per non creare conflitti nei merge, e non vale. In `nitro.prerender.routes`, sempre qui
+  // sopra, vanno solo gli indirizzi di una pagina con un parametro che nessuna pagina collega.
 
   // Il 404 statico contiene già la pagina di errore, invece di una pagina vuota
   experimental: { prerenderErrorPages: true },
