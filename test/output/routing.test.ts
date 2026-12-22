@@ -3,7 +3,7 @@
  * Il Worker è sostituito da una spia (test/helpers/spy-worker.ts). Tutto in locale, con Wrangler:
  * come ripetere le prove su Cloudflare dopo il primo deploy è in docs/DEPLOY.md.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { listEnvironments } from '../../scripts/lib/read-wrangler.ts'
 import { security } from '../../site/security.ts'
 import { site } from '../../site/site.ts'
@@ -17,8 +17,13 @@ import {
 } from '../helpers/output-pages.ts'
 import { startSpy, type Spy, type SpyResponse } from '../helpers/spy-worker.ts'
 
-/** Ferma solo un avvio bloccato: su un computer carico Wrangler può impiegare molti secondi */
+/**
+ * Ferma solo un test bloccato. Qui il tempo dipende dalla CPU che gli altri processi lasciano: su un
+ * computer carico Wrangler impiega molti secondi ad avviarsi, e un test che chiede ogni file pubblicato
+ * supera i 5 secondi che Vitest concede se non si indica nulla
+ */
 const TIMEOUT = 180_000
+vi.setConfig({ testTimeout: TIMEOUT })
 
 const summary = ({ status, reachedWorker }: SpyResponse) => ({ status, reachedWorker })
 const fromFile = (status: number) => ({ status, reachedWorker: false })
