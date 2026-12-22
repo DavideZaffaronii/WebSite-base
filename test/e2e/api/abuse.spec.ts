@@ -19,9 +19,10 @@ const expectLimited = async (response: APIResponse) => {
 }
 
 /**
- * Il limite delle raffiche conta per minuto di orologio, in Wrangler come su Cloudflare: richieste a
- * cavallo di due minuti finiscono in due conteggi e possono non superarlo mai. Se succede la misura non
- * vale e si ripete da capo; `send` deve usare un IP nuovo a ogni chiamata.
+ * Wrangler conta le raffiche per minuto di orologio (la documentazione di Cloudflare non dice come lo
+ * fa la rete vera): richieste a cavallo di due minuti finiscono in due conteggi e possono non superare
+ * mai il limite. Se succede la misura non vale e si ripete da capo; `send` deve usare un IP nuovo a
+ * ogni chiamata.
  */
 async function withinOneWindow<T>(send: () => Promise<T>): Promise<T> {
   const currentWindow = () => Math.floor(Date.now() / (limits.burst.periodSeconds * 1000))
