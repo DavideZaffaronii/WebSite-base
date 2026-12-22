@@ -9,6 +9,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import staticPages from '../../../modules/static-pages/index.ts'
 import { site } from '../../fixtures/site-example/site.ts'
 
+// wrangler.jsonc è del progetto, che può scegliere `"none"`: qui la scelta la fa ogni test
+const wrangler = vi.hoisted(() => ({ notFoundHandling: '404-page' }))
+vi.mock('../../../scripts/lib/read-wrangler.ts', () => ({
+  readWranglerConfigs: () =>
+    Object.fromEntries(
+      ['', 'production', 'preview'].map((env) => [
+        env,
+        { assets: { not_found_handling: wrangler.notFoundHandling } },
+      ]),
+    ),
+}))
+
 type Listener = (...args: never[]) => unknown
 
 function createHooks() {
@@ -44,6 +56,7 @@ const FILES = ['/it', '/en', '/it/contatti', '/en/contact', '/it/notizie/a', '/e
 const temporary: string[] = []
 afterEach(() => {
   vi.unstubAllEnvs()
+  wrangler.notFoundHandling = '404-page'
   for (const directory of temporary.splice(0)) rmSync(directory, { recursive: true, force: true })
 })
 
@@ -219,9 +232,15 @@ describe('pagine rimaste senza file', () => {
     )
   })
 
-  it('anche una pagina esclusa dal prerender, perché wrangler.jsonc usa il 404 statico', async () => {
+  it('anche una pagina esclusa dal prerender, se wrangler.jsonc usa il 404 statico', async () => {
     const files = FILES.filter((route) => route !== '/it/contatti')
     await expect((await build()).done(files)).rejects.toThrow('/it/contatti (production)')
+  })
+
+  it('con `"not_found_handling": "none"` una pagina senza file è ammessa: la crea il Worker', async () => {
+    wrangler.notFoundHandling = 'none'
+    const files = FILES.filter((route) => route !== '/it/contatti')
+    await expect((await build()).done(files)).resolves.toBeUndefined()
   })
 
   it('un redirect, anche con `/**`, non è una pagina senza file', async () => {

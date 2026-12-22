@@ -1,5 +1,6 @@
 /** Pagine statiche: complete, nelle due lingue, con indirizzi coerenti e script autorizzati. */
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { site } from '../../site/site.ts'
 import {
@@ -102,6 +103,18 @@ describe('redirect', () => {
 })
 
 describe('404', () => {
+  /** Il testo può essere cambiato dal progetto: `project.json` vince su `base.json`. */
+  const titleIn = (locale: string) =>
+    ['project', 'base']
+      .map((file) => JSON.parse(readFileSync(`i18n/locales/${locale}/${file}.json`, 'utf8')))
+      .find((messages) => messages.error?.notFoundTitle).error.notFoundTitle as string
+  const titleOf = (file: string) => /<title>([^<]*)<\/title>/.exec(readOutput(file))?.[1]
+
+  it('il titolo è nella lingua dell’indirizzo, oppure in tutte', () => {
+    for (const locale of site.locales) expect(titleOf(`${locale}/404.html`)).toBe(titleIn(locale))
+    expect(titleOf('404.html')).toBe(site.locales.map(titleIn).join(' · '))
+  })
+
   it.each(NOT_FOUND_FILES)('%s: non indicizzabile e senza canonical o hreflang', (file) => {
     const html = readOutput(file)
     expect(html).toMatch(/<meta name="robots" content="noindex/)

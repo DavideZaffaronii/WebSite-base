@@ -77,9 +77,11 @@ describe.each(['', ...listEnvironments()])('ambiente "%s"', (env) => {
   it('gli altri modi di scrivere un indirizzo portano a quello vero', async () => {
     for (const { path } of sitePages()) {
       for (const variant of [`${path}/`, `${path}.html`]) {
-        const response = await get(variant, { navigate: true })
-        expect(summary(response), variant).toEqual(fromFile(307))
-        expect(response.headers.location).toBe(path)
+        for (const navigate of [true, false]) {
+          const response = await get(variant, { navigate })
+          expect(summary(response), variant).toEqual(fromFile(307))
+          expect(response.headers.location).toBe(path)
+        }
       }
     }
   })
@@ -105,6 +107,10 @@ describe.each(['', ...listEnvironments()])('ambiente "%s"', (env) => {
       expect(summary(await get(path)), path).toEqual(fromWorker)
       expect((await get(path, { method: 'HEAD' })).reachedWorker, path).toBe(true)
     }
+  })
+
+  it('le immagini che in locale serve il Worker (/_media/) gli arrivano', async () => {
+    expect(summary(await get('/_media/img/x.avif'))).toEqual(fromWorker)
   })
 
   it('file con hash mancante scritto nella barra degli indirizzi: 404 statico, e resta in cache', async () => {
@@ -180,8 +186,10 @@ describe('redirect di un progetto (routeRules e public/_redirects)', () => {
 })
 
 // Le alternative descritte in docs/PAGINE-STATICHE.md: chi le sceglie deve sapere cosa cambia
-describe('con run_worker_first su /api/* e /_media/*', () => {
-  const { get } = useSpy({ assets: { run_worker_first: ['/api/*', '/_media/*'] } })
+describe('con run_worker_first su /api/*, /_media/* e una pagina dinamica', () => {
+  const { get } = useSpy({
+    assets: { run_worker_first: ['/api/*', '/_media/*', '/it/disponibilita'] },
+  })
 
   it('al Worker arriva solo ciò che è elencato', async () => {
     for (const navigate of [false, true]) {
@@ -190,6 +198,11 @@ describe('con run_worker_first su /api/* e /_media/*', () => {
       expect(summary(await get('/it/pagina-inesistente', { navigate }))).toEqual(fromFile(404))
       expect(summary(await get('/it', { navigate }))).toEqual(fromFile(200))
     }
+  })
+
+  it('una pagina dinamica si apre solo nelle lingue elencate', async () => {
+    expect(summary(await get('/it/disponibilita', { navigate: true }))).toEqual(fromWorker)
+    expect(summary(await get('/en/availability', { navigate: true }))).toEqual(fromFile(404))
   })
 
   it('il 404 di un file con hash mancante può restare un anno nella cache del browser', async () => {
