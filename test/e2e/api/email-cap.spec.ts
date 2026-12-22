@@ -38,14 +38,20 @@ test('risposta automatica: una sola per indirizzo, senza testo dell’utente', a
 
   const alias = { ...contact, email: email.replace('@', '+altro@') }
   expect((await send(request, 1, alias)).status()).toBe(200)
-  await expect.poll(async () => (await subjects()).length).toBe(3)
-  // La risposta automatica parte dopo la risposta al visitatore: le si lascia il tempo di arrivare
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  // La risposta automatica parte dopo quella al visitatore, quindi non si sa quando smettere di
+  // aspettarne una di troppo. Fa da segnale quella di un invio successivo, da un altro indirizzo:
+  // quando è arrivata lei, sarebbe arrivata anche l'altra. Il giorno dopo il tetto riparte da zero
+  const nextEmail = randomEmail()
+  expect((await send(request, 2, { email: nextEmail })).status()).toBe(200)
+  await expect.poll(subjects).toContain('Abbiamo ricevuto il tuo messaggio')
   expect(await subjects()).toEqual([
     'Nuovo messaggio dal sito',
     'We have received your message',
     'Nuovo messaggio dal sito',
+    'Nuovo messaggio dal sito',
+    'Abbiamo ricevuto il tuo messaggio',
   ])
+  expect((await brevoEmails()).at(-1)).toMatchObject({ to: [{ email: nextEmail }] })
 })
 
 test('indirizzi usa e getta: rifiutati solo dove l’elenco è acceso', async ({ request }) => {
@@ -64,10 +70,13 @@ test('tetto globale: nessuna email in più e un solo avviso al titolare', async 
     results.push(reply.status())
     if (reply.status() === 200) expect(await reply.json()).toEqual(SUCCESS)
     else expect(await reply.json()).toEqual({ error: 'unavailable' })
+    // Senza almeno una risposta automatica nel conteggio il tetto scatterebbe un invio più tardi
+    if (index === 0) await expect.poll(subjects).toHaveLength(2)
   }
   expect(results.slice(-2)).toEqual([503, 503])
   const alert = 'Tetto giornaliero di email raggiunto'
-  await expect.poll(subjects).toContain(alert)
+  // Cinque email più l'avviso, qualunque sia l'ordine in cui arrivano
+  await expect.poll(subjects).toHaveLength(6)
   const sent = await subjects()
   expect(sent.filter((subject) => subject !== alert)).toHaveLength(5)
   expect(sent.filter((subject) => subject === alert)).toHaveLength(1)
