@@ -67,8 +67,15 @@ describe('sitemap', () => {
 
   it.each(entries)('$url: stesse versioni indicate nella pagina', ({ url, alternates: listed }) => {
     const versions = alternates(pages.find(({ path }) => ORIGIN + path === url)!.html)
-    expect(listed.length).toBeGreaterThan(site.locales.length)
     for (const { hreflang, href } of listed) expect(versions[hreflang!], hreflang).toBe(href)
+  })
+
+  // Di una pagina con un parametro (`news/[slug].vue`) il modulo della sitemap non conosce la traduzione
+  // dell'indirizzo, e la elenca da sola. Ai motori di ricerca basta ciò che dichiara la pagina
+  it.each(['/it', '/en', '/it/contatti', '/en/contact'])('%s: con tutte le versioni', (path) => {
+    const { alternates: listed } = entries.find(({ url }) => url === ORIGIN + path)!
+    expect(listed.map(({ hreflang }) => hreflang)).toContain('x-default')
+    expect(new Set(listed.map(({ href }) => href)).size).toBe(site.locales.length)
   })
 })
 

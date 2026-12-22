@@ -7,12 +7,27 @@ In un sito vetrina ogni pagina è un file creato da `yarn build`. Cloudflare lo 
 ## Cosa succede durante il build
 
 - **Tutte le pagine di `app/pages/` diventano file**, in ogni lingua: sia quelle raggiunte da un link, sia quelle che nessuno collega. Non c'è un elenco da aggiornare.
-- **Le pagine con un parametro** (`app/pages/blog/[slug].vue`) diventano file solo per gli indirizzi che il build conosce: quelli collegati da un'altra pagina e quelli scritti in `nitro.prerender.routes` (`nuxt.config.ts`).
+- **Le pagine con un parametro** (`app/pages/blog/[slug].vue`) diventano file solo per gli indirizzi che il build conosce: quelli collegati da un'altra pagina e quelli scritti in `nitro.prerender.routes` (`nuxt.config.ts`). Senza nessun indirizzo il build si ferma. Vedi [sotto](#pagine-con-un-parametro).
 - **Un link interno che porta a una pagina inesistente ferma il build.** Unica eccezione: le pagine legali dichiarate in `site/site.ts` ma non ancora create, e solo con `ALLOW_EXAMPLE_DATA=true`. Senza quella variabile il build si ferma già prima, perché mancano.
 - **Il build si ferma anche se una pagina resta senza file** e il browser non potrebbe aprirla ([sotto](#rendere-dinamica-una-pagina)).
 - Vengono creati i 404 (`/404.html`, `/it/404.html`, `/en/404.html`), la sitemap e `_redirects`.
 
 Se una pagina non riesce a diventare un file perché legge qualcosa che al build non c'è (la data di oggi, l'indirizzo di chi visita, un parametro dopo `?`), quella parte va calcolata nel browser, dentro `onMounted()`.
+
+### Pagine con un parametro
+
+Un blog o un catalogo con un file solo per tutte le voci, per esempio `app/pages/news/[slug].vue`:
+
+```ts
+// Con le parentesi quadre: `:slug` sarebbe preso alla lettera
+definePageMeta({ i18n: { paths: { it: '/notizie/[slug]', en: '/news/[slug]' } } })
+
+// L'indirizzo della stessa voce in ogni lingua: serve a hreflang e al cambio lingua
+const setI18nParams = useSetI18nParams()
+setI18nParams({ it: { slug: 'nuova-sede' }, en: { slug: 'new-office' } })
+```
+
+La sitemap elenca queste pagine senza le loro traduzioni, che il modulo non può conoscere. Non è un problema: i motori di ricerca le leggono dalla pagina.
 
 ## Chi risponde
 
