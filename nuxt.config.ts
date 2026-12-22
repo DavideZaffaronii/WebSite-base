@@ -41,9 +41,10 @@ export default defineNuxtConfig({
     // main e assets sono in wrangler.jsonc: la configurazione generata da Nitro non ammette ambienti
     cloudflare: { deployConfig: false },
     prerender: {
-      // La base prerenderizza solo la homepage; i progetti aggiungono qui o in routeRules
+      // Tutte le pagine diventano file: i link vengono seguiti da soli, e modules/static-pages/ aggiunge
+      // quelle che nessun link raggiunge. Qui vanno solo gli indirizzi con un parametro non collegati
       routes: ['/robots.txt', ...site.locales.map((locale) => `/${locale}`)],
-      crawlLinks: false,
+      crawlLinks: true,
       failOnError: true,
       // it.html invece di it/index.html: /it risponde subito, senza redirect a /it/
       autoSubfolderIndex: false,
@@ -107,4 +108,28 @@ export default defineNuxtConfig({
   },
 
   // --- Aggiunte del progetto: da qui in poi (routeRules, altri moduli…). Vedi docs/BASE-COMUNE.md ---
+
+  // Il 404 statico contiene già la pagina di errore, invece di una pagina vuota
+  experimental: { prerenderErrorPages: true },
+
+  // RENDERE DINAMICA UNA PAGINA, cioè farla creare dal Worker a ogni visita:
+  //   1. qui, un percorso per lingua:
+  //        routeRules: {
+  //          '/it/disponibilita': { prerender: false },
+  //          '/en/availability': { prerender: false },
+  //        },
+  //   2. in wrangler.jsonc: "not_found_handling": "none"
+  // Senza il passo 2 il browser riceverebbe il 404 statico: il build se ne accorge e si ferma.
+  //
+  // AGGIUNGERE UN ENDPOINT chiamato dalle pagine con $fetch: un file in server/api/ e una voce in
+  // site/limits.ts (docs/ANTI-ABUSO.md). In questo file non cambia nulla e le pagine restano statiche.
+  //
+  // ENDPOINT APERTO DAL BROWSER (link in un'email, ritorno da un servizio esterno, form HTML
+  // classico): anche questo riceverebbe il 404 statico, e qui NESSUN controllo se ne accorge. O il
+  // link porta a una pagina statica che chiama l'endpoint con $fetch, oppure serve il passo 2.
+  //
+  // COSA CAMBIA: i file statici sono gratuiti e illimitati; ogni visita a una pagina dinamica e ogni
+  // chiamata a un endpoint contano nelle 100.000 richieste al giorno del Worker, che valgono per tutto
+  // l'account. Finita la quota, pagine dinamiche ed endpoint non rispondono fino a mezzanotte UTC.
+  // Con "none" anche ogni pagina inesistente la crea il Worker. Dettagli: docs/PAGINE-STATICHE.md
 })

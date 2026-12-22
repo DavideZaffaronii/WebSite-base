@@ -24,7 +24,9 @@
     "directory": ".output/public",
     "binding": "ASSETS",
     "html_handling": "drop-trailing-slash",
-    "not_found_handling": "none",
+    // Sito statico: chi naviga verso una pagina che non esiste riceve il 404 creato al build, senza
+    // invocare il Worker. Con una pagina dinamica va rimesso "none": docs/PAGINE-STATICHE.md
+    "not_found_handling": "404-page",
   },
 
   // Nei log finiscono solo gli eventi scritti dal codice: niente URL, intestazioni o IP

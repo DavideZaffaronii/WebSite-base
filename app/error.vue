@@ -1,29 +1,25 @@
-<!-- Pagina di errore, senza stile. Non mostra mai dettagli tecnici. -->
+<!-- Pagina di errore, senza stile. Non mostra mai dettagli tecnici. Testi: useErrorPage(). -->
 <script setup lang="ts">
 import type { NuxtError } from '#app'
 
-const { error } = defineProps<{ error: NuxtError }>()
-
-const { t } = useI18n()
-const localePath = useLocalePath()
-const isNotFound = computed(() => error.statusCode === 404)
-const title = computed(() => t(isNotFound.value ? 'error.notFoundTitle' : 'error.genericTitle'))
-
-const localeHead = useLocaleHead({ seo: false })
-useHead(() => ({
-  title: title.value,
-  htmlAttrs: localeHead.value.htmlAttrs,
-  meta: [{ name: 'robots', content: 'noindex' }],
-}))
+const props = defineProps<{ error: NuxtError }>()
+const { versions } = await useErrorPage(() => props.error)
 </script>
 
 <template>
   <main>
-    <h1>{{ title }}</h1>
-    <p>{{ t(isNotFound ? 'error.notFoundText' : 'error.genericText') }}</p>
-    <p>
+    <h1>
+      <template v-for="({ code, lang, title }, index) in versions" :key="code">
+        <br v-if="index > 0" />
+        <span :lang="lang">{{ title }}</span>
+      </template>
+    </h1>
+    <div v-for="{ code, lang, text, homePath, homeLabel } in versions" :key="code" :lang="lang">
+      <p>{{ text }}</p>
       <!-- Collegamento normale: ricarica la pagina e azzera lo stato di errore -->
-      <a :href="localePath('/')">{{ t('error.backHome') }}</a>
-    </p>
+      <p>
+        <a :href="homePath">{{ homeLabel }}</a>
+      </p>
+    </div>
   </main>
 </template>
