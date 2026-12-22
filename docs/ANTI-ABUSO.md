@@ -138,6 +138,44 @@ Un webhook non ha un'origine del sito né ALTCHA. L'esenzione va dichiarata, con
 
 Restano validi raffiche, dimensione massima e quota per IP. Un servizio esterno chiama sempre dagli stessi pochi indirizzi: se 20 richieste al minuto non bastano, aggiungi un binding a `ratelimits` in `wrangler.jsonc` (in ogni ambiente) e indicalo qui con `burstBinding: 'WEBHOOK_LIMITER'`. L'endpoint deve verificare **per prima cosa** il segreto, letto da un'intestazione (mai dall'indirizzo) e confrontato in tempo costante.
 
+## Registrare eventi del progetto
+
+Il codice di un progetto scrive nei log solo con `logEvent()`, che accetta un elenco chiuso di nomi e di campi: un dato personale non ci finisce per distrazione. Un progetto aggiunge i propri **nomi**, mai campi.
+
+**1. Dichiara il nome** in `site/log-events.ts`, che è un file del progetto:
+
+```ts
+export const logEvents = defineLogEvents(['hibp_unavailable', 'cleanup_failed'])
+```
+
+Parole di minuscole e cifre unite da un trattino basso, con una lettera all'inizio e al massimo 50 caratteri. Non può essere un nome già usato dalla base, `server_error` compreso. Un nome sbagliato, ripetuto o già usato dalla base ferma `yarn lint`, `yarn typecheck`, `yarn dev` e il build.
+
+**2. Scrivi l'evento** dal codice in `server/`:
+
+```ts
+import { logEvent } from '../utils/abuse/log'
+import { describeError } from '../utils/http/describe-error'
+
+try {
+  // … chiamata a Have I Been Pwned
+} catch (error) {
+  logEvent({ event: 'hibp_unavailable', purpose: 'register', detail: describeError(error).type })
+}
+```
+
+Un nome non dichiarato è un errore di `yarn typecheck`. Lo è anche un campo in più, ma solo se i campi sono scritti uno per uno nella chiamata, come qui: con `...oggetto` o passando una variabile TypeScript non se ne accorge. Non farlo.
+
+| Campo     | Cosa ci va                                                                     |
+| --------- | ------------------------------------------------------------------------------ |
+| `reason`  | Il controllo o il motivo, con parole fisse nel codice: `quota:registerPerIp`   |
+| `purpose` | Endpoint o scopo, con un nome fisso: `register`                                |
+| `ip`      | Solo l'impronta di `hashForLog()`, mai l'indirizzo                             |
+| `detail`  | Dettaglio tecnico: tipo di errore, codice HTTP (`http_503`), nomi di variabili |
+
+**Mai**, in nessun campo: email, nomi di persone, testi scritti dagli utenti, IP in chiaro, token, segreti, identificativi di account, indirizzi di pagine con parti variabili. Nemmeno il messaggio di un errore (`error.message`), che può contenerli: usa `describeError(error).type`.
+
+I tipi **non controllano il contenuto**: `detail: email` supererebbe il typecheck. Per questo `yarn test:e2e` rilegge i log prodotti dai suoi test e fallisce se una riga ha un nome non dichiarato, un campo in più, un'email o un IP. Vede però solo gli eventi che i test fanno scattare, e non riconosce un nome o un testo: per ogni evento nuovo aggiungi un test che lo provochi e verifichi la riga scritta.
+
 ## Regolare i limiti
 
 Tutto in `site/limits.ts`, dove accanto a ogni valore c'è il motivo. Le modifiche valgono dal deploy successivo.
