@@ -30,6 +30,7 @@ export default defineConfig({
           // quanta CPU lasciano gli altri file: 2 secondi diventano 30 su un computer lento e
           // carico. Il tempo massimo serve solo a fermare un test bloccato
           testTimeout: 180_000,
+          hookTimeout: 180_000,
         },
       },
       // Controlli sul build già fatto: li esegue solo `yarn test:e2e`
@@ -40,8 +41,10 @@ export default defineConfig({
           include: ['test/nuxt/**/*.test.ts'],
           environment: 'nuxt',
           environmentOptions: { nuxt: { domEnvironment: 'happy-dom' } },
-          // Come sopra: montare un componente è solo calcolo, ma qui bastano secondi
-          testTimeout: 30_000,
+          // Come sopra. L'avvio di Nuxt avviene in un `beforeAll` di @nuxt/test-utils: è il passo più
+          // lungo e ha un limite a parte, di soli 10 secondi se non si indica
+          testTimeout: 60_000,
+          hookTimeout: 180_000,
         },
       }),
     ],
