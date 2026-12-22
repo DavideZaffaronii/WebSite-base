@@ -63,6 +63,42 @@ describe('documentazione', () => {
   })
 })
 
+describe('tabella delle dipendenze (docs/BASE-COMUNE.md)', () => {
+  const manifest = JSON.parse(read(join(root, 'package.json'))) as {
+    dependencies: Record<string, string>
+    devDependencies: Record<string, string>
+  }
+  const installed = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies }).sort()
+  const section = read(join(root, 'docs/BASE-COMUNE.md')).split('## Dipendenze e licenze')[1] ?? ''
+  const documented = new Map(
+    [...section.matchAll(/^\| `([^`]+)` +\| ([^|]+) \|/gm)].map(([, name = '', license = '']) => [
+      name,
+      license.trim(),
+    ]),
+  )
+
+  it('elenca tutte e sole le dipendenze di package.json', () => {
+    expect(installed.length).toBeGreaterThan(0)
+    expect([...documented.keys()].sort()).toEqual(installed)
+  })
+
+  it('riporta la licenza dichiarata dal pacchetto installato', () => {
+    const declared = installed.map((name) => {
+      const { license } = JSON.parse(read(join(root, 'node_modules', name, 'package.json'))) as {
+        license?: string
+      }
+      return [name, license]
+    })
+    expect([...documented].sort()).toEqual(declared.sort())
+  })
+
+  it('dichiara la licenza LGPL di libvips, usata da sharp solo in sviluppo', () => {
+    expect(section).toMatch(/libvips[^\n]+LGPL-3\.0-or-later/)
+    expect(manifest.devDependencies).toHaveProperty('sharp')
+    expect(manifest.dependencies).not.toHaveProperty('sharp')
+  })
+})
+
 describe('template legali', () => {
   const filesOf = (locale: string) =>
     markdownIn(join(templates, locale))
