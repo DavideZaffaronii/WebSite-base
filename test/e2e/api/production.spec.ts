@@ -29,7 +29,9 @@ test('orologio e guasti simulati non hanno effetto', async ({ request }) => {
     services: {},
     languageCode: 'it',
     lastConsentTimestamp: new Date(now).toISOString(),
-    expirationTime: now + 60_000,
+    // Mezz'ora: abbastanza perché un computer lento non lo faccia scadere prima che arrivi al Worker,
+    // meno dell'ora di cui si sposta l'orologio
+    expirationTime: now + 30 * 60_000,
   }
   const headers = { Origin, [CLOCK_HEADER]: '3600000', 'x-test-fault': 'quota-store' }
   // Con l'orologio spostato di un'ora il consenso risulterebbe già scaduto
