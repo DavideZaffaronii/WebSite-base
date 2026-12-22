@@ -16,7 +16,6 @@ export interface SiteConfig {
   cookies: CookieEntry[]
   security: SecurityConfig
   limits: LimitsInput
-  /** Controllati qui, ma nel Worker non arrivano: a `logEvent` servono solo i tipi */
   logEvents: readonly string[]
   media: MediaManifest
 }

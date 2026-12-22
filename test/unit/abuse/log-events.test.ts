@@ -9,12 +9,23 @@ import {
 import { logEvents as exampleEvents } from '../../fixtures/site-example/log-events.ts'
 import { findLogLineProblems, parseLogLines } from '../../helpers/log-lines.ts'
 
+// A runtime `logEvent` scrive solo i nomi dichiarati: qui anche quelli della configurazione fissa
+vi.mock('../../../site/log-events.ts', async (importOriginal) => {
+  const project = await importOriginal<typeof import('../../../site/log-events.ts')>()
+  const example = await import('../../fixtures/site-example/log-events.ts')
+  return { logEvents: [...project.logEvents, ...example.logEvents] }
+})
+
 /**
  * `logEvent` come lo vede un progetto che ha dichiarato gli eventi di test/fixtures/site-example.
  * Passa da `unknown` perché il vero site/log-events.ts può contenere nomi del tutto diversi
  */
 type ExampleLogEvent = LogEvent<ProjectLogEvent<typeof exampleEvents>>
 const logExample = logEvent as unknown as (event: ExampleLogEvent) => void
+
+/** Il testo più lungo che la base scrive: tutti i campi di /api/consent */
+const LONGEST_REASON =
+  'body:categories,revision,data,consentTimestamp,consentId,services,languageCode,lastConsentTimestamp,expirationTime'
 
 const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 const lines = () => warn.mock.calls.map(([line]) => String(line))
@@ -25,10 +36,25 @@ describe('eventi scritti nei log', () => {
     logEvent({ event: 'abuse_block', reason: 'burst', purpose: 'contact', ip: '0123456789abcdef' })
     logEvent({ event: 'abuse_block', reason: 'burst', purpose: 'altro', ip: undefined })
     logEvent({ event: 'config_error', detail: 'ALTCHA_HMAC_KEY' })
+    logEvent({ event: 'config_error', detail: 'errore inatteso' })
+    logEvent({ event: 'quota_store_error', purpose: 'contact', detail: 'timeout' })
+    logEvent({ event: 'email_error', purpose: 'contact', detail: 'http_500' })
+    logEvent({ event: 'email_cap_reached', purpose: 'contact' })
+    logEvent({ event: 'dns_check_error', purpose: 'contact' })
+    logEvent({ event: 'abuse_block', reason: LONGEST_REASON, purpose: 'consent' })
+    // L'ordine resta quello di chi chiama
+    logEvent({ detail: '', purpose: 'contact', event: 'email_error' })
     expect(lines()).toEqual([
       '{"event":"abuse_block","reason":"burst","purpose":"contact","ip":"0123456789abcdef"}',
       '{"event":"abuse_block","reason":"burst","purpose":"altro"}',
       '{"event":"config_error","detail":"ALTCHA_HMAC_KEY"}',
+      '{"event":"config_error","detail":"errore inatteso"}',
+      '{"event":"quota_store_error","purpose":"contact","detail":"timeout"}',
+      '{"event":"email_error","purpose":"contact","detail":"http_500"}',
+      '{"event":"email_cap_reached","purpose":"contact"}',
+      '{"event":"dns_check_error","purpose":"contact"}',
+      `{"event":"abuse_block","reason":"${LONGEST_REASON}","purpose":"consent"}`,
+      '{"detail":"","purpose":"contact","event":"email_error"}',
     ])
   })
 
@@ -39,6 +65,62 @@ describe('eventi scritti nei log', () => {
       '{"event":"example_service_down","purpose":"register","detail":"timeout"}',
       '{"event":"example_cleanup_done"}',
     ])
+  })
+})
+
+describe('ciò che i tipi non vedono si ferma a runtime', () => {
+  /** Come una variabile o un `...oggetto` di cui TypeScript ha perso il controllo */
+  const logUnchecked = logEvent as (event: unknown) => void
+
+  it('un campo in più passato con ...oggetto non compare nella riga', () => {
+    const body = { email: 'mario@posta.test', message: 'Buongiorno', constructor: 'x' }
+    logExample({ event: 'example_service_down', ...body, purpose: 'register' })
+    expect(lines()).toEqual(['{"event":"example_service_down","purpose":"register"}'])
+  })
+
+  it.each([
+    ['un oggetto', { email: 'mario@posta.test' }],
+    ['un elenco', ['mario@posta.test']],
+    ['un numero', 3_331_234_567],
+    ['null', null],
+    ['un BigInt, che JSON.stringify rifiuta', 1n],
+    ['un oggetto con toJSON', { toJSON: () => 'mario@posta.test' }],
+  ])('un campo testuale con %s viene scartato', (_, value) => {
+    logUnchecked({ event: 'email_error', reason: value, purpose: 'contact', detail: value })
+    expect(lines()).toEqual(['{"event":"email_error","purpose":"contact"}'])
+  })
+
+  it.each(['203.0.113.7', '2001:db8::1', '0123456789ABCDEF', '0123456789abcdef0', ''])(
+    'in ip va solo l’impronta di hashForLog, non "%s"',
+    (ip) => {
+      logEvent({ event: 'abuse_block', reason: 'burst', ip })
+      expect(lines()).toEqual(['{"event":"abuse_block","reason":"burst"}'])
+    },
+  )
+
+  it('un testo troppo lungo è sostituito per intero, non accorciato', () => {
+    logEvent({ event: 'email_error', detail: 'a'.repeat(300) })
+    logEvent({ event: 'email_error', detail: `mario@posta.test ${'a'.repeat(284)}` })
+    expect(lines()).toEqual([
+      `{"event":"email_error","detail":"${'a'.repeat(300)}"}`,
+      '{"event":"email_error","detail":"[oltre 300 caratteri]"}',
+    ])
+  })
+
+  it.each([
+    ['un nome mai dichiarato', { event: 'evento_mai_dichiarato', detail: 'mario@posta.test' }],
+    ['un dato personale come nome', { event: 'mario@posta.test' }],
+    ['un nome che ogni oggetto eredita', { event: 'constructor' }],
+    ['un nome che non è testo', { event: ['abuse_block'] }],
+    ['nessun nome', { detail: 'mario@posta.test' }],
+    ['null', null],
+    ['undefined', undefined],
+    ['un testo', 'mario@posta.test'],
+  ])('%s: una riga fissa, senza ciò che è arrivato e senza errori', (_, event) => {
+    expect(() => logUnchecked(event)).not.toThrow()
+    expect(lines()).toEqual(['{"event":"undeclared_event"}'])
+    // Nei test e2e quella riga è un errore: il difetto non resta nascosto
+    expect(findLogLineProblems(parseLogLines(lines()[0]!)[0]!, exampleEvents)).toHaveLength(1)
   })
 })
 

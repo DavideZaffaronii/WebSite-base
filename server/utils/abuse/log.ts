@@ -1,5 +1,9 @@
-import type { BaseLogEvent } from '../../../shared/site/log-events-schema'
-import type { logEvents } from '../../../site/log-events'
+import {
+  BASE_LOG_EVENTS,
+  UNDECLARED_LOG_EVENT,
+  type BaseLogEvent,
+} from '../../../shared/site/log-events-schema'
+import { logEvents } from '../../../site/log-events'
 import { hmac } from './hmac'
 
 const DAY_MS = 86_400_000
@@ -23,7 +27,9 @@ export type ProjectLogEvent<Names extends readonly string[] = typeof logEvents> 
 
 /**
  * Nomi e campi ammessi nei log: elenchi chiusi, così un dato personale non ci finisce per
- * distrazione. Mai email, nomi, messaggi o IP in chiaro. Un progetto aggiunge nomi, non campi.
+ * distrazione. Un progetto aggiunge nomi, non campi. `logEvent` fa rispettare gli elenchi anche a
+ * runtime, ma il contenuto di un testo ammesso è responsabilità di chi scrive: mai email, nomi,
+ * messaggi o IP in chiaro.
  */
 export interface LogEvent<ProjectEvent extends string = ProjectLogEvent> {
   event: BaseLogEvent | ProjectEvent
@@ -37,7 +43,42 @@ export interface LogEvent<ProjectEvent extends string = ProjectLogEvent> {
   detail?: string
 }
 
-/** Una riga JSON per evento: si filtra nella dashboard di Cloudflare (docs/ANTI-ABUSO.md). */
+/**
+ * Più del doppio del testo più lungo scritto dalla base. Oltre non è più un codice, ma un messaggio o
+ * una risposta intera: si sostituisce tutto, perché anche l'inizio può contenere dati personali
+ */
+const MAX_TEXT_LENGTH = 300
+const IP_FINGERPRINT = /^[0-9a-f]{16}$/
+const DECLARED_EVENTS: ReadonlySet<unknown> = new Set([...BASE_LOG_EVENTS, ...logEvents])
+
+const safeText = (value: unknown) => {
+  if (typeof value !== 'string') return undefined
+  return value.length > MAX_TEXT_LENGTH ? `[oltre ${MAX_TEXT_LENGTH} caratteri]` : value
+}
+
+/** Valore da scrivere per ogni campo ammesso; `undefined` = il campo si scarta. */
+const FIELDS: Record<keyof LogEvent, (value: unknown) => unknown> = {
+  event: (value) => (DECLARED_EVENTS.has(value) ? value : undefined),
+  reason: safeText,
+  purpose: safeText,
+  ip: (value) => (typeof value === 'string' && IP_FINGERPRINT.test(value) ? value : undefined),
+  detail: safeText,
+}
+
+/**
+ * Una riga JSON per evento: si filtra nella dashboard di Cloudflare (docs/ANTI-ABUSO.md).
+ *
+ * I tipi non vedono un campo in più arrivato con `...oggetto` o da una variabile: qui si scrive solo
+ * ciò che è in elenco e del tipo giusto, nell'ordine ricevuto. Non lancia mai un errore per un valore
+ * sbagliato: un log non deve far fallire la richiesta. Con un nome non dichiarato resta una riga
+ * fissa, senza nulla di ciò che è arrivato: scartarla del tutto nasconderebbe il difetto.
+ */
 export function logEvent(event: LogEvent): void {
-  console.warn(JSON.stringify(event))
+  const line = Object.fromEntries(
+    Object.entries(event ?? {}).flatMap(([field, value]) => {
+      const safe = Object.hasOwn(FIELDS, field) ? FIELDS[field as keyof LogEvent](value) : undefined
+      return safe === undefined ? [] : [[field, safe]]
+    }),
+  )
+  console.warn(JSON.stringify('event' in line ? line : { event: UNDECLARED_LOG_EVENT }))
 }

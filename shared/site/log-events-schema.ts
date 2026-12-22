@@ -11,8 +11,11 @@ export const BASE_LOG_EVENTS = [
 ] as const
 export type BaseLogEvent = (typeof BASE_LOG_EVENTS)[number]
 
+/** Scritto da `logEvent` al posto di un nome non dichiarato: indica un errore nel codice */
+export const UNDECLARED_LOG_EVENT = 'undeclared_event'
+
 /** Nomi che un progetto non può usare: `server_error` lo scrive da sé server/error-handler.ts */
-const RESERVED_LOG_EVENTS = [...BASE_LOG_EVENTS, 'server_error'] as const
+const RESERVED_LOG_EVENTS = [...BASE_LOG_EVENTS, 'server_error', UNDECLARED_LOG_EVENT] as const
 type ReservedLogEvent = (typeof RESERVED_LOG_EVENTS)[number]
 
 /** Minuscole, cifre e trattini bassi: un nome fisso, dove non entra un indirizzo o un testo. */

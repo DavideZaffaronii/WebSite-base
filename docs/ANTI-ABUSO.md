@@ -148,7 +148,7 @@ Il codice di un progetto scrive nei log solo con `logEvent()`, che accetta un el
 export const logEvents = defineLogEvents(['hibp_unavailable', 'cleanup_failed'])
 ```
 
-Parole di minuscole e cifre unite da un trattino basso, con una lettera all'inizio e al massimo 50 caratteri. Non può essere un nome già usato dalla base, `server_error` compreso. Un nome sbagliato, ripetuto o già usato dalla base ferma `yarn lint`, `yarn typecheck`, `yarn dev` e il build.
+Parole di minuscole e cifre unite da un trattino basso, con una lettera all'inizio e al massimo 50 caratteri. Non può essere un nome già usato dalla base, `server_error` e `undeclared_event` compresi. Un nome sbagliato, ripetuto o già usato dalla base ferma `yarn lint`, `yarn typecheck`, `yarn dev` e il build.
 
 **2. Scrivi l'evento** dal codice in `server/`:
 
@@ -163,7 +163,11 @@ try {
 }
 ```
 
-Un nome non dichiarato è un errore di `yarn typecheck`. Lo è anche un campo in più, ma solo se i campi sono scritti uno per uno nella chiamata, come qui: con `...oggetto` o passando una variabile TypeScript non se ne accorge. Non farlo.
+Un nome non dichiarato o un campo in più è un errore di `yarn typecheck`. Dove i tipi non arrivano (`...oggetto`, una variabile) ci pensa `logEvent()`, senza mai far fallire la richiesta:
+
+- un campo fuori elenco o del tipo sbagliato non viene scritto, e nemmeno un `ip` che non è un'impronta;
+- un testo oltre 300 caratteri, quasi sempre un messaggio d'errore o una risposta intera, diventa `[oltre 300 caratteri]`;
+- al posto di un evento non dichiarato resta la riga `{"event":"undeclared_event"}`, senza nulla di ciò che è arrivato. Se la vedi nei log, c'è un errore nel codice.
 
 | Campo     | Cosa ci va                                                                     |
 | --------- | ------------------------------------------------------------------------------ |
@@ -174,7 +178,7 @@ Un nome non dichiarato è un errore di `yarn typecheck`. Lo è anche un campo in
 
 **Mai**, in nessun campo: email, nomi di persone, testi scritti dagli utenti, IP in chiaro, token, segreti, identificativi di account, indirizzi di pagine con parti variabili. Nemmeno il messaggio di un errore (`error.message`), che può contenerli: usa `describeError(error).type`.
 
-I tipi **non controllano il contenuto**: `detail: email` supererebbe il typecheck. Per questo `yarn test:e2e` rilegge i log prodotti dai suoi test e fallisce se una riga ha un nome non dichiarato, un campo in più, un'email o un IP. Vede però solo gli eventi che i test fanno scattare, e non riconosce un nome o un testo: per ogni evento nuovo aggiungi un test che lo provochi e verifichi la riga scritta.
+Il **contenuto** di un testo ammesso resta responsabilità di chi scrive: nessun controllo automatico può fermare `detail: email`. Come rete in più, `yarn test:e2e` rilegge i log prodotti dai suoi test e fallisce se una riga ha un nome non dichiarato, un campo in più o del tipo sbagliato, un'email o un IP. Vede però solo gli eventi che i test fanno scattare, e non riconosce un nome o un testo: per ogni evento nuovo aggiungi un test che lo provochi e verifichi la riga scritta.
 
 ## Regolare i limiti
 

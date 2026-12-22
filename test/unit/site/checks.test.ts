@@ -118,7 +118,7 @@ describe('findConfigProblems', () => {
     ])
   })
 
-  it.each([...BASE_LOG_EVENTS, 'server_error'])(
+  it.each([...BASE_LOG_EVENTS, 'server_error', 'undeclared_event'])(
     'rifiuta un evento del progetto con il nome di uno della base: %s',
     (name) => {
       expect(findConfigProblems({ ...config, logEvents: [name] })).toEqual([
