@@ -86,8 +86,20 @@ Consideralo compromesso anche se il file è stato cancellato: la storia di git, 
 
 1. `site/env.ts`: nome e schema Zod.
 2. `.dev.vars.example`: nome, senza valore, con un commento su dove si ottiene. Con `# @generate` sulla riga sopra, `yarn setup:dev` lo crea casuale.
-3. `wrangler.jsonc`: `secrets.required` in ogni ambiente che lo usa, poi `yarn cf:types`.
-4. La tabella qui sotto.
+3. `wrangler.jsonc`: `secrets.required`, poi `yarn cf:types`. Se è obbligatorio va in **ogni** ambiente, compreso quello locale: senza, Wrangler ignora il valore in `.dev.vars` e gli endpoint rispondono `503`.
+4. `test/fixtures/project-env.ts`: un valore **finto** per i test unitari, es. `'valore-finto-'.repeat(3)`.
+5. `.dev.vars`, se esiste già: `yarn setup:dev` non lo modifica. Aggiungi la riga a mano, oppure elimina il file e ripeti il comando, che genera di nuovo tutti i segreti segnati con `# @generate`.
+6. Solo per un segreto che non si genera (es. la chiave di un servizio esterno): un valore finto anche in `vars` di `test/e2e/project-setup.ts`, per tutti i Worker, così i test e2e funzionano anche in CI.
+7. La tabella qui sotto.
+
+Se salti un passo per un segreto obbligatorio:
+
+| Manca il passo | Chi lo segnala                                                 |
+| -------------- | -------------------------------------------------------------- |
+| 2              | `yarn test`                                                    |
+| 3              | `yarn lint` per `secrets.required`, `yarn cf:check` per i tipi |
+| 4              | `yarn test`, subito, con il nome della variabile               |
+| 5 o 6          | `yarn test:e2e`, prima del build, con il nome della variabile  |
 
 ## Segreti del progetto
 
