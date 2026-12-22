@@ -112,6 +112,14 @@ describe('intestazioni finali del Worker', () => {
     ).toBe(serializeCsp(security.csp))
   })
 
+  it('non dice con quale software è fatto il sito', () => {
+    // Nuxt la scrive su ogni pagina che renderizza, anche su quelle di errore
+    for (const status of [200, 404, 500]) {
+      const page = finalizeResponse('/it', html({ 'X-Powered-By': 'Nuxt' }, status), 'production')
+      expect(page.headers.has('X-Powered-By'), String(status)).toBe(false)
+    }
+  })
+
   it('non lascia in cache un file mancante', () => {
     const cached = { 'Cache-Control': 'public, max-age=31536000, immutable' }
     const missing = finalizeResponse('/_nuxt/a.js', html(cached, 404), 'production')

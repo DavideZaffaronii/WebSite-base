@@ -32,6 +32,8 @@ export function finalizeResponse(pathname: string, response: Response, appEnv: A
   for (const [name, value] of Object.entries(buildSecurityHeaders())) {
     if (!keepsOwn(name) || !result.headers.has(name)) result.headers.set(name, value)
   }
+  // Nuxt la scrive sulle pagine che renderizza: dire a chi attacca quale software cercare non serve
+  result.headers.delete('X-Powered-By')
   const isApi = pathname.startsWith('/api/')
   if (isApi && (!response.ok || !result.headers.has('Cache-Control'))) {
     result.headers.set('Cache-Control', 'no-store')

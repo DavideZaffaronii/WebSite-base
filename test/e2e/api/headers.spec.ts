@@ -30,8 +30,7 @@ const EXPECTED_DIFFERENCES = [
   'x-robots-tag',
   // Aggiunta da Nitro alle pagine di errore; per tutte vale già `frame-ancestors 'none'` della CSP
   'x-frame-options',
-  // Scritte da Nuxt e dal server HTTP di Wrangler
-  'x-powered-by',
+  // Scritte dal server HTTP di Wrangler
   'content-length',
   'transfer-encoding',
   'content-encoding',
@@ -114,6 +113,14 @@ for (const [label, path, status] of [
     expect(headers).not.toHaveProperty('access-control-allow-origin')
   })
 }
+
+test('nessuna risposta dice con quale software è fatto il sito', async ({ request }) => {
+  // /it/contatti: nella base è renderizzata dal Worker a ogni visita, dove Nuxt scrive X-Powered-By
+  for (const path of [STATIC_PAGE, WORKER_PAGE, '/it/contatti', '/api/inesistente']) {
+    const headers = (await request.get(path)).headers()
+    expect(headers, path).not.toHaveProperty('x-powered-by')
+  }
+})
 
 test('cache: lunga per i file con hash, mai per API ed errori', async ({ request }) => {
   const html = await (await request.get(STATIC_PAGE)).text()
