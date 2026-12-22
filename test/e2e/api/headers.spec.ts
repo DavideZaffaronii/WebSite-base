@@ -105,7 +105,11 @@ for (const [label, path, status] of [
     const response = await request.get(path, { maxRedirects: 0 })
     expect(response.status()).toBe(status)
     const headers = response.headers()
-    for (const name of [...names, CSP]) expect(headers[name], name).toBeTruthy()
+    // Il valore, non solo la presenza: Nitro mette intestazioni proprie su errori e redirect
+    for (const [name, value] of Object.entries(security.headers)) {
+      expect(headers[name.toLowerCase()], name).toBe(value)
+    }
+    expect(headers[CSP]).toContain("default-src 'self'")
     // Nessuna intestazione CORS di default
     expect(headers).not.toHaveProperty('access-control-allow-origin')
   })
