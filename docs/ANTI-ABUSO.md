@@ -166,7 +166,7 @@ try {
 Un nome non dichiarato o un campo in più è un errore di `yarn typecheck`. Dove i tipi non arrivano (`...oggetto`, una variabile) ci pensa `logEvent()`, senza mai far fallire la richiesta:
 
 - un campo fuori elenco o del tipo sbagliato non viene scritto, e nemmeno un `ip` che non è un'impronta;
-- un testo oltre 300 caratteri, quasi sempre un messaggio d'errore o una risposta intera, diventa `[oltre 300 caratteri]`;
+- un testo oltre 300 caratteri, quasi sempre un messaggio d'errore o una risposta intera, diventa `[oltre 300 caratteri]`. Per un elenco di nomi scritti nel codice, come le variabili mancanti di `config_error`, c'è `splitNames()`: lo divide in più righe, senza perdere nomi;
 - al posto di un evento non dichiarato resta la riga `{"event":"undeclared_event"}`, senza nulla di ciò che è arrivato. Se la vedi nei log, c'è un errore nel codice.
 
 | Campo     | Cosa ci va                                                                     |

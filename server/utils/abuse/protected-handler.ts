@@ -11,7 +11,7 @@ import { limits, site } from '#site-server'
 import type { ApiErrorCode } from '../../../shared/api-errors'
 import { EnvError, useRuntimeEnv, type RuntimeEnv } from '../env'
 import { createAbuseGuard, type AbuseGuard } from './guard'
-import { logEvent } from './log'
+import { logEvent, splitNames } from './log'
 import { QuotaUnavailableError } from './quota-store'
 import { AbuseRejection, errorReply } from './rejection'
 import { checkRequestHead } from './request-guard'
@@ -120,7 +120,9 @@ export function defineProtectedHandler<Result>({
         return reply('unavailable')
       }
       if (error instanceof EnvError) {
-        logEvent({ event: 'config_error', purpose, detail: error.variables.join(',') })
+        for (const detail of splitNames(error.variables)) {
+          logEvent({ event: 'config_error', purpose, detail })
+        }
         return reply('unavailable')
       }
       throw error

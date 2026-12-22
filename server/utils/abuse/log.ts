@@ -61,6 +61,25 @@ const safeText = (value: unknown) => {
   return value.length > MAX_TEXT_LENGTH ? `[oltre ${MAX_TEXT_LENGTH} caratteri]` : value
 }
 
+/**
+ * Divide un elenco di nomi scritti nel codice o nella configurazione (es. variabili d'ambiente) in
+ * testi che stanno nel limite di un campo, da scrivere una riga per parte: con molti nomi insieme il
+ * testo unico verrebbe sostituito proprio quando serve leggerlo. Se l'elenco sta nel limite resta un
+ * testo solo. Non è un modo per scrivere testi lunghi: un elemento oltre il limite resta tale, e
+ * `logEvent` lo sostituisce.
+ *
+ *   for (const detail of splitNames(error.variables)) logEvent({ event: 'config_error', detail })
+ */
+export function splitNames(names: readonly string[]): string[] {
+  const parts: string[] = []
+  for (const name of names) {
+    const joined = `${parts.at(-1)},${name}`
+    if (parts.length > 0 && joined.length <= MAX_TEXT_LENGTH) parts[parts.length - 1] = joined
+    else parts.push(name)
+  }
+  return parts.length > 0 ? parts : ['']
+}
+
 /** Valore da scrivere per ogni campo ammesso; `undefined` = il campo si scarta. */
 const FIELDS: Record<keyof LogEvent, (value: unknown) => unknown> = {
   event: (value) => (DECLARED_EVENTS.has(value) ? value : undefined),

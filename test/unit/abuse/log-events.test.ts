@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { loadSiteConfig } from '../../../modules/site/load.ts'
-import { logEvent, type LogEvent, type ProjectLogEvent } from '../../../server/utils/abuse/log.ts'
+import {
+  logEvent,
+  splitNames,
+  type LogEvent,
+  type ProjectLogEvent,
+} from '../../../server/utils/abuse/log.ts'
 import {
   BASE_LOG_EVENTS,
   defineLogEvents,
@@ -190,6 +195,39 @@ describe('ciò che i tipi non vedono si ferma a runtime', () => {
       delete prototype.event
     }
     expect(lines()).toEqual(['{"event":"undeclared_event"}'])
+  })
+})
+
+describe('un elenco di nomi che non sta in un solo testo', () => {
+  const name = (index: number) => `VARIABILE_DEL_PROGETTO_${String(index).padStart(2, '0')}`
+
+  it('se sta nel limite resta un testo solo, uguale a prima', () => {
+    expect(splitNames(['ALTCHA_HMAC_KEY'])).toEqual(['ALTCHA_HMAC_KEY'])
+    expect(splitNames(['ALTCHA_HMAC_KEY', 'LOG_HMAC_KEY'])).toEqual([
+      'ALTCHA_HMAC_KEY,LOG_HMAC_KEY',
+    ])
+    expect(splitNames([])).toEqual([''])
+    // Con le due virgole sono 300 caratteri esatti: ancora un testo solo
+    const atLimit = ['A'.repeat(99), 'B'.repeat(99), 'C'.repeat(100)]
+    expect(splitNames(atLimit)).toEqual([atLimit.join(',')])
+    expect(splitNames([...atLimit.slice(0, 2), 'C'.repeat(101)])).toHaveLength(2)
+  })
+
+  it('oltre il limite si divide tra un nome e l’altro, senza perderne nessuno', () => {
+    const names = Array.from({ length: 40 }, (_, index) => name(index))
+    const parts = splitNames(names)
+    expect(parts).toHaveLength(4)
+    expect(parts.flatMap((part) => part.split(','))).toEqual(names)
+    parts.forEach((detail) => logEvent({ event: 'config_error', detail }))
+    expect(lines().join('')).not.toContain('oltre 300 caratteri')
+    expect(lines()).toEqual(parts.map((detail) => `{"event":"config_error","detail":"${detail}"}`))
+  })
+
+  it('un solo nome oltre il limite non è un nome: logEvent lo sostituisce come ogni altro testo', () => {
+    const parts = splitNames(['PRIMA', 'x'.repeat(301), 'DOPO'])
+    expect(parts).toEqual(['PRIMA', 'x'.repeat(301), 'DOPO'])
+    parts.forEach((detail) => logEvent({ event: 'config_error', detail }))
+    expect(lines()[1]).toBe('{"event":"config_error","detail":"[oltre 300 caratteri]"}')
   })
 })
 

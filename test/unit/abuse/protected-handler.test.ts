@@ -123,6 +123,26 @@ describe('defineProtectedHandler', () => {
     expect(reply.headers.has('Retry-After')).toBe(true)
   })
 
+  it('con molte variabili sbagliate insieme i nomi restano tutti leggibili, su più righe', async () => {
+    // In produzione le variabili TEST_* non sono ammesse: 30 nomi insieme superano i 300 caratteri
+    const names = Array.from({ length: 30 }, (_, index) => `TEST_VARIABILE_DI_PROVA_${index}`)
+    const forbidden = Object.fromEntries(names.map((name) => [name, 'x']))
+    const production = { APP_ENV: 'production', EMAIL_PROVIDER: 'brevo', BREVO_API_KEY: 'x' }
+    const env = createTestEnv({ ...production, TEST_HOOKS: undefined, ...forbidden })
+    expect((await serve(protect(vi.fn()), env).post()).status).toBe(503)
+    expect(logs().length).toBeGreaterThan(1)
+    for (const line of logs()) {
+      expect(line).toMatchObject({ event: 'config_error', purpose: 'contact' })
+      expect(line.detail!.length).toBeLessThanOrEqual(300)
+    }
+    expect(
+      logs()
+        .map(({ detail }) => detail)
+        .join(',')
+        .split(','),
+    ).toEqual(names)
+  })
+
   it('fuori dal locale apre i contatori nella giurisdizione UE, in locale no', async () => {
     const consume = protect(async ({ guard }) => {
       await guard.enforceQuota('contactPerIp', guard.ip)
