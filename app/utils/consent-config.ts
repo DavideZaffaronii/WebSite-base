@@ -116,6 +116,10 @@ export function buildConsentConfig(options: ConsentOptions): CookieConsentConfig
     cookie: {
       name: CONSENT_COOKIE_NAME,
       expiresAfterDays: CONSENT_DAYS,
+      // Vuoto = cookie legato al solo sito, senza attributo Domain: lo stesso che reimposta il server
+      // (server/api/consent.post.ts). Con il default della libreria (Domain=<sito>) il browser ne
+      // terrebbe due con lo stesso nome, e una revoca non rinnovata dal server tornerebbe indietro
+      domain: '',
       sameSite: 'Lax',
       secure: options.isHttps,
     },

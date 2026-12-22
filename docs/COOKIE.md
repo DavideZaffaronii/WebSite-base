@@ -21,7 +21,7 @@
 
 ### Safari
 
-Safari cancella dopo **7 giorni** i cookie scritti da JavaScript: il banner tornerebbe ogni settimana. Per questo, dopo ogni scelta, il browser manda il consenso a `POST /api/consent` e il server riscrive lo stesso cookie, che dura così 6 mesi. Il server ricostruisce il valore dai campi controllati e non lo conserva. Se la richiesta non riesce, la scelta resta comunque valida nel browser.
+Safari cancella dopo **7 giorni** i cookie scritti da JavaScript: il banner tornerebbe ogni settimana. Per questo, dopo ogni scelta, il browser manda il consenso a `POST /api/consent` e il server riscrive lo stesso cookie, che dura così 6 mesi. Il server ricostruisce il valore dai campi controllati e non lo conserva. Se la richiesta non riesce, la scelta resta comunque valida nel browser. Browser e server scrivono **lo stesso** cookie: stesso nome, stesso percorso e nessun attributo `Domain`. Per questo in `app/utils/consent-config.ts` `domain` è vuoto: con il valore predefinito della libreria i cookie diventerebbero due.
 
 > **Non verificato su Safari.** I test controllano, in Chromium, che il cookie venga riscritto dal server con durata e attributi giusti. Il comportamento reale di Safari dopo 7 giorni **non è stato provato**: va controllato su un iPhone o un Mac alla prima occasione, su un sito con il banner attivo.
 

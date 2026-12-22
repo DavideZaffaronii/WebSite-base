@@ -90,13 +90,41 @@ test.describe('con cookie non tecnici', () => {
       })
       const days = (cookie!.expires - Date.now() / 1000) / DAY_SECONDS
       expect(Math.round(days)).toBe(184)
-      expect(isRegisteredCookie(variantRegistry, cookie!.name)).toBe(true)
+      // Tutti i cookie presenti dopo la scelta, non solo quello del consenso, sono nel registro
+      const names = (await page.context().cookies()).map(({ name }) => name)
+      expect(names).toContain('cc_cookie')
+      expect(names.filter((name) => !isRegisteredCookie(variantRegistry, name))).toEqual([])
 
       await page.reload()
       await page.waitForLoadState('networkidle')
       await expect(banner(page)).toBeHidden()
     })
   }
+
+  test('su un nome a dominio il rinnovo non crea un secondo cookie', async ({ page, context }) => {
+    // Con 127.0.0.1 il browser non distingue: serve un nome con un punto, come in produzione.
+    // `www.localhost` porta sempre a questo computer
+    const origin = `http://www.localhost:${ports.variant}`
+    // Il Worker locale accetta richieste solo da localhost e 127.0.0.1: la richiesta del browser
+    // gli arriva con quell'origine, e la sua risposta torna al browser così com'è
+    await page.route('**/api/consent', async (route) => {
+      const response = await route.fetch({
+        url: `${localUrl(ports.variant)}/api/consent`,
+        headers: { ...route.request().headers(), origin: localUrl(ports.variant) },
+      })
+      await route.fulfill({ response })
+    })
+    await page.goto(`${origin}/it`)
+    const renewal = page.waitForResponse('**/api/consent')
+    await page.getByRole('button', { name: 'Accetta tutti' }).click()
+    const response = await renewal
+    expect(response.status()).toBe(200)
+    await response.finished()
+
+    const matching = (await context.cookies(origin)).filter(({ name }) => name === 'cc_cookie')
+    // Uno solo, legato al sito: con `Domain=…` Playwright lo mostrerebbe come `.www.localhost`
+    expect(matching.map(({ domain }) => domain)).toEqual(['www.localhost'])
+  })
 
   test('se il rinnovo non riesce la scelta vale lo stesso', async ({ page }) => {
     await page.route('**/api/consent', (route) => route.abort())

@@ -20,8 +20,8 @@ export default defineProtectedHandler({
         now,
       }),
     )
-    // Stessi nome, percorso e dominio usati dalla libreria (app/plugins/consent.client.ts):
-    // altrimenti il browser terrebbe due cookie diversi
+    // Stessi nome e percorso usati dalla libreria e, come lei, nessun attributo Domain
+    // (app/utils/consent-config.ts): altrimenti il browser terrebbe due cookie diversi
     setCookie(event, CONSENT_COOKIE_NAME, JSON.stringify(record), {
       path: '/',
       sameSite: 'lax',
