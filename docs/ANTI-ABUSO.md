@@ -194,6 +194,20 @@ Gratuito, si trova in **Security** → **Settings** → filtro **Bot traffic**. 
 
 Fonte: [Bot Fight Mode](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/) e [JavaScript Detections](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/javascript-detections/) nella documentazione Cloudflare. Se lo tieni acceso, aggiungi `cf_clearance` in `site/cookies.ts` e nella cookie policy.
 
+## Cosa questi controlli non fermano
+
+I livelli sopra proteggono l'invio di email e la reputazione del dominio. **Non** proteggono le quote giornaliere del piano gratuito, che chi vuole può esaurire con poco. È un limite del piano, non un difetto da correggere nel codice: va conosciuto.
+
+| Cosa si esaurisce                                | Come                                                                                                                                                                                                                            | Effetto, fino a mezzanotte UTC                                                                     |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Richieste del Worker (100.000 al giorno)         | Poco più di una richiesta al secondo, da un solo computer, verso un indirizzo che non è un file: una pagina generata dal Worker, `/` con `rootPage: 'worker'`, un indirizzo inesistente. Le letture non passano dai livelli 0–3 | Errore 1027 su pagine dinamiche e form. Le pagine prerenderizzate restano                          |
+| Richieste del Durable Object (100.000 al giorno) | Due indirizzi IP che chiamano `/api/challenge` e `/api/contact` al ritmo ammesso dal livello 2 (20 al minuto per endpoint): ogni richiesta, anche rifiutata con `429`, è almeno una chiamata ai contatori                       | Il form risponde `503` a tutti e mostra email e telefono                                           |
+| Tetto giornaliero di email (250)                 | Chi controlla molti indirizzi (una rete IPv6 `/48` contiene 65.536 blocchi `/64`, ognuno contato come un IP diverso) non è fermato dalle quote per IP: gli restano il calcolo ALTCHA al livello massimo e il tetto              | 250 messaggi inutili nella casella del titolare, poi il form chiuso per tutti con email e telefono |
+
+- Anche una richiesta rifiutata dal Worker (`403`, `429`…) è una richiesta del Worker: i livelli 0 e 2 risparmiano lavoro e chiamate ai contatori, non la quota.
+- La regola WAF conta solo `/api/` e solo raffiche: sotto 15 richieste in 10 secondi un indirizzo ne fa comunque più di 100.000 al giorno.
+- **Cosa riduce il danno:** prerenderizzare tutte le pagine che non hanno bisogno del Worker, a partire da quella dei contatti (con `rootPage: 'static'` se lo sono tutte), così a quote finite il sito resta visibile con email e telefono; passare al piano a pagamento dei Worker, che non ha il limite giornaliero ma fa pagare l'eccedenza; _Under Attack Mode_ mentre l'attacco è in corso.
+
 ## Durante un attacco
 
 Segnali: avviso di tetto raggiunto, molti messaggi inutili, molti _hard bounce_ in Brevo.
