@@ -63,6 +63,13 @@ async function checkBurst(
   }
 }
 
+/**
+ * Le sitemap sono file creati al build (`sitemap.zeroRuntime` in nuxt.config.ts) e Cloudflare li
+ * serve senza passare di qui: al Worker arriva solo chi ne chiede una che non esiste. Il modulo
+ * risponderebbe 500 con un messaggio interno, cioè un errore del server provocabile da chiunque.
+ */
+const SITEMAP_PREFIX = '/__sitemap__/'
+
 async function handle(
   request: Request,
   pathname: string,
@@ -70,6 +77,9 @@ async function handle(
   context: WorkerContext,
 ): Promise<Response> {
   const { method, headers } = request
+  if (pathname.startsWith(SITEMAP_PREFIX)) {
+    return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } })
+  }
   const runtimeEnv = checkEnv(env)
   if (isReadMethod(method)) return nitroHandler.fetch(request, env, context)
 

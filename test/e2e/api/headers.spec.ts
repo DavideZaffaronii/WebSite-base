@@ -96,6 +96,8 @@ for (const [label, path, status] of [
   ['API', '/api/inesistente', 404],
   ['pagina inesistente', '/it/inesistente', 404],
   ['file mancante', '/_nuxt/inesistente.js', 404],
+  // Senza il controllo in server/worker-entry.ts il modulo della sitemap risponderebbe 500
+  ['sitemap inesistente', '/__sitemap__/inesistente.xml', 404],
   ['immagine', '/_media/img/inesistente.0000000000000000/320.avif', 404],
   ['pagina iniziale', '/', site.rootPage === 'worker' ? 302 : 200],
   ['robots.txt', '/robots.txt', 200],
