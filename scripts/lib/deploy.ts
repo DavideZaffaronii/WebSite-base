@@ -1,6 +1,7 @@
 /** Cosa fa `yarn deploy`, deciso senza eseguire nulla: così si prova senza pubblicare. */
 import { existsSync, rmSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
+import { parseEnv } from 'node:util'
 
 const DEFAULT_ENV = 'production'
 
@@ -52,6 +53,30 @@ function findBuildVariables(env: Env): [name: string, effect: string][] {
 }
 
 type Env = Readonly<Record<string, string | undefined>>
+
+/**
+ * Dove dotenv, con cui `nuxt build` legge .env, può cominciare a leggere una variabile: a inizio riga,
+ * dopo spazi (il BOM lo è) e `export`, un nome seguito da `=` o da `: `. Stessa regola di dotenv 17
+ * fino al nome, senza guardare il valore.
+ */
+const DOTENV_NAME = /^\s*(?:export\s+)?([\w.-]+)(?:\s*=|:\s)/gm
+/** Al posto del valore di una variabile che in .env c'è, ma che qui risulta vuota o non si legge */
+const SET = '?'
+
+/**
+ * Variabili di un file .env, per il controllo qui sopra. I valori li legge `parseEnv` di Node, che però
+ * salta forme che `nuxt build` accetta: file con il BOM, a capo di solo `\r`, `NOME: valore`, valore
+ * sulla riga dopo. Per non lasciarne passare nessuna i nomi si cercano a parte: ne esce qualcuno in
+ * più (una riga dentro un valore su più righe), mai uno in meno. Quindi in .env una variabile che
+ * cambia il build fa rifiutare anche se vuota.
+ */
+export function readDotenv(text: string): Record<string, string> {
+  const values: Record<string, string | undefined> = { ...parseEnv(text) }
+  const names = [...text.matchAll(DOTENV_NAME)].map(([, name]) => name!)
+  return Object.fromEntries(
+    [...Object.keys(values), ...names].map((name) => [name, values[name] || SET]),
+  )
+}
 
 export type Step = [command: string, ...args: string[]]
 

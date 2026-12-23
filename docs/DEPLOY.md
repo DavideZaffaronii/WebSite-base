@@ -110,6 +110,8 @@ Esegue `yarn build` e `wrangler deploy --env production`. Prima controlla che ne
 - `NUXT_…`, `NITRO_…`, `SERVER_PRESET` e `WRANGLER_BUILD_…` sostituiscono parti della configurazione, per esempio il dominio del sito. La configurazione sta in `site/` e in `wrangler.jsonc`;
 - `VERCEL_ENV=preview`, oppure `CONTEXT=deploy-preview` o `branch-deploy` insieme a `NETLIFY=true`, fanno credere al build di essere un'anteprima di quei servizi: `robots.txt` vieterebbe tutto il sito ai motori di ricerca.
 
+In `.env` le variabili dei primi tre punti fermano la pubblicazione comunque siano scritte, anche con il valore vuoto: cancella la riga.
+
 Poi cancella `.output/`, così può andare online solo ciò che ha appena costruito. Per questo si pubblica **sempre con `yarn deploy`**, mai chiamando Wrangler a mano dopo un build fatto in altro modo.
 
 In un solo passaggio Cloudflare:

@@ -6,8 +6,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { parseEnv } from 'node:util'
-import { planDeploy, runDeploy, type Step } from './lib/deploy.ts'
+import { planDeploy, readDotenv, runDeploy, type Step } from './lib/deploy.ts'
 
 function fail(message: string): never {
   console.error(message)
@@ -15,7 +14,7 @@ function fail(message: string): never {
 }
 
 // `nuxt build` legge anche .env, e la shell ha la precedenza
-const env = { ...(existsSync('.env') && parseEnv(readFileSync('.env', 'utf8'))), ...process.env }
+const env = { ...(existsSync('.env') && readDotenv(readFileSync('.env', 'utf8'))), ...process.env }
 
 // Prima di leggere qualunque altra cosa: con una di quelle variabili non parte nemmeno il build
 const refusal = planDeploy([], env, ['production'])

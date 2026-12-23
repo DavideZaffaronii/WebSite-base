@@ -1,9 +1,17 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { failureMessage, planDeploy, runDeploy, type Step } from '../../../scripts/lib/deploy.ts'
+import {
+  failureMessage,
+  planDeploy,
+  readDotenv,
+  runDeploy,
+  type Step,
+} from '../../../scripts/lib/deploy.ts'
 import { listEnvironments, readPublishedPaths } from '../../../scripts/lib/read-wrangler.ts'
 
 const environments = ['production', 'preview']
@@ -199,6 +207,78 @@ describe('yarn deploy', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'deploy-'))
     try {
       writeFileSync(join(cwd, '.env'), 'R2_SECRET_ACCESS_KEY=riservato\nBUILD_VARIANT=nascosto\n')
+      const result = spawnSync(process.execPath, [resolve('scripts/deploy.ts')], {
+        cwd,
+        env: { PATH: process.env.PATH },
+        encoding: 'utf8',
+      })
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain('unset BUILD_VARIANT')
+      expect(result.stderr).not.toMatch(/riservato|nascosto|R2_/)
+      expect(readdirSync(cwd)).toEqual(['.env'])
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  // Forme che `nuxt build` legge, perché usa dotenv, e che `parseEnv` di Node salta o legge vuote
+  const DOTENV_ONLY: [form: string, text: string][] = [
+    ['dopo il BOM che alcuni editor di Windows mettono a inizio file', '﻿NAME=true\n'],
+    ['con gli a capo di solo \\r', 'R2_ACCOUNT_ID=x\rNAME=true\r'],
+    ['come `NOME: valore`', 'NAME: true\n'],
+    ['dopo `export` e una tabulazione', 'export\tNAME=true\n'],
+    ['con il valore tra virgolette sulla riga dopo', 'NAME=\n"true"\n'],
+    ['con l’uguale sulla riga dopo', 'NAME\n= true\n'],
+  ]
+  const ORDINARY = [
+    'NAME=true\n',
+    '  export NAME = "true" # commento\r\n',
+    "R2_ACCOUNT_ID='x'\n\nNAME=`true`\n",
+  ]
+  // Qui NAME è una riga di un valore su più righe: `nuxt build` non la legge, il controllo sì
+  const INSIDE_A_VALUE = 'R2_SECRET_ACCESS_KEY="-----BEGIN\nNAME=true\n-----END"\n'
+
+  it.each(DOTENV_ONLY)('in .env trova una variabile scritta %s', (_form, text) => {
+    for (const name of ['ALLOW_EXAMPLE_DATA', 'NUXT_SITE_URL']) {
+      const result = plan([], readDotenv(text.replace('NAME', name)))
+      expect(result.ok).toBe(false)
+      expect(JSON.stringify(result)).toContain(`unset ${name}`)
+    }
+  })
+
+  it('in .env legge ogni nome che legge `nuxt build`', async () => {
+    // Il lettore vero, preso dove lo prende Nuxt: nuxt → @nuxt/kit → c12 (che usa dotenv). Se questa
+    // catena cambia, prima di toccare il test va riverificato come `nuxt build` legge .env
+    const fromNuxt = createRequire(resolve('node_modules/nuxt/package.json'))
+    const c12 = createRequire(fromNuxt.resolve('@nuxt/kit')).resolve('c12')
+    const { loadDotenv } = (await import(pathToFileURL(c12).href)) as {
+      loadDotenv: (options: object) => Promise<Record<string, string>>
+    }
+    const cwd = mkdtempSync(join(tmpdir(), 'deploy-'))
+    try {
+      for (const text of [...DOTENV_ONLY.map(([, text]) => text), ...ORDINARY, INSIDE_A_VALUE]) {
+        writeFileSync(join(cwd, '.env'), text)
+        const build = await loadDotenv({ cwd, fileName: '.env', env: {} })
+        expect(Boolean(build.NAME), JSON.stringify(text)).toBe(text !== INSIDE_A_VALUE)
+        expect(Object.keys(readDotenv(text)), JSON.stringify(text)).toEqual(
+          expect.arrayContaining(Object.keys(build)),
+        )
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('in .env non scambia per variabili i commenti, i valori e le voci di .env.example', () => {
+    expect(plan([], readDotenv(readFileSync('.env.example', 'utf8'))).ok).toBe(true)
+    const text = '# ALLOW_EXAMPLE_DATA=true\nR2_ACCOUNT_ID=x # NUXT_SITE_URL=y\nNOTE="SITE_DIR=z"\n'
+    expect(plan([], readDotenv(text)).ok).toBe(true)
+  })
+
+  it('lo script trova in .env anche una variabile che solo `nuxt build` sa leggere', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'deploy-'))
+    try {
+      writeFileSync(join(cwd, '.env'), '﻿BUILD_VARIANT=nascosto\nR2_SECRET_ACCESS_KEY=riservato\n')
       const result = spawnSync(process.execPath, [resolve('scripts/deploy.ts')], {
         cwd,
         env: { PATH: process.env.PATH },
