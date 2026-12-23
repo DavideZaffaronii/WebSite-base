@@ -63,6 +63,9 @@ describe('findConfigProblems', () => {
     ...['http://cdn.example.com', 'wss://cdn.example.com', 'cdn.example.com', 'https://com'],
     ...['https://*', 'https://*.com', 'https://*.example.com', 'https://cdn.example.com:*'],
     ...["'self' *", "'self'; script-src *", "'self',*", ''],
+    // Dopo il dominio non c'è altro: dietro una porta o un percorso passerebbe una seconda fonte
+    ...['https://cdn.example.com:8443', 'https://cdn.example.com/', 'https://cdn.example.com/a.js'],
+    ...['https://cdn.example.com/ *', "https://cdn.example.com/a 'unsafe-inline'"],
   ]
   const CODE_DIRECTIVES = [
     ...['script-src', 'script-src-elem', 'script-src-attr', 'worker-src', 'child-src'],
