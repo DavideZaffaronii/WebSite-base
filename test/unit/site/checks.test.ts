@@ -38,6 +38,7 @@ describe('findConfigProblems', () => {
   it.each([
     ['style-src', "'unsafe-inline'", ''],
     ['style-src-elem', "'unsafe-inline'", ''],
+    ['style-src', "'unsafe-eval'", ''],
     ['default-src', "'unsafe-inline'", ALLOWED],
     ['worker-src', "'unsafe-eval'", ALLOWED],
     ['worker-src', 'blob:', ALLOWED],
