@@ -4,7 +4,7 @@ import { limits } from '../../../site/limits.ts'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { SUCCESS, TYPING_MS, getProof, postJson, submitContact } from '../support/contact.ts'
 import { expect, randomEmail, randomIp, test } from '../support/fixtures.ts'
-import { tightestWindow } from '../support/limits.ts'
+import { tightestWindow, withinOneWindow } from '../support/limits.ts'
 import { mailpitHeaders, mailpitMessagesFrom } from '../support/mail.ts'
 
 const MINUTE = 60_000
@@ -19,22 +19,6 @@ const expectInvalid = (response: APIResponse) => expectReply(response, 400, { er
 const expectLimited = async (response: APIResponse) => {
   await expectReply(response, 429, { error: 'rate_limited' })
   expect(Number(response.headers()['retry-after'])).toBeGreaterThan(0)
-}
-
-/**
- * Wrangler conta le raffiche per minuto di orologio (la documentazione di Cloudflare non dice come lo
- * fa la rete vera): richieste a cavallo di due minuti finiscono in due conteggi e possono non superare
- * mai il limite. Se succede la misura non vale e si ripete da capo; `send` deve usare un IP nuovo a
- * ogni chiamata.
- */
-async function withinOneWindow<T>(send: () => Promise<T>): Promise<T> {
-  const currentWindow = () => Math.floor(Date.now() / (limits.burst.periodSeconds * 1000))
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const before = currentWindow()
-    const result = await send()
-    if (currentWindow() === before) return result
-  }
-  throw new Error('Le richieste non stanno in una sola finestra: il Worker è troppo lento')
 }
 
 test('un invio valido via HTTP arriva a destinazione', async ({ request }) => {
