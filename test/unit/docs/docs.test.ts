@@ -52,6 +52,23 @@ describe('documentazione', () => {
     },
   )
 
+  it('i comandi si possono incollare in zsh, che non riconosce i commenti', () => {
+    // Senza `interactivecomments`, spento su macOS, un commento in coda diventa un argomento del
+    // comando. Su una riga sua dà solo un errore, ma con un apostrofo la shell aspetta che si chiuda
+    const comments = documents.flatMap((file) =>
+      // Tutti i blocchi, anche gli altri linguaggi: saltandone uno, la sua fine sembrerebbe un inizio
+      [...read(file).matchAll(/^ *```(\w*)\n([\s\S]*?)^ *```/gm)]
+        .filter(([, language = '']) => ['', 'sh', 'bash', 'zsh', 'shell'].includes(language))
+        .flatMap(([, , code = '']) => code.split('\n'))
+        .filter((line) => {
+          const unquoted = line.replace(/'[^']*'|"[^"]*"/g, '')
+          return /\S\s+#/.test(unquoted) || (/^\s*#/.test(line) && /['"`]/.test(line))
+        })
+        .map((line) => `${relative(root, file)}: ${line.trim()}`),
+    )
+    expect(comments).toEqual([])
+  })
+
   it('i segreti si inseriscono sempre indicando l’ambiente', () => {
     const commands = documents.flatMap((file) =>
       [...read(file).matchAll(/wrangler secret (?:put|delete|bulk) [^\n`]+/g)].map(

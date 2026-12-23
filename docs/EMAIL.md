@@ -10,8 +10,10 @@ I Worker non hanno SMTP: le email partono con una richiesta HTTP. Il provider si
 
 ## Vedere le email in sviluppo
 
+In un terminale a parte:
+
 ```sh
-mailpit    # in un terminale a parte
+mailpit
 ```
 
 Le email si leggono su <http://localhost:8025>. Nulla esce dal computer. Alla chiusura di Mailpit i messaggi spariscono.

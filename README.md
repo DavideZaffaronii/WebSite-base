@@ -35,19 +35,31 @@ Servono quattro strumenti sul computer:
    ```sh
    npm install -g corepack@0.37.0
    corepack enable
-   yarn -v    # deve rispondere 4.19.0
+   yarn -v
    ```
+
+   L'ultimo comando deve rispondere `4.19.0`.
 
 3. **Mailpit**, la casella di prova che cattura le email in locale: `brew install mailpit` (altri sistemi: [mailpit.axllent.org](https://mailpit.axllent.org/docs/install/)).
 4. **gitleaks**, che impedisce di committare segreti: `brew install gitleaks` (altri sistemi: [github.com/gitleaks](https://github.com/gitleaks/gitleaks#installing)).
 
-Poi:
+Poi installa le dipendenze e gli hook git, crea `.dev.vars` con segreti di sviluppo casuali e carica le immagini di prova:
 
 ```sh
-yarn install      # installa le dipendenze e gli hook git
-yarn setup:dev    # crea .dev.vars con segreti di sviluppo casuali e carica le immagini di prova
-mailpit           # in un secondo terminale; le email si leggono su http://localhost:8025
-yarn dev          # http://localhost:3000
+yarn install
+yarn setup:dev
+```
+
+In un secondo terminale avvia la casella di prova; le email si leggono su <http://localhost:8025>:
+
+```sh
+mailpit
+```
+
+Infine il sito, su <http://localhost:3000>:
+
+```sh
+yarn dev
 ```
 
 Nessun segreto va scritto a mano: `yarn setup:dev` li genera senza mostrarli. Per provare il form senza Mailpit: `EMAIL_PROVIDER=console yarn dev`, che scrive l'email nel terminale.

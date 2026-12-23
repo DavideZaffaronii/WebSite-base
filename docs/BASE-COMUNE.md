@@ -10,8 +10,10 @@ La prima volta, nella repo derivata, si collega la base come secondo remote:
 
 ```sh
 git remote add base <indirizzo di web-base>
-git remote set-url --push base NESSUNA    # impedisce di pubblicare per sbaglio sulla base
+git remote set-url --push base NESSUNA
 ```
+
+Il secondo comando impedisce di pubblicare per sbaglio sulla base.
 
 A ogni aggiornamento, con l'albero git pulito:
 

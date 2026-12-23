@@ -37,14 +37,16 @@ L'ordine conta: **il deploy si rifiuta di partire se mancano i segreti** (`secre
 | `wrangler.jsonc`  | `name` nei tre blocchi, `routes` di produzione, nomi dei bucket, `namespace_id`          |
 | Pagine legali     | Tutte quelle dichiarate in `site/site.ts` ([legal-templates](legal-templates/README.md)) |
 
-- **`namespace_id`** (blocco `ratelimits`) è un numero scelto da te, che deve essere **unico in tutto l'account**: con lo stesso numero, due siti condividerebbero i contatori delle raffiche. Ne servono tre per progetto, uno per blocco (locale, produzione, anteprima): la base usa 1000, 1001 e 1002, quindi ad esempio 2000, 2001 e 2002 per il secondo progetto, 3000, 3001 e 3002 per il terzo. Un altro contatore delle raffiche ne richiede altri tre.
+- **`namespace_id`** (blocco `ratelimits`) è un numero scelto da te, che deve essere **unico in tutto l'account**: con lo stesso numero, due siti condividerebbero i contatori delle raffiche. Ogni contatore ne vuole uno diverso in ogni blocco (locale, produzione, anteprima): la base usa 1000, 1001 e 1002, quindi ad esempio 2000, 2001 e 2002 per il secondo progetto, 3000, 3001 e 3002 per il terzo. Lo stesso vale per ogni contatore delle raffiche che il progetto aggiunge.
 - `yarn lint` controlla che `wrangler.jsonc` e `site/` coincidano.
 
 ## 3. Accesso dal computer
 
+Il primo comando apre il browser, dove autorizzare; il secondo mostra l'account e il suo Account ID:
+
 ```sh
-npx wrangler login     # si apre il browser: autorizza
-npx wrangler whoami    # mostra account e Account ID
+npx wrangler login
+npx wrangler whoami
 ```
 
 Con più account Cloudflare, indica quale usare (l'Account ID non è un segreto):
@@ -69,8 +71,10 @@ Poi il dominio pubblico e le credenziali per pubblicare: [IMMAGINI.md](IMMAGINI.
 
 ## 5. Pubblicare le immagini
 
+Prima l'elenco di ciò che verrebbe caricato, poi il caricamento:
+
 ```sh
-yarn media:sync --remote --dry-run    # mostra cosa caricherebbe
+yarn media:sync --remote --dry-run
 yarn media:sync --remote
 ```
 
@@ -78,13 +82,17 @@ Va fatto **prima** del deploy a ogni aggiunta: il sito cerca subito le immagini 
 
 ## 6. Segreti di produzione
 
-I comandi, da eseguire nella cartella del progetto, sono in [SEGRETI.md](SEGRETI.md#inserire-i-segreti-in-produzione): `ALTCHA_HMAC_KEY`, `LOG_HMAC_KEY` e `BREVO_API_KEY`. Per l'ultimo serve prima [configurare Brevo](FORM-CONTATTO.md#configurare-brevo).
+I comandi, da eseguire nella cartella del progetto, sono in [SEGRETI.md](SEGRETI.md#inserire-i-segreti-in-produzione). Quelli della base sono `ALTCHA_HMAC_KEY`, `LOG_HMAC_KEY` e `BREVO_API_KEY`; un progetto può averne altri. Per `BREVO_API_KEY` serve prima [configurare Brevo](FORM-CONTATTO.md#configurare-brevo).
 
 Al primo comando il Worker non esiste ancora: Wrangler ne crea uno vuoto con il nome giusto e ci mette il segreto. Con la pipe (`openssl … | …`) lo fa senza chiedere conferma.
 
+Alla fine controlla che ci siano tutti:
+
 ```sh
-npx wrangler secret list --env production    # tre nomi, nessun valore
+npx wrangler secret list --env production
 ```
+
+Mostra solo i nomi, mai i valori: devono esserci tutti quelli in `secrets.required`, blocco `production` di `wrangler.jsonc`.
 
 > Se al deploy Wrangler rispondesse che il Worker non esiste e che i segreti non si possono impostare prima, il messaggio propone `--secrets-file`. È un'alternativa valida, ma il file conterrebbe segreti in chiaro: va creato fuori dalla repo e cancellato subito dopo.
 
@@ -177,8 +185,15 @@ Poi:
 
 ## Deploy successivi
 
+Se ci sono immagini nuove, prima quelle:
+
 ```sh
-yarn media:sync --remote    # solo se ci sono immagini nuove
+yarn media:sync --remote
+```
+
+Poi il sito:
+
+```sh
 yarn deploy
 ```
 
@@ -186,7 +201,7 @@ yarn deploy
 
 È un secondo Worker, con bucket, segreti e contatori propri. Serve a mostrare modifiche prima di pubblicarle; le pagine dicono ai motori di ricerca di non indicizzarle.
 
-1. Crea il bucket `…-preview` (passo 4) e inserisci i tre segreti con `--env preview`.
+1. Crea il bucket `…-preview` (passo 4) e inserisci tutti i [segreti](#6-segreti-di-produzione) con `--env preview`, con valori nuovi.
 2. `yarn deploy --env preview`. Vale lo stesso controllo della produzione: anche l'anteprima è su Internet, invia email vere e raccoglie i dati di chi scrive, quindi servono dati aziendali e pagine legali veri. Un sito ancora con i dati di esempio si mostra in locale, con `yarn preview`.
 3. L'indirizzo è `https://<nome>-preview.<account>.workers.dev`. **Il form funziona solo con un dominio proprio**: indicalo in `previewDomain` (`site/site.ts`) e nelle `routes` del blocco `preview`, perché le richieste da `workers.dev` vengono rifiutate.
 

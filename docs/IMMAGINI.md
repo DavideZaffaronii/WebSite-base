@@ -74,7 +74,12 @@ Quando `mediaDomain` è impostato, anche `yarn dev` e `yarn preview` mostrano le
 
 ```sh
 MEDIA_LOCAL=true yarn dev
-MEDIA_LOCAL=true ALLOW_EXAMPLE_DATA=true yarn build && yarn preview    # solo per provare, da non pubblicare
+```
+
+Oppure con il Worker vero, con un build che serve solo a provare e non va pubblicato:
+
+```sh
+MEDIA_LOCAL=true ALLOW_EXAMPLE_DATA=true yarn build && yarn preview
 ```
 
 ## Preparare la produzione
