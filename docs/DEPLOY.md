@@ -103,14 +103,19 @@ yarn cf:check
 yarn deploy
 ```
 
-Esegue `yarn build` e `wrangler deploy --env production`. Prima controlla che nella shell, o nel file `.env`, non ci sia una variabile che cambia il build, e se c'è si ferma senza costruire e dice come toglierla (`unset …`):
+Esegue `yarn build` e `wrangler deploy --env production`. Prima controlla che nella shell, o nei file `.env`, non ci sia una variabile che cambia il build o la destinazione, e se c'è si ferma senza costruire e dice come toglierla (`unset …`):
 
 - `ALLOW_EXAMPLE_DATA`, usata per provare il template, fa saltare i controlli: andrebbero online dati di esempio o un sito senza pagine legali;
 - `BUILD_VARIANT`, `SITE_DIR`, `MEDIA_LOCAL`, `TEST`, `VITEST`, `NODE_ENV=test` e `DEBUG` servono ai test o alla diagnosi;
 - `NUXT_…`, `NITRO_…`, `SERVER_PRESET` e `WRANGLER_BUILD_…` sostituiscono parti della configurazione, per esempio il dominio del sito. La configurazione sta in `site/` e in `wrangler.jsonc`;
-- `VERCEL_ENV=preview`, oppure `CONTEXT=deploy-preview` o `branch-deploy` insieme a `NETLIFY=true`, fanno credere al build di essere un'anteprima di quei servizi: `robots.txt` vieterebbe tutto il sito ai motori di ricerca.
+- `VERCEL_ENV=preview`, oppure `CONTEXT=deploy-preview` o `branch-deploy` insieme a `NETLIFY=true`, fanno credere al build di essere un'anteprima di quei servizi: `robots.txt` vieterebbe tutto il sito ai motori di ricerca;
+- `WRANGLER_CI_OVERRIDE_NAME` pubblica su un Worker con un altro nome, e Wrangler dà solo un avviso. `CLOUDFLARE_API_BASE_URL` (o `CF_API_BASE_URL`), `WRANGLER_API_ENVIRONMENT`, `CLOUDFLARE_COMPLIANCE_REGION`, `CLOUDFLARE_API_HEADERS`, `WRANGLER_AUTH_DOMAIN`, `WRANGLER_AUTH_URL` e `WRANGLER_TOKEN_URL` cambiano il server o le credenziali con cui si pubblica. Fermano la pubblicazione anche se vuote.
 
-In `.env` le variabili dei primi tre punti fermano la pubblicazione comunque siano scritte, anche con il valore vuoto: cancella la riga.
+I file controllati sono quelli che leggono il build e Wrangler: `.env`, `.env.local` e, per l'ambiente su cui pubblichi, `.env.production` e `.env.production.local` (o `.env.preview…`). Lì le variabili dei primi tre punti e dell'ultimo fermano la pubblicazione comunque siano scritte, anche con il valore vuoto: cancella la riga.
+
+Restano ammesse le variabili che scelgono l'account: `CLOUDFLARE_ACCOUNT_ID`, che vince su un eventuale `account_id` in `wrangler.jsonc`, `CLOUDFLARE_AUTH_PROFILE` e le credenziali. Con l'account sbagliato non va online nulla: lì il Worker non esiste e non ha i segreti elencati in `secrets.required`, quindi Wrangler si ferma prima di crearlo. `CLOUDFLARE_ENV` non ha effetto, perché `yarn deploy` indica sempre l'ambiente.
+
+Workers Builds, il servizio di Cloudflare che pubblica a ogni push, imposta da sé `WRANGLER_CI_OVERRIDE_NAME`: da lì `yarn deploy` si rifiuta. Per pubblicare da CI usa [GitHub Actions](#deploy-da-github-actions-facoltativo).
 
 Poi cancella `.output/`, così può andare online solo ciò che ha appena costruito. Per questo si pubblica **sempre con `yarn deploy`**, mai chiamando Wrangler a mano dopo un build fatto in altro modo.
 

@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
+  collectVariables,
   failureMessage,
   planDeploy,
   readDotenv,
@@ -51,6 +52,20 @@ describe('yarn deploy', () => {
     expect(JSON.stringify(result)).toContain(`unset ${name}`)
   })
 
+  it.each([
+    ...['WRANGLER_CI_OVERRIDE_NAME', 'CLOUDFLARE_API_BASE_URL', 'CF_API_BASE_URL'],
+    ...['WRANGLER_API_ENVIRONMENT', 'CLOUDFLARE_COMPLIANCE_REGION', 'CLOUDFLARE_API_HEADERS'],
+    ...['WRANGLER_AUTH_DOMAIN', 'WRANGLER_AUTH_URL', 'WRANGLER_TOKEN_URL'],
+  ])('si rifiuta con %s, che cambia dove si pubblica, anche se vuota', (name) => {
+    for (const value of ['altrove', '']) {
+      for (const args of [[], ['--env', 'preview']]) {
+        const result = plan(args, { [name]: value })
+        expect(result).toMatchObject({ ok: false })
+        expect(JSON.stringify(result)).toContain(`unset ${name}`)
+      }
+    }
+  })
+
   it('elenca insieme tutte le variabili da togliere', () => {
     const result = plan([], { BUILD_VARIANT: 'variant', NODE_ENV: 'test', SITE_DIR: 'x', CI: '1' })
     const names = [...JSON.stringify(result).matchAll(/unset (\w+)/g)].map(([, name]) => name)
@@ -66,6 +81,8 @@ describe('yarn deploy', () => {
       ...{ CLOUDFLARE_ACCOUNT_ID: 'x', CLOUDFLARE_API_TOKEN: 'x', R2_ACCOUNT_ID: 'x' },
       // Di altri servizi: cambiano il build solo con i valori di un'anteprima
       ...{ VERCEL_ENV: 'production', CONTEXT: 'deploy-preview', URL: 'https://x', SITE_NAME: 'x' },
+      // Letti da Wrangler, ma non spostano il sito: vedi DESTINATION_VARIABLES
+      ...{ CLOUDFLARE_ENV: 'preview', CLOUDFLARE_AUTH_PROFILE: 'x', WRANGLER_CI_MATCH_TAG: 'x' },
       ...{ HTTPS_PROXY: 'http://x', COMPATIBILITY_DATE: '2024-01-01', CF_PAGES: '1', VERCEL: '1' },
     }
     expect(plan([], harmless)).toMatchObject({ ok: true })
@@ -219,6 +236,47 @@ describe('yarn deploy', () => {
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }
+  })
+
+  // Wrangler li legge tutti, uno sopra l'altro: provato con `wrangler deploy --dry-run`
+  it.each([
+    ['.env', []],
+    ['.env.local', []],
+    ['.env.production', []],
+    ['.env.production.local', []],
+    ['.env.preview', ['--env', 'preview']],
+    ['.env.preview.local', ['--env=preview']],
+  ])('trova le variabili anche in %s, senza mostrarne i valori', (file, args) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'deploy-'))
+    try {
+      writeFileSync(join(cwd, file), 'ALTRA=riservato\nWRANGLER_CI_OVERRIDE_NAME=nascosto\n')
+      const result = spawnSync(process.execPath, [resolve('scripts/deploy.ts'), ...args], {
+        cwd,
+        // Vuota nella shell non basta a coprirla: Wrangler usa comunque quella del file
+        env: { PATH: process.env.PATH, WRANGLER_CI_OVERRIDE_NAME: '' },
+        encoding: 'utf8',
+      })
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain('unset WRANGLER_CI_OVERRIDE_NAME')
+      expect(result.stderr).toContain(file)
+      expect(result.stderr).not.toMatch(/riservato|nascosto|ALTRA/)
+      expect(readdirSync(cwd)).toEqual([file])
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('legge i file dell’ambiente su cui pubblica, e la shell vince se non è vuota', () => {
+    const files: Record<string, string> = {
+      '.env': 'A=env\nB=env\nC=env\n',
+      '.env.preview': 'SOLO_ANTEPRIMA=x\n',
+      '.env.production': 'SOLO_PRODUZIONE=x\n',
+    }
+    const collect = (args: string[]) =>
+      collectVariables(args, { A: 'shell', B: '', C: undefined, D: '' }, (name) => files[name])
+    expect(collect([])).toEqual({ A: 'shell', B: 'env', C: 'env', D: '', SOLO_PRODUZIONE: 'x' })
+    expect(collect(['--env', 'preview'])).toMatchObject({ SOLO_ANTEPRIMA: 'x' })
+    expect(collect(['--env', 'preview'])).not.toHaveProperty('SOLO_PRODUZIONE')
   })
 
   // Forme che `nuxt build` legge, perché usa dotenv, e che `parseEnv` di Node salta o legge vuote
