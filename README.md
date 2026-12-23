@@ -84,7 +84,7 @@ ALLOW_EXAMPLE_DATA=true yarn build
 
 `yarn dev` è comodo ma non esegue il Worker. In particolare:
 
-- **i limiti anti-abuso stanno in memoria**: stessa logica, ma si azzerano a ogni riavvio. L'emulazione usata da Nuxt non supporta i Durable Object definiti nello stesso Worker né il binding Rate Limiting, quindi il controllo delle raffiche è spento;
+- **i limiti anti-abuso stanno in memoria**: stessa logica, ma si azzerano a ogni riavvio. Il binding del Durable Object c'è, ma ogni chiamata fallisce, perché la classe la esporta il Worker, che lì non gira: vale anche per i Durable Object del progetto. Il controllo delle raffiche, che sta nello stesso Worker, è spento;
 - **le intestazioni di sicurezza e la CSP non sono attive**.
 
 Prima di considerare finita una modifica a endpoint, script o intestazioni, provala con `yarn build` e `yarn preview`, oppure con `yarn test:e2e`.

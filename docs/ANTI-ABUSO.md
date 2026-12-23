@@ -319,7 +319,7 @@ Non ruotare `LOG_HMAC_KEY` durante un attacco: azzererebbe tutti i contatori.
 
 ## In sviluppo e nei test
 
-- `yarn dev` usa contatori **in memoria**, con la stessa logica: si azzerano a ogni riavvio e il livello 2 è spento. Questo codice non entra nel build di produzione (un test lo verifica).
+- `yarn dev` usa contatori **in memoria**, con la stessa logica: si azzerano a ogni riavvio. Il binding `LIMITER` c'è, ma lì le chiamate falliscono. Il livello 2 è spento, perché sta in `server/worker-entry.ts`, che in sviluppo non gira. Questo codice non entra nel build di produzione (un test lo verifica).
 - `yarn preview` e `yarn test:e2e` usano il Durable Object vero, emulato da Wrangler.
 - I test controllano l'orologio, simulano guasti e allungano i limiti di tempo del Worker (un computer lento li supererebbe senza un guasto) con intestazioni riservate, attive solo con `TEST_HOOKS=true` **e** `APP_ENV=development`. In qualsiasi altro ambiente quella variabile rende invalida la configurazione e gli endpoint rispondono `503`.
 - La giurisdizione UE dei contatori non è provabile in locale: [invio di prova](DEPLOY.md#9-invio-di-prova).
