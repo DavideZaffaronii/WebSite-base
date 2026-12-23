@@ -49,6 +49,21 @@ const BUILD_ONLY_HANDLER = /[\\/]__zero-runtime[\\/]/
 export const runtimeHandlers = <T extends { handler?: string }>(handlers: readonly T[]): T[] =>
   handlers.filter(({ handler }) => !BUILD_ONLY_HANDLER.test(handler ?? ''))
 
+/**
+ * Nitro traduce `swr: 60` in `cache: { swr: true, maxAge: 60 }` ma lascia anche `swr`, e Nuxt 4.7 scrive
+ * nel pacchetto la stessa chiave per tutt'e due: un oggetto con `payload` ripetuto, che fa fallire
+ * `yarn cf:check` per un avviso di Wrangler. Tradotta la scorciatoia, l'originale non serve più.
+ */
+export const withoutSwrShorthand = <T extends { cache?: unknown; swr?: unknown }>(
+  routeRules: Record<string, T>,
+): Record<string, T> =>
+  Object.fromEntries(
+    Object.entries(routeRules).map(([route, { swr, ...rule }]) => [
+      route,
+      (rule.cache === undefined ? { ...rule, swr } : rule) as T,
+    ]),
+  )
+
 interface OutputFile {
   type: string
   isEntry?: boolean
@@ -83,6 +98,7 @@ export default defineNuxtModule({
       if (nitro.options.preset !== 'cloudflare-module') return
       replaceEntry(nitro, rootDir)
       nitro.options.handlers = runtimeHandlers(nitro.options.handlers)
+      nitro.options.routeRules = withoutSwrShorthand(nitro.options.routeRules)
       nitro.hooks.hook('rollup:before', (_nitro, config) => {
         const classNames = findDurableClasses(rootDir).map(({ className }) => className)
         config.plugins = [config.plugins, assertDurableExports(classNames)]

@@ -5,7 +5,7 @@
 import { fileURLToPath } from 'node:url'
 import { defineNuxtModule, extendPages, extendRouteRules } from '@nuxt/kit'
 import { site } from './site.ts'
-import { FIXTURE_PAGES } from './names.ts'
+import { FIXTURE_CACHED, FIXTURE_PAGES } from './names.ts'
 
 const PAGES = [
   // Fuori dalla sitemap: pages.spec.ts le apre tutte, e in un sito tutto statico il browser non può
@@ -43,5 +43,6 @@ export default defineNuxtModule({
     for (const { path, rules } of PAGES) {
       for (const locale of site.locales) extendRouteRules(`/${locale}/${path}`, rules)
     }
+    extendRouteRules(FIXTURE_CACHED, { swr: 60 })
   },
 })
