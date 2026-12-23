@@ -109,6 +109,20 @@ Nel browser: `const { prepare, getProof, reset } = useAltcha('register')`.
 
 `readJson(schema)` legge il JSON. Un endpoint che deve ricevere un form HTML classico (es. il ritorno di un accesso con un servizio esterno) lo dichiara in `site/limits.ts` con `contentTypes: ['application/x-www-form-urlencoded']` e usa `readForm(schema)`: stessi controlli e stessa risposta generica. I valori arrivano come testo e un campo ripetuto rende la richiesta non valida. Per i file si legge il body con le funzioni di h3, dopo le quote.
 
+Senza altre indicazioni si possono dichiarare JSON, form (`application/x-www-form-urlencoded`, `multipart/form-data`), `application/octet-stream`, PDF e immagini JPEG, PNG e WebP. Un altro formato va scritto con il motivo, un tipo alla volta e senza `*`:
+
+```ts
+'/api/ricevute': {
+  contentTypes: [
+    'application/pdf',
+    { type: 'image/heic', reason: 'Foto scattate con iPhone, convertite prima di salvarle' },
+  ],
+  maxBodyBytes: 5 * 1024 * KIB,
+},
+```
+
+Il tipo lo dichiara chi invia: serve a rifiutare presto ciò che l'endpoint non sa leggere, non a sapere cosa c'è nel file. L'endpoint controlla sempre i primi byte, e non serve mai un file ricevuto con il tipo dichiarato da chi l'ha caricato: un `text/html` o un `image/svg+xml` può contenere script.
+
 ### I metodi di `guard`
 
 Quelli `enforce…` interrompono la richiesta con la risposta generica; gli altri restituiscono l'esito e lasciano decidere.

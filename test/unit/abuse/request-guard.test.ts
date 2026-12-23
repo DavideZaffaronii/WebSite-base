@@ -115,6 +115,45 @@ describe('metodo, tipo di contenuto e dimensione', () => {
     expect(check(own, { method: 'DELETE' })).toBe('ok')
   })
 
+  describe('altri formati', () => {
+    const withTypes = (contentTypes: unknown[]) =>
+      limitsSchema.safeParse({
+        ...projectLimits,
+        request: {
+          ...projectLimits.request,
+          endpoints: { '/api/prova-file': { contentTypes, maxBodyBytes: 1024 } },
+        },
+      })
+    const reason = 'Foto scattate con iPhone'
+
+    it('PDF e formati dichiarati con il motivo sono ammessi, gli altri no', () => {
+      const parsed = withTypes(['application/pdf', { type: 'image/heic', reason }])
+      const { request } = parsed.data!
+      const send = (type: string) =>
+        checkRequestHead(
+          {
+            method: 'POST',
+            pathname: '/api/prova-file',
+            headers: new Headers({ ...own, 'Content-Type': type }),
+          },
+          { request, site, appEnv: 'production' },
+        ).ok
+      expect(['application/pdf', 'image/heic', 'IMAGE/HEIC'].map(send)).toEqual([true, true, true])
+      expect(['image/png', 'application/json', 'image/*'].map(send)).toEqual([false, false, false])
+    })
+
+    it.each([
+      ['senza motivo', 'image/heic'],
+      ['con un motivo vuoto', { type: 'image/heic', reason: '' }],
+      ['con un jolly', { type: 'image/*', reason }],
+      ['con ogni tipo', { type: '*/*', reason }],
+      ['con le maiuscole', { type: 'Image/HEIC', reason }],
+      ['con un parametro', { type: 'text/plain; charset=utf-8', reason }],
+    ])('un formato fuori elenco non si dichiara %s', (_, type) => {
+      expect(withTypes([type]).success).toBe(false)
+    })
+  })
+
   it('rifiuta subito una dimensione dichiarata oltre il massimo dell’endpoint', () => {
     const max = limits.request.endpoints['/api/contact']?.maxBodyBytes ?? 0
     expect(check({ ...own, ...json, 'Content-Length': String(max) })).toBe('ok')

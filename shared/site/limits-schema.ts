@@ -18,20 +18,34 @@ const lockoutSchema = z.strictObject({
   blockSeconds: z.int().min(1).max(DAY_SECONDS),
 })
 
+/** I formati dei form e dei file che un sito riceve di solito. */
+const CONTENT_TYPES = [
+  'application/json',
+  'application/x-www-form-urlencoded',
+  'multipart/form-data',
+  'application/octet-stream',
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const
+
+/**
+ * Un formato fuori dall'elenco si dichiara con il motivo, come le altre eccezioni. Sempre un tipo solo
+ * e scritto come lo si confronta: niente `*`, maiuscole o parametri (`; charset=…`), che non
+ * corrisponderebbero mai o ammetterebbero anche ciò a cui non si è pensato.
+ */
+const otherContentType = z
+  .strictObject({
+    type: z
+      .string()
+      .regex(/^[a-z]+\/[a-z0-9][a-z0-9.+-]*$/, 'serve un tipo intero e minuscolo, es. image/heic'),
+    reason: z.string().min(10),
+  })
+  .transform(({ type }) => type)
+
 const endpointSchema = z.strictObject({
-  contentTypes: z
-    .array(
-      z.enum([
-        'application/json',
-        'application/x-www-form-urlencoded',
-        'multipart/form-data',
-        'application/octet-stream',
-        'image/jpeg',
-        'image/png',
-        'image/webp',
-      ]),
-    )
-    .min(1),
+  contentTypes: z.array(z.union([z.enum(CONTENT_TYPES), otherContentType])).min(1),
   /** Byte massimi del body, contati mentre viene letto */
   maxBodyBytes: z.int().min(0),
   /**
