@@ -6,7 +6,7 @@ import { limits } from '../../../site/limits.ts'
 import { site } from '../../../site/site.ts'
 import { SUCCESS, submitContact } from '../support/contact.ts'
 import { expect, randomEmail, test } from '../support/fixtures.ts'
-import { brevoEmails, resetBrevo } from '../support/mail.ts'
+import { OWNER_EMAILS, brevoEmails, resetBrevo } from '../support/mail.ts'
 
 /** Chi riceve i messaggi del form */
 const recipient = site.email.contactRecipient ?? company.email
@@ -31,7 +31,7 @@ test('risposta automatica: una sola per indirizzo, senza testo dell’utente', a
   const email = randomEmail()
   const contact = { email, name: 'Pubblicita Occulta', message: 'Compra il mio prodotto' }
   expect((await send(request, 1, contact, 'en')).status()).toBe(200)
-  await expect.poll(subjects).toEqual(['Nuovo messaggio dal sito', 'We have received your message'])
+  await expect.poll(subjects).toEqual([OWNER_EMAILS.contact, 'We have received your message'])
   const [notification, reply] = await brevoEmails()
   expect(notification).toMatchObject({ to: [{ email: recipient }], replyTo: { email } })
   expect(reply).toMatchObject({ to: [{ email }] })
@@ -46,10 +46,10 @@ test('risposta automatica: una sola per indirizzo, senza testo dell’utente', a
   expect((await send(request, 2, { email: nextEmail })).status()).toBe(200)
   await expect.poll(subjects).toContain('Abbiamo ricevuto il tuo messaggio')
   expect(await subjects()).toEqual([
-    'Nuovo messaggio dal sito',
+    OWNER_EMAILS.contact,
     'We have received your message',
-    'Nuovo messaggio dal sito',
-    'Nuovo messaggio dal sito',
+    OWNER_EMAILS.contact,
+    OWNER_EMAILS.contact,
     'Abbiamo ricevuto il tuo messaggio',
   ])
   expect((await brevoEmails()).at(-1)).toMatchObject({ to: [{ email: nextEmail }] })
@@ -77,7 +77,7 @@ test('tetto globale: nessuna email in più e un solo avviso al titolare', async 
     if (index === 0) await expect.poll(subjects).toHaveLength(2)
   }
   expect(results.slice(-2)).toEqual([503, 503])
-  const alert = 'Tetto giornaliero di email raggiunto'
+  const alert = OWNER_EMAILS.capReached
   // Cinque email più l'avviso, qualunque sia l'ordine in cui arrivano
   await expect.poll(subjects).toHaveLength(6)
   const sent = await subjects()

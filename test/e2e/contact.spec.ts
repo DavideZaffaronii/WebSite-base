@@ -5,7 +5,7 @@ import { site } from '../../site/site.ts'
 import { localUrl, ports } from '../../scripts/lib/e2e-ports.ts'
 import { siteText } from '../helpers/texts.ts'
 import { expect, randomEmail, randomIp, test } from './support/fixtures.ts'
-import { brevoAttempts, mailpitMessagesFrom, resetBrevo } from './support/mail.ts'
+import { OWNER_EMAILS, brevoAttempts, mailpitMessagesFrom, resetBrevo } from './support/mail.ts'
 
 const DAY = 86_400_000
 
@@ -54,11 +54,11 @@ test('invio valido: arriva l’email con il Reply-To di chi scrive', async ({
     From: { Name: site.email.sender.name, Address: site.email.sender.address },
     To: [{ Address: site.email.contactRecipient ?? company.email }],
     ReplyTo: [{ Name: '', Address: email }],
-    Subject: 'Nuovo messaggio dal sito',
+    Subject: OWNER_EMAILS.contact,
   })
   expect(messages[0]!.Text).toContain('Buongiorno, vorrei un preventivo.')
   expect(messages[0]!.Text).toContain('+393331234567')
-  expect(messages[0]!.Text).toContain('non inviare comunicazioni commerciali')
+  expect(messages[0]!.Text).toContain(OWNER_EMAILS.noMarketing)
   expect(pageProblems).toEqual([])
 })
 
