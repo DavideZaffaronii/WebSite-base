@@ -77,6 +77,8 @@ for (const [name, output] of WORKERS) {
         paths.flatMap((path) => [[method, path] as const, [method, `${path}/`] as const]),
       ),
     ]
+    // Le richieste crescono con le route del progetto, e il tempo massimo con loro
+    test.setTimeout(180_000 + requests.length * 1_000)
     // A gruppi, altrimenti da solo questo test durerebbe mezzo minuto
     for (let start = 0; start < requests.length; start += 10) {
       const group = requests.slice(start, start + 10)
