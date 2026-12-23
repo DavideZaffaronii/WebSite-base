@@ -48,8 +48,20 @@ export function serializeCsp(
  * (es. nella descrizione di una pagina) è testo, non uno script. Lo stesso vale per i commenti.
  */
 const ATTRIBUTES = `(?:"[^"]*"|'[^']*'|[^'">])*`
+/**
+ * Elementi il cui contenuto per il browser è solo testo: uno `<script>` scritto lì non parte, e il suo
+ * hash autorizzerebbe lo stesso testo messo altrove nella pagina. Es. un valore scelto da un utente e
+ * scritto in uno stile con `useHead()`, che di quel testo protegge solo la chiusura `</style`.
+ */
+const TEXT_ELEMENTS = 'style|noscript|title|textarea|iframe|xmp|noembed|noframes'
 const SCRIPT_OR_TAG = new RegExp(
-  `<!--[\\s\\S]*?-->|<script(?=[\\s/>])(${ATTRIBUTES})>([\\s\\S]*?)</script(?=[\\s/>])|<[a-z/]${ATTRIBUTES}>`,
+  [
+    // Senza chiusura arrivano alla fine, come nel browser: ciò che segue non è più HTML
+    `<!--[\\s\\S]*?(?:-->|$)`,
+    `<(?<text>${TEXT_ELEMENTS})(?=[\\s/>])${ATTRIBUTES}>[\\s\\S]*?(?:</\\k<text>(?=[\\s/>])|$)`,
+    `<script(?=[\\s/>])(?<attributes>${ATTRIBUTES})>(?<code>[\\s\\S]*?)</script(?=[\\s/>])`,
+    `<[a-z/]${ATTRIBUTES}>`,
+  ].join('|'),
   'gi',
 )
 const HAS_SRC = /(?:^|[\s"'/])src\s*=/i
@@ -63,7 +75,8 @@ const DATA_BLOCK = /\stype=["']?application\/(?:ld\+)?json/i
  */
 export async function hashInlineScripts(sections: readonly string[]): Promise<string[]> {
   const hashes = new Set<string>()
-  for (const [, attributes = '', code] of sections.join('\n').matchAll(SCRIPT_OR_TAG)) {
+  for (const { groups } of sections.join('\n').matchAll(SCRIPT_OR_TAG)) {
+    const { attributes = '', code } = groups ?? {}
     if (!code || HAS_SRC.test(attributes) || DATA_BLOCK.test(attributes)) continue
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code))
     hashes.add(`'sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}'`)

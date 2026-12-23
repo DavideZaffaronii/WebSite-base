@@ -6,6 +6,8 @@
 import { INJECTED_SCRIPT } from '../names'
 
 useSeoMeta({ title: 'Pagina di prova con uno script iniettato', description: INJECTED_SCRIPT })
+// Come un colore o un testo scelto da un utente: lì dentro per il browser è solo testo
+useHead({ style: [INJECTED_SCRIPT], noscript: [INJECTED_SCRIPT] })
 </script>
 
 <template>

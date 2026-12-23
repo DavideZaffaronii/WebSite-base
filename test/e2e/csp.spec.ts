@@ -61,8 +61,9 @@ for (const [label, path, isStatic] of [
     })
     const response = await page.goto(`/it/${path}`)
     const html = await response!.text()
-    // Nel contenuto, nei due punti dei <Teleport> e nella descrizione della pagina
-    expect(html.split(INJECTED_CODE)).toHaveLength(5)
+    // Nel contenuto, nei due punti dei <Teleport>, nella descrizione della pagina e, nella sua
+    // intestazione, in uno stile e in un <noscript>: lì è testo, ma il suo hash autorizzerebbe gli altri
+    expect(html.split(INJECTED_CODE)).toHaveLength(7)
     expect(response!.headers()[CSP]).not.toContain(hashOf(INJECTED_CODE))
     await waitForHydration(page)
     expect(await page.evaluate(() => 'e2eInjected' in window)).toBe(false)

@@ -56,9 +56,33 @@ describe('CSP', () => {
     ['un attributo', '<meta name="description" content="<script>alert(1)</script>">'],
     ['un attributo con apici', "<meta content='a \"> <script>alert(1)</script>'>"],
     ['un commento', '<!-- <script>alert(1)</script> -->'],
+    // Per il browser il contenuto di questi elementi è solo testo: es. un colore scelto da un utente
+    // e scritto in uno stile con useHead()
+    ['uno stile', '<style>:root{--brand:<script>alert(1)</script>}</style>'],
+    ['uno stile con attributi', '<STYLE media="a>b"><script>alert(1)</script></Style >'],
+    ['un <noscript>', '<noscript><script>alert(1)</script></noscript>'],
+    ['un titolo', '<title><script>alert(1)</script></title>'],
+    ['un’area di testo', '<textarea><script>alert(1)</script></textarea>'],
+    ['un riquadro', '<iframe src="/a"><script>alert(1)</script></iframe>'],
   ])('non autorizza uno script scritto dentro %s', async (_label, html) => {
     const hashes = await hashInlineScripts([`${html}<script data-a="x > y">alert(2)</script>`])
     // Quello vero che segue, con un ">" in un attributo, è l'unico
+    expect(hashes).toEqual(await hashInlineScripts(['<script>alert(2)</script>']))
+    expect(hashes).toHaveLength(1)
+  })
+
+  it.each([
+    ['un commento', '<!-- <script>alert(1)</script>'],
+    ['uno stile', '<style>a{}<script>alert(1)</script>'],
+  ])(
+    'non autorizza nulla dopo %s mai chiuso: per il browser è tutto testo',
+    async (_label, html) => {
+      expect(await hashInlineScripts([html, '<script>alert(2)</script>'])).toEqual([])
+    },
+  )
+
+  it('autorizza lo script dentro un elemento che di uno stile ha solo l’inizio del nome', async () => {
+    const hashes = await hashInlineScripts(['<style-guide><script>alert(2)</script></style-guide>'])
     expect(hashes).toEqual(await hashInlineScripts(['<script>alert(2)</script>']))
     expect(hashes).toHaveLength(1)
   })
