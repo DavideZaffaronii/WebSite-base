@@ -2,11 +2,10 @@
  * Script inline: partono tutti quelli scritti da Nuxt e dai suoi moduli, in ogni tipo di pagina, e
  * nessun altro. Le pagine di prova stanno solo nel build alternativo (test/fixtures/site-variant).
  */
-import { createHash } from 'node:crypto'
 import { localUrl, ports } from '../../scripts/lib/e2e-ports.ts'
 import { navigationsReachWorker } from '../../scripts/lib/read-wrangler.ts'
 import { FIXTURE_PAGES, INJECTED_CODE } from '../fixtures/site-variant/names.ts'
-import { CSP } from './support/csp.ts'
+import { CSP, hashOf } from './support/csp.ts'
 import { expect, test } from './support/fixtures.ts'
 import { waitForHydration } from './support/page.ts'
 
@@ -18,8 +17,6 @@ const skipWorkerPage = (isStatic: boolean) =>
     !isStatic && !navigationsReachWorker(),
     'il progetto non fa arrivare le navigazioni al Worker (not_found_handling in wrangler.jsonc)',
   )
-
-const hashOf = (code: string) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`
 
 for (const [label, path, isStatic] of [
   ['resa dal Worker', FIXTURE_PAGES.spa, false],

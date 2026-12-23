@@ -1,9 +1,14 @@
 /** La CSP servita, confrontata con ciò che dichiara la configurazione. */
+import { createHash } from 'node:crypto'
 import { security } from '../../../site/security.ts'
 import type { Site } from '../../../shared/site/site-schema.ts'
 import { expect } from './fixtures.ts'
 
 export const CSP = 'content-security-policy'
+
+/** Come sta nella CSP l'hash che autorizza uno script inline con questo codice */
+export const hashOf = (code: string) =>
+  `'sha256-${createHash('sha256').update(code).digest('base64')}'`
 
 /** Direttive che decidono quale codice può girare; `default-src` vale per quelle non scritte */
 const CODE_DIRECTIVES = [

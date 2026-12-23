@@ -4,12 +4,12 @@ import { navigationsReachWorker } from '../../../scripts/lib/read-wrangler.ts'
 import { LOCAL_MEDIA_BASE, mediaKeys, type MediaManifest } from '../../../shared/site/media.ts'
 import { security } from '../../../site/security.ts'
 import { site } from '../../../site/site.ts'
-import { FIXTURE_SERVICE } from '../../fixtures/site-variant/names.ts'
+import { FIXTURE_PAGES, FIXTURE_SERVICE, INJECTED_CODE } from '../../fixtures/site-variant/names.ts'
 import { site as variantSite } from '../../fixtures/site-variant/site.ts'
-import { CSP, expectDeclaredCsp, parseCsp } from '../support/csp.ts'
+import { CSP, expectDeclaredCsp, hashOf, parseCsp } from '../support/csp.ts'
 import { expect, test } from '../support/fixtures.ts'
 import { postJson } from '../support/contact.ts'
-import { readSitemaps } from '../support/sitemap.ts'
+import { readSitemaps, sitemapPaths } from '../support/sitemap.ts'
 
 /** Servita come file, con le intestazioni di `_headers` */
 const STATIC_PAGE = '/it'
@@ -169,6 +169,36 @@ test('sitemap multilingua e robots', async ({ request }) => {
   }
   expect(content).toContain('hreflang="x-default"')
 })
+
+// Le pagine rese dal Worker con successo sono un terzo percorso: la CSP la mette il rendering di
+// Nuxt e il Worker la conserva, mentre negli errori e nelle API la riscrive. Le pagine di prova, fuori
+// dalla sitemap, sono quelle senza SSR e quelle con uno script iniettato
+for (const [name, declared, fixtures] of [
+  ['main', site, []],
+  ['variant', variantSite, Object.values(FIXTURE_PAGES).map((path) => `/it/${path}`)],
+] as const) {
+  test(`ogni pagina ha la CSP dichiarata, statica o resa dal Worker: ${name}`, async ({
+    request,
+  }) => {
+    const server = localUrl(ports[name])
+    const paths = [...(await sitemapPaths(request, server)), ...fixtures]
+    expect(paths.length).toBeGreaterThan(fixtures.length)
+    test.setTimeout(180_000 + paths.length * 1_000)
+    for (const path of paths) {
+      const response = await request.get(`${server}${path}`)
+      expect(response.status(), path).toBe(200)
+      expect(response.headers()['content-type'], path).toContain('text/html')
+      const csp = response.headers()[CSP]
+      expectDeclaredCsp(csp, declared)
+      // Gli hash cambiano da una pagina all'altra e il confronto li salta. Quello dello script
+      // iniettato non deve esserci mai: qui si controlla anche dove il browser non arriva al Worker
+      expect(csp, path).not.toContain(hashOf(INJECTED_CODE))
+      if (path.includes(FIXTURE_PAGES.injected)) {
+        expect(await response.text(), path).toContain(INJECTED_CODE)
+      }
+    }
+  })
+}
 
 test('la CSP si estende da sola con i domini dei servizi in site/site.ts', async ({ request }) => {
   for (const path of [STATIC_PAGE, WORKER_PAGE]) {
