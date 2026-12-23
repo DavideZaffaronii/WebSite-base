@@ -4,7 +4,7 @@ import { limits } from '../../site/limits.ts'
 import { site } from '../../site/site.ts'
 import { localUrl, ports } from '../../scripts/lib/e2e-ports.ts'
 import { siteText } from '../helpers/texts.ts'
-import { expect, randomEmail, test } from './support/fixtures.ts'
+import { expect, randomEmail, randomIp, test } from './support/fixtures.ts'
 import { brevoAttempts, mailpitMessagesFrom, resetBrevo } from './support/mail.ts'
 
 const DAY = 86_400_000
@@ -62,14 +62,19 @@ test('invio valido: arriva l’email con il Reply-To di chi scrive', async ({
   expect(pageProblems).toEqual([])
 })
 
-test('dopo un invio riuscito se ne può fare un altro, con una nuova verifica', async ({ page }) => {
-  const email = randomEmail()
+test('dopo un invio riuscito se ne può fare un altro, con una nuova verifica', async ({
+  page,
+  extraHTTPHeaders,
+}) => {
   await openForm(page)
   for (let index = 1; index <= 2; index++) {
+    // Indirizzo e IP nuovi: un progetto può ammettere un solo invio per ciascuno
+    const email = randomEmail()
+    await page.setExtraHTTPHeaders({ ...extraHTTPHeaders, 'CF-Connecting-IP': randomIp() })
     await fillForm(page, email)
     await send(page)
     await expect(outcome(page)).toHaveText(/Messaggio inviato/)
-    expect(await mailpitMessagesFrom(email)).toHaveLength(index)
+    expect(await mailpitMessagesFrom(email)).toHaveLength(1)
   }
 })
 

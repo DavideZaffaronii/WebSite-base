@@ -2,6 +2,7 @@
 import type { APIRequestContext } from '@playwright/test'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { company } from '../../../site/company.ts'
+import { limits } from '../../../site/limits.ts'
 import { site } from '../../../site/site.ts'
 import { SUCCESS, submitContact } from '../support/contact.ts'
 import { expect, randomEmail, test } from '../support/fixtures.ts'
@@ -59,8 +60,10 @@ test('indirizzi usa e getta: rifiutati solo dove l’elenco è acceso', async ({
   const blocked = await send(request, 5, contact)
   expect([blocked.status(), await blocked.json()]).toEqual([400, { error: 'invalid' }])
   expect(await brevoEmails()).toEqual([])
-  // Nel build normale l'elenco è spento e lo stesso indirizzo passa
-  expect((await submitContact(request, { contact })).status()).toBe(200)
+  // Nel build normale vale la scelta del progetto. Nella base l'elenco è spento e l'indirizzo passa
+  const { blockDisposable } = limits.emailDomain
+  const normal = await submitContact(request, { contact })
+  expect(normal.status()).toBe(blockDisposable ? 400 : 200)
 })
 
 test('tetto globale: nessuna email in più e un solo avviso al titolare', async ({ request }) => {

@@ -4,10 +4,13 @@ import { limits } from '../../../site/limits.ts'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { SUCCESS, TYPING_MS, getProof, postJson, submitContact } from '../support/contact.ts'
 import { expect, randomEmail, randomIp, test } from '../support/fixtures.ts'
+import { tightestWindow } from '../support/limits.ts'
 import { mailpitHeaders, mailpitMessagesFrom } from '../support/mail.ts'
 
 const MINUTE = 60_000
 const DAY = 86_400_000
+/** Dopo la scadenza di una challenge */
+const EXPIRED_MS = limits.altcha.ttlSeconds * 1000 + MINUTE
 
 async function expectReply(response: APIResponse, status: number, body: object) {
   expect([response.status(), await response.json()]).toEqual([status, body])
@@ -101,7 +104,7 @@ test.describe('ALTCHA', () => {
     const altered = Buffer.from(proof.altcha, 'base64').toString().replace('"contact"', '"altro"')
     const altcha = Buffer.from(altered).toString('base64')
     await expectInvalid(await submitContact(request, { envelope: { formToken, altcha } }))
-    await expectInvalid(await submitContact(request, { envelope: proof, offsetMs: 11 * MINUTE }))
+    await expectInvalid(await submitContact(request, { envelope: proof, offsetMs: EXPIRED_MS }))
     // Sbagliare non la consuma: quella vera vale ancora
     await expectReply(await submitContact(request, { envelope: proof }), 200, SUCCESS)
   })
@@ -118,17 +121,19 @@ test.describe('ALTCHA', () => {
   })
 
   // L'aumento della difficoltà è verificato in test/unit/abuse/protected-handler.test.ts
-  test('chiederne molte di seguito fa scattare il limite delle raffiche', async ({ request }) => {
+  test('chiederne molte di seguito fa scattare il limite', async ({ request }) => {
+    // Quello delle raffiche, o quello delle challenge se il progetto l'ha reso più stretto
+    const allowed = Math.min(limits.burst.limit, tightestWindow(limits.quotas.challengePerIp).limit)
     const statuses = await withinOneWindow(async () => {
       const ip = randomIp()
       const received: number[] = []
-      for (let index = 0; index <= limits.burst.limit; index++) {
+      for (let index = 0; index <= allowed; index++) {
         const reply = await postJson(request, '/api/challenge', { purpose: 'contact' }, { ip })
         received.push(reply.status())
       }
       return received
     })
-    expect(statuses).toEqual([...Array<number>(limits.burst.limit).fill(200), 429])
+    expect(statuses).toEqual([...Array<number>(allowed).fill(200), 429])
   })
 })
 
@@ -140,7 +145,7 @@ test.describe('contenuto', () => {
       envelope: { referral: 'https://spam.test' },
     })
     await expectReply(honeypot, 200, SUCCESS)
-    const message = 'Compra https://spam.test '.repeat(12)
+    const message = 'Compra https://spam.test '.repeat(limits.content.spamLinks + 2)
     await expectReply(await submitContact(request, { contact: { email, message } }), 200, SUCCESS)
     expect(await mailpitMessagesFrom(email)).toEqual([])
   })
@@ -160,7 +165,7 @@ test.describe('contenuto', () => {
     const old = await getProof(request)
     await expectReply(await submitContact(request, { envelope: old }), 200, SUCCESS)
     // Il token di prima ha già l'età giusta: senza il legame con la challenge passerebbe subito
-    const fresh = await getProof(request, { offsetMs: 5000 })
+    const fresh = await getProof(request, { offsetMs: TYPING_MS })
     const envelope = { altcha: fresh.altcha, formToken: old.formToken }
     await expectInvalid(await submitContact(request, { envelope }))
   })
@@ -168,10 +173,7 @@ test.describe('contenuto', () => {
   for (const [label, contact] of [
     ['header injection nel nome', { name: 'Anna\r\nBcc: vittima@altro.test' }],
     ['header injection nell’email', { email: 'anna@posta.test\r\nBcc: vittima@altro.test' }],
-    [
-      'troppi link',
-      { message: 'https://a.test https://b.test https://c.test https://d.test testo' },
-    ],
+    ['troppi link', { message: `${'https://a.test '.repeat(limits.content.maxLinks + 1)}testo` }],
     ['solo link', { message: 'https://a.test' }],
     ['messaggio troppo lungo', { message: 'a'.repeat(limits.content.messageMaxLength + 1) }],
     ['dominio senza server di posta', { email: 'anna@senza-posta.test' }],
@@ -207,7 +209,7 @@ test.describe('limiti', () => {
         headers: { 'X-Forwarded-For': `198.51.100.${index}`, 'X-Real-IP': `198.51.100.${index}` },
         offsetMs,
       })
-    const { limit, seconds } = limits.quotas.contactPerIp.windows[0]
+    const { limit, seconds } = tightestWindow(limits.quotas.contactPerIp)
     for (let index = 1; index <= limit; index++) await expectReply(await send(index), 200, SUCCESS)
     await expectLimited(await send(limit + 1))
     // Passata la finestra si può scrivere di nuovo
@@ -216,7 +218,7 @@ test.describe('limiti', () => {
 
   test('per indirizzo: maiuscole e alias condividono il limite', async ({ request }) => {
     const [name, domain] = randomEmail().split('@')
-    const { limit } = limits.quotas.contactPerSender.windows[0]
+    const { limit } = tightestWindow(limits.quotas.contactPerSender)
     for (let index = 0; index < limit; index++) {
       const local = [name!.toUpperCase(), name][index] ?? `${name}+${index}`
       const contact = { email: `${local}@${domain}` }
@@ -231,17 +233,19 @@ test.describe('limiti', () => {
     )
   })
 
-  test('raffiche: oltre 20 richieste al minuto dallo stesso IP, 429 immediato', async ({
+  test('raffiche: oltre il limite di richieste dallo stesso IP, 429 immediato', async ({
     request,
   }) => {
     const replies = await withinOneWindow(() => {
       const ip = randomIp()
       return Promise.all(
-        Array.from({ length: 40 }, () => postJson(request, '/api/consent', {}, { ip })),
+        Array.from({ length: limits.burst.limit + 20 }, () =>
+          postJson(request, '/api/consent', {}, { ip }),
+        ),
       )
     })
     const limited = replies.filter((reply) => reply.status() === 429)
-    expect(limited).toHaveLength(40 - limits.burst.limit)
+    expect(limited).toHaveLength(20)
     await expectLimited(limited[0]!)
   })
 
@@ -257,14 +261,14 @@ test.describe('limiti', () => {
     const replies = await withinOneWindow(() => {
       const ip = randomIp()
       return Promise.all(
-        Array.from({ length: 42 }, (_, index) =>
+        Array.from({ length: limits.burst.limit + 22 }, (_, index) =>
           postJson(request, paths[index % paths.length]!, {}, { ip }),
         ),
       )
     })
     const statuses = replies.map((reply) => reply.status())
     expect(statuses).not.toContain(404)
-    expect(statuses.filter((status) => status === 429)).toHaveLength(42 - limits.burst.limit)
+    expect(statuses.filter((status) => status === 429)).toHaveLength(22)
   })
 
   // `quota-timeout` tiene fermo l'archivio per 60 secondi e poi lo lascia rispondere: senza il limite di
