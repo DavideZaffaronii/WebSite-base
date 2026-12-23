@@ -2,12 +2,14 @@
  * Collega la cartella `site/` all'app: ne controlla i dati, blocca il build se il sito non è
  * pubblicabile e rende disponibile al browser solo ciò che è pubblico (`#site-public`).
  */
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
   addServerTemplate,
   addTemplate,
   addTypeTemplate,
   defineNuxtModule,
+  installModule,
   useLogger,
 } from '@nuxt/kit'
 import {
@@ -87,6 +89,10 @@ export default defineNuxtModule({
     })
 
     for (const warning of findWarnings(config)) logger.warn(warning)
+
+    // Pagine del build alternativo degli e2e. Solo con SITE_DIR, che impedisce di pubblicare
+    const testModule = resolve(config.dir, 'module.ts')
+    if (process.env.SITE_DIR && existsSync(testModule)) await installModule(testModule)
 
     let missingLegalPages: string[] = []
     // Registrato per ultimo: le pagine hanno già i percorsi tradotti da @nuxtjs/i18n

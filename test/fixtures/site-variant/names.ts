@@ -14,3 +14,15 @@ export const FIXTURE_SERVICE = {
   id: 'e2e-fixture',
   origin: 'https://e2e-fixture.test',
 } as const
+
+/** Ciò che scriverebbe chi riesce a mettere HTML in una pagina: se parte, `window.e2eInjected` esiste */
+export const INJECTED_CODE = 'window.e2eInjected = true'
+export const INJECTED_SCRIPT = `<script>${INJECTED_CODE}</script>`
+
+/** Pagine di prova, uguali in ogni lingua a parte il prefisso (`/it/e2e-fixture-spa`) */
+export const FIXTURE_PAGES = {
+  spa: 'e2e-fixture-spa',
+  spaStatic: 'e2e-fixture-spa-static',
+  injected: 'e2e-fixture-injected',
+  injectedStatic: 'e2e-fixture-injected-static',
+} as const
