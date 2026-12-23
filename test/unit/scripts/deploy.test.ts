@@ -233,6 +233,10 @@ describe('yarn deploy', () => {
         'wrangler deploy --config $CONFIG',
         'wrangler deploy --config',
         `wrangler deploy --config ${other} --name ${siteName}`,
+        // Il nome si cambia anche con la variabile che `yarn deploy` rifiuta
+        `WRANGLER_CI_OVERRIDE_NAME=${siteName} wrangler deploy --config ${other}`,
+        `env WRANGLER_CI_OVERRIDE_NAME=${siteName} npx wrangler deploy -c ${other}`,
+        `export WRANGLER_CI_OVERRIDE_NAME=${siteName} && wrangler deploy --config ${other}`,
         `wrangler deploy --config ${other} --cwd ..`,
         `wrangler deploy --config ${other} --config wrangler.jsonc`,
         `cd scripts/strumento && wrangler deploy`,

@@ -81,7 +81,13 @@ function isDryRun(args: readonly string[]): boolean {
   return !isDenied && args.some((arg) => arg === '--dry-run' || arg === '--dry-run=true')
 }
 
-function publishesSite(command: string, rootDir: string): boolean {
+/**
+ * Dà al Worker un altro nome, come `--name`, ma da fuori del comando: scritta davanti, con `env` o
+ * esportata prima sulla stessa riga. `yarn deploy` la rifiuta per lo stesso motivo.
+ */
+const NAME_VARIABLE = /\bWRANGLER_CI_OVERRIDE_NAME=/
+
+function publishesSite(command: string, rootDir: string, renames: boolean): boolean {
   const words = command.trim().split(/\s+/)
   const start = words.findIndex((word) => /(?:^|\/)wrangler(?:\.js|@[\w.^~-]+)?$/.test(word))
   if (start === -1) return false
@@ -92,6 +98,7 @@ function publishesSite(command: string, rootDir: string): boolean {
   const configs = optionValues(args, '--config', '-c')
   return (
     configs.length === 0 ||
+    renames ||
     // Cambiano la cartella da cui si legge il percorso, o il nome del Worker
     optionValues(args, '--cwd', '--name').length > 0 ||
     // Cambiano ciò che si pubblica: la configurazione di un altro Worker non dice più cosa va online
@@ -102,8 +109,10 @@ function publishesSite(command: string, rootDir: string): boolean {
 }
 
 /** I comandi di una riga di shell che pubblicano il sito. */
-export const findSiteDeploys = (line: string, rootDir = '.'): string[] =>
-  line
+export function findSiteDeploys(line: string, rootDir = '.'): string[] {
+  const renames = NAME_VARIABLE.test(line)
+  return line
     .split(/&&|\|\||[;|&\n]/)
     .map((command) => command.trim())
-    .filter((command) => publishesSite(command, resolve(rootDir)))
+    .filter((command) => publishesSite(command, resolve(rootDir), renames))
+}
