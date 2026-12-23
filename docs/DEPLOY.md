@@ -154,7 +154,7 @@ Restano ammesse le variabili che scelgono l'account: `CLOUDFLARE_ACCOUNT_ID`, ch
 
 Poi cancella `.output/`, così può andare online solo ciò che ha appena costruito. Per questo si pubblica **sempre con `yarn deploy`**, mai chiamando Wrangler a mano dopo un build fatto in altro modo.
 
-Il divieto riguarda il Worker del sito. Un progetto può tenere in `scripts/` un altro Worker, per esempio uno strumento di prova, e pubblicarlo con `wrangler deploy --config scripts/<strumento>/wrangler.jsonc`: i test lo accettano se la configurazione ha un altro `name` e non pubblica nulla di `.output/`.
+Il divieto riguarda il Worker del sito. Un progetto può tenere in `scripts/` un altro Worker, per esempio uno strumento di prova, e pubblicarlo con `wrangler deploy --config scripts/<strumento>/wrangler.jsonc`: i test lo accettano se la configurazione ha un altro `name` e non pubblica nulla di `.output/`, e se il comando non aggiunge altro che cambi cosa o dove si pubblica: un file, `--assets`, `--name`, `--cwd`.
 
 In un solo passaggio Cloudflare:
 

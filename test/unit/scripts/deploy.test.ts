@@ -204,7 +204,10 @@ describe('yarn deploy', () => {
         `npx wrangler deploy -c "./${other}" --env production`,
         `yarn lint && yarn wrangler --config=${other} deploy`,
         `node node_modules/wrangler/bin/wrangler.js deploy --config ${other}`,
+        `wrangler versions upload --config ${other} --tag v1 --message prova`,
+        `wrangler deploy --config ${other} --var NOME:valore --minify --keep-vars`,
         'wrangler deploy --env production --dry-run',
+        'wrangler deploy --env production --dry-run true',
         'wrangler dev --env= --port 8787',
         'node scripts/deploy.ts --env preview',
         'wrangler tail --env production',
@@ -236,6 +239,17 @@ describe('yarn deploy', () => {
         // Il permesso vale per un comando, non per quelli accanto
         `wrangler deploy --config ${other} && wrangler deploy`,
         'wrangler deploy --env production; wrangler deploy --dry-run',
+        // Sulla riga di comando un file o una cartella sostituiscono `main` e `assets` della
+        // configurazione: con quella di un altro Worker andrebbe online il build del sito
+        `wrangler deploy .output/server/index.mjs --config ${other}`,
+        `wrangler deploy --config ${other} .output/server/index.mjs --assets .output/public`,
+        `wrangler deploy --config ${other} --assets=.output/public`,
+        `wrangler deploy --config ${other} --minify $SCRIPT`,
+        `wrangler --config ${other} versions upload .output/server/index.mjs`,
+        // Per Wrangler `--dry-run false` non è una prova: pubblica davvero
+        'wrangler deploy --env production --dry-run false',
+        'wrangler deploy --env production --dry-run=false',
+        'wrangler deploy --env production --dry-run --no-dry-run',
       ]) {
         expect(findSiteDeploys(command, rootDir), command).toHaveLength(1)
       }

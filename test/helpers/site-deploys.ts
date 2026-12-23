@@ -49,6 +49,38 @@ function isOtherWorker(config: string, rootDir: string): boolean {
   }
 }
 
+/** Opzioni di `wrangler deploy` e `wrangler versions upload` senza un valore (Wrangler 4.176) */
+const FLAGS = [
+  ...['--dry-run', '--minify', '--keep-vars', '--no-bundle', '--latest', '--strict', '--logpush'],
+  ...['--upload-source-maps', '--autoconfig', '--install-skills', '--x-route-zones'],
+  ...['--experimental-route-zones', '--yes', '-y', '--help', '-h'],
+]
+/** Parole del comando: `deploy`, `versions upload`, `versions deploy`, `triggers deploy`… */
+const COMMAND_WORDS = ['deploy', 'upload', 'versions', 'triggers', 'pages']
+
+/**
+ * File scritti sulla riga di comando senza un'opzione davanti. Il primo sostituisce `main` della
+ * configurazione. La parola dopo un'opzione che qui non è nota conta come il suo valore.
+ */
+function positionals(args: readonly string[]): string[] {
+  return args.filter((arg, index) => {
+    if (arg.startsWith('-') || COMMAND_WORDS.includes(arg)) return false
+    const before = args[index - 1] ?? ''
+    return !before.startsWith('-') || before.includes('=') || FLAGS.includes(before)
+  })
+}
+
+/** Una prova senza pubblicare. Per Wrangler `--dry-run false` e `--no-dry-run` pubblicano davvero. */
+function isDryRun(args: readonly string[]): boolean {
+  const isDenied = args.some(
+    (arg, index) =>
+      arg === '--no-dry-run' ||
+      (arg.startsWith('--dry-run=') && arg !== '--dry-run=true') ||
+      (arg === '--dry-run' && args[index + 1] === 'false'),
+  )
+  return !isDenied && args.some((arg) => arg === '--dry-run' || arg === '--dry-run=true')
+}
+
 function publishesSite(command: string, rootDir: string): boolean {
   const words = command.trim().split(/\s+/)
   const start = words.findIndex((word) => /(?:^|\/)wrangler(?:\.js|@[\w.^~-]+)?$/.test(word))
@@ -56,12 +88,15 @@ function publishesSite(command: string, rootDir: string): boolean {
   const args = words.slice(start + 1).map((word) => word.replace(/^["']|["']$/g, ''))
   // `deploy`, ma anche `versions upload` e `versions deploy`, che insieme fanno la stessa cosa
   const isPublishing = args.includes('deploy') || args.includes('upload')
-  if (!isPublishing || args.includes('--dry-run')) return false
+  if (!isPublishing || isDryRun(args)) return false
   const configs = optionValues(args, '--config', '-c')
   return (
     configs.length === 0 ||
     // Cambiano la cartella da cui si legge il percorso, o il nome del Worker
     optionValues(args, '--cwd', '--name').length > 0 ||
+    // Cambiano ciò che si pubblica: la configurazione di un altro Worker non dice più cosa va online
+    optionValues(args, '--assets').length > 0 ||
+    positionals(args).length > 0 ||
     !configs.every((config) => isOtherWorker(config, rootDir))
   )
 }
