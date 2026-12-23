@@ -37,7 +37,7 @@ L'ordine conta: **il deploy si rifiuta di partire se mancano i segreti** (`secre
 | `wrangler.jsonc`  | `name` nei tre blocchi, `routes` di produzione, nomi dei bucket, `namespace_id`          |
 | Pagine legali     | Tutte quelle dichiarate in `site/site.ts` ([legal-templates](legal-templates/README.md)) |
 
-- **`namespace_id`** (blocco `ratelimits`) è un numero scelto da te, che deve essere **unico in tutto l'account**: con lo stesso numero, due siti condividerebbero i contatori delle raffiche. Usa ad esempio 2001 e 2002 per il secondo progetto, 3001 e 3002 per il terzo.
+- **`namespace_id`** (blocco `ratelimits`) è un numero scelto da te, che deve essere **unico in tutto l'account**: con lo stesso numero, due siti condividerebbero i contatori delle raffiche. Ne servono tre per progetto, uno per blocco (locale, produzione, anteprima): la base usa 1000, 1001 e 1002, quindi ad esempio 2000, 2001 e 2002 per il secondo progetto, 3000, 3001 e 3002 per il terzo. Un altro contatore delle raffiche ne richiede altri tre.
 - `yarn lint` controlla che `wrangler.jsonc` e `site/` coincidano.
 
 ## 3. Accesso dal computer
