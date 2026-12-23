@@ -12,11 +12,12 @@ import { navigate, waitForHydration } from './support/page.ts'
 const DAY_SECONDS = 86_400
 /** Testi del banner e delle preferenze */
 const text = (key: string) => siteText(`consent.${key}`)
-const banner = (page: Page) => page.getByRole('region', { name: text('banner.title') })
-const preferences = (page: Page) => page.getByRole('dialog', { name: text('preferences.title') })
+const banner = (page: Page) => page.getByRole('region', { name: text('banner.title'), exact: true })
+const preferences = (page: Page) =>
+  page.getByRole('dialog', { name: text('preferences.title'), exact: true })
 /** Un pulsante del banner: il progetto può averne di simili nelle sue pagine */
 const bannerButton = (page: Page, name: keyof typeof BUTTONS) =>
-  banner(page).getByRole('button', { name: text(BUTTONS[name]) })
+  banner(page).getByRole('button', { name: text(BUTTONS[name]), exact: true })
 const BUTTONS = {
   accept: 'banner.acceptAll',
   reject: 'banner.rejectAll',
@@ -60,8 +61,8 @@ test.describe('solo cookie tecnici', () => {
     await expect(page).toHaveURL('/it')
     await navigate(page, '/it/contatti')
     const form = page.locator('#contact-form')
-    await form.getByLabel('Nome').fill('Anna')
-    await form.getByLabel('Email').fill(randomEmail())
+    await form.getByLabel('Nome', { exact: true }).fill('Anna')
+    await form.getByLabel('Email', { exact: true }).fill(randomEmail())
     await waitForHydration(page)
     await page.waitForLoadState('networkidle')
     await expect(page.locator('#cc-main')).toHaveCount(0)
@@ -102,16 +103,15 @@ test.describe('con cookie non tecnici', () => {
         return { width, height, backgroundColor, color, fontSize, fontWeight, border }
       })
     expect(await look('reject')).toEqual(await look('accept'))
-    await expect(banner(page).getByRole('link', { name: text('cookiePolicy') })).toHaveAttribute(
-      'href',
-      site.legalPages.cookie.it,
-    )
+    await expect(
+      banner(page).getByRole('link', { name: text('cookiePolicy'), exact: true }),
+    ).toHaveAttribute('href', site.legalPages.cookie.it)
     // Nessun cookie prima della scelta, a parte quelli tecnici
     expect(await consentCookie(page)).toBeUndefined()
     // Il banner non copre la pagina: si scrive in un form, si segue un link
     await page.goto('/it/contatti')
     await waitForBanner(page)
-    const name = page.locator('#contact-form').getByLabel('Nome')
+    const name = page.locator('#contact-form').getByLabel('Nome', { exact: true })
     await name.click()
     await page.keyboard.type('Anna')
     await expect(name).toHaveValue('Anna')
@@ -221,14 +221,18 @@ test.describe('con cookie non tecnici', () => {
     // Aprire le preferenze non nasconde il banner: su questo conta expectNoBanner()
     await expect(banner(page)).toBeVisible()
     await expect(
-      dialog.getByRole('checkbox', { name: text('categories.analytics.title') }),
+      dialog.getByRole('checkbox', { name: text('categories.analytics.title'), exact: true }),
     ).not.toBeChecked()
     await expect(
-      dialog.getByRole('checkbox', { name: text('categories.necessary.title') }),
+      dialog.getByRole('checkbox', { name: text('categories.necessary.title'), exact: true }),
     ).toBeDisabled()
-    await dialog.getByRole('button', { name: text('categories.analytics.title') }).click()
-    await expect(dialog.getByRole('cell', { name: FIXTURE_COOKIE.name })).toBeVisible()
-    await expect(dialog.getByRole('cell', { name: FIXTURE_COOKIE.purpose.it })).toBeVisible()
+    await dialog
+      .getByRole('button', { name: text('categories.analytics.title'), exact: true })
+      .click()
+    await expect(dialog.getByRole('cell', { name: FIXTURE_COOKIE.name, exact: true })).toBeVisible()
+    await expect(
+      dialog.getByRole('cell', { name: FIXTURE_COOKIE.purpose.it, exact: true }),
+    ).toBeVisible()
   })
 
   test('il banner non nasconde l’elemento attivo a chi usa la tastiera', async ({ page }) => {
@@ -279,7 +283,7 @@ test.describe('con cookie non tecnici', () => {
       await route.fulfill({ response })
     })
     await page.goto('/it/contatti', { waitUntil: 'commit' })
-    const name = page.locator('#contact-form').getByLabel('Nome')
+    const name = page.locator('#contact-form').getByLabel('Nome', { exact: true })
     await name.fill('Anna')
     await waitForHydration(page)
     await expect(banner(page)).toHaveCount(0)
@@ -319,7 +323,7 @@ test.describe('con cookie non tecnici', () => {
     await waitForBanner(page)
     await expect(banner(page)).toBeFocused()
     // Il campo si usa dopo la comparsa del banner, che la libreria ricorda come punto a cui tornare
-    const email = page.locator('#contact-form').getByLabel('Email')
+    const email = page.locator('#contact-form').getByLabel('Email', { exact: true })
     await email.click()
     await bannerButton(page, 'reject').focus()
     await page.keyboard.press('Enter')
@@ -348,7 +352,7 @@ test.describe('con cookie non tecnici', () => {
         // La libreria porta il focus nella finestra poco dopo averla mostrata: si sceglie da lì
         await expect(preferences(page).locator(':focus')).toHaveCount(1)
         await preferences(page)
-          .getByRole('button', { name: text('banner.rejectAll') })
+          .getByRole('button', { name: text('banner.rejectAll'), exact: true })
           .focus()
       } else {
         await bannerButton(page, choice).focus()
@@ -441,7 +445,7 @@ test.describe('con cookie non tecnici', () => {
     const dialog = preferences(page)
     // La pagina si ricarica per fermare gli script già attivi
     const reload = page.waitForEvent('load')
-    await dialog.getByRole('button', { name: text('banner.rejectAll') }).click()
+    await dialog.getByRole('button', { name: text('banner.rejectAll'), exact: true }).click()
     await reload
     const names = (await context.cookies()).map(({ name }) => name)
     expect(names).not.toContain(FIXTURE_COOKIE.example)

@@ -43,7 +43,7 @@ test('la navigazione tra le pagine e il cambio lingua funzionano senza ricaricar
   page.on('request', (request) => {
     if (request.isNavigationRequest()) loads.push(request.url())
   })
-  await page.getByRole('link', { name: 'Contatti' }).click()
+  await page.getByRole('link', { name: 'Contatti', exact: true }).click()
   await expect(page).toHaveURL('/it/contatti')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Contatti')
   await expect(page).toHaveTitle(/Contatti/)
@@ -54,7 +54,7 @@ test('la navigazione tra le pagine e il cambio lingua funzionano senza ricaricar
 test('cambiando pagina il nuovo titolo viene annunciato agli screen reader', async ({ page }) => {
   await page.goto('/it')
   await waitForHydration(page)
-  await page.getByRole('link', { name: 'Contatti' }).click()
+  await page.getByRole('link', { name: 'Contatti', exact: true }).click()
   await expect(page).toHaveURL('/it/contatti')
   // Il titolo cambia dopo l'indirizzo: letto subito sarebbe ancora quello della homepage
   await expect(page).toHaveTitle(/Contatti/)
