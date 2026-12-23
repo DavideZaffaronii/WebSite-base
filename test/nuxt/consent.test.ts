@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CookieEntry } from '#shared/site/cookies'
 import { cookies, site } from '#site-public'
+import { siteText } from '../helpers/texts'
 
 const analytics: CookieEntry = {
   ...cookies[0]!,
@@ -59,10 +60,10 @@ describe('configurazione del banner', () => {
       if (typeof translation !== 'function') throw new Error('attesa una funzione')
       return JSON.stringify(translation())
     }
-    expect(texts('it')).toContain('Rifiuta tutti')
+    expect(texts('it')).toContain(JSON.stringify(siteText('consent.banner.rejectAll')))
     expect(texts('it')).toContain('Statistiche di visita')
     expect(texts('it')).toContain(site.legalPages.cookie.it)
-    expect(texts('en')).toContain('Reject all')
+    expect(texts('en')).toContain(JSON.stringify(siteText('consent.banner.rejectAll', 'en')))
     expect(texts('en')).toContain('Visit statistics')
     // Una chiave mancante comparirebbe com'è scritta nel codice
     expect(texts('it') + texts('en')).not.toContain('consent.')
