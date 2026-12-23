@@ -1,32 +1,68 @@
 /** Cosa fa `yarn deploy`, deciso senza eseguire nulla: così si prova senza pubblicare. */
+import { existsSync, rmSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
 
 const DEFAULT_ENV = 'production'
 
-/** Fa saltare i controlli del build: non deve esistere quando si pubblica, qualunque valore abbia */
-const BYPASS = 'ALLOW_EXAMPLE_DATA'
+/**
+ * Variabili che cambiano cosa costruisce `yarn build`, dove lo scrive o quali controlli fa. Nessuna
+ * serve a pubblicare: la configurazione del sito sta in site/ e in wrangler.jsonc. Effetti verificati
+ * confrontando gli output; le altre lette durante il build (CI, porte, TEST_HOOKS…) non lo cambiano.
+ */
+const BUILD_VARIABLES: Record<string, string> = {
+  ALLOW_EXAMPLE_DATA:
+    'fa saltare i controlli del build (dati di esempio, pagine legali, dominio delle immagini)',
+  BUILD_VARIANT: 'scrive il build in un’altra cartella: andrebbe online quello precedente',
+  SITE_DIR: 'usa la configurazione dei test al posto di site/',
+  MEDIA_LOCAL: 'cerca le immagini sul Worker, dove non ci sono',
+  TEST: 'costruisce in modalità di prova',
+  VITEST: 'insieme a TEST fa saltare i controlli del build',
+  DEBUG: 'aggiunge al sito il codice di diagnosi',
+  SERVER_PRESET: 'costruisce per un altro servizio, non per Cloudflare',
+}
+/** Nuxt, Nitro e Wrangler le leggono da soli: es. NUXT_SITE_URL cambia il dominio, NITRO_PRESET il servizio */
+const BUILD_PREFIXES = /^(?:NUXT_|NITRO_|WRANGLER_BUILD_)/
+/** Hanno uno di quei prefissi ma non riguardano il risultato */
+const HARMLESS = ['NUXT_TELEMETRY_DISABLED', 'NUXT_IGNORE_UPDATE_CHECK']
 
-type Step = [command: string, ...args: string[]]
+/** Variabili presenti che impediscono di pubblicare, con il motivo. */
+function findBuildVariables(env: Env): [name: string, effect: string][] {
+  return Object.entries(env).flatMap(([name, value]): [string, string][] => {
+    if (value === undefined || HARMLESS.includes(name)) return []
+    // Anche vuota: Nuxt la userebbe al posto del valore in nuxt.config.ts
+    if (BUILD_PREFIXES.test(name)) return [[name, 'sostituisce una parte della configurazione']]
+    if (name === 'NODE_ENV' && value === 'test') return [[name, 'costruisce in modalità di prova']]
+    const effect = BUILD_VARIABLES[name]
+    return value && effect ? [[name, effect]] : []
+  })
+}
 
-export type DeployPlan = { ok: false; message: string } | { ok: true; steps: Step[] }
+type Env = Readonly<Record<string, string | undefined>>
+
+export type Step = [command: string, ...args: string[]]
+
+export type DeployPlan =
+  { ok: false; message: string } | { ok: true; target: string; steps: Step[] }
 
 const refuse = (message: string): DeployPlan => ({ ok: false, message })
 
 /**
- * Passi da eseguire, oppure il motivo del rifiuto. Il controllo sulla variabile viene per primo e
+ * Passi da eseguire, oppure il motivo del rifiuto. Il controllo sulle variabili viene per primo e
  * vale per ogni ambiente: anche l'anteprima è su Internet, invia email vere e raccoglie i dati di chi
  * scrive, quindi le servono dati aziendali e pagine legali veri.
  */
 export function planDeploy(
   args: readonly string[],
-  env: Readonly<Record<string, string | undefined>>,
+  env: Env,
   environments: readonly string[],
 ): DeployPlan {
-  if (env[BYPASS]) {
+  const variables = findBuildVariables(env)
+  if (variables.length > 0) {
+    const fixes = variables.map(([name, effect]) => `- ${name}: ${effect}\n    unset ${name}`)
     return refuse(
-      `${BYPASS} è impostata in questa shell: non pubblico nulla.\n` +
-        'Quella variabile fa saltare i controlli del build (dati di esempio, pagine legali, ' +
-        'dominio delle immagini) e serve solo a provare il template in locale.\n' +
-        `Toglila e riprova:  unset ${BYPASS}`,
+      'Non pubblico nulla: in questa shell, o nel file .env, ci sono variabili che cambiano il ' +
+        `build e servono solo a provare il sito in locale.\n${fixes.join('\n')}\n` +
+        'Toglile e riprova. Se una è in .env, cancella la riga.',
     )
   }
   const usage = `Uso: yarn deploy [--env <${environments.join('|')}>]`
@@ -43,10 +79,13 @@ export function planDeploy(
   }
   return {
     ok: true,
+    target,
     steps: [
       ['yarn', 'build'],
       // Sempre con --env: senza, Wrangler pubblicherebbe la configurazione locale di primo livello
-      ['wrangler', 'deploy', '--env', target],
+      // --config: altrimenti un `.wrangler/deploy/config.json` rimasto da un altro strumento farebbe
+      // pubblicare la configurazione che indica, senza badare all'ambiente
+      ['wrangler', 'deploy', '--env', target, '--config', 'wrangler.jsonc'],
     ],
   }
 }
@@ -58,4 +97,44 @@ export function failureMessage(step: Step): string {
     ? `${failed}. Wrangler può essersi fermato a metà: prima di riprovare controlla qui sopra ` +
         'cosa ha già fatto e, nella dashboard di Cloudflare, quale versione del Worker è attiva.'
     : `${failed}: nulla è stato pubblicato.`
+}
+
+/** Cartella scritta da `yarn build` */
+const BUILD_OUTPUT = '.output'
+
+interface DeployContext {
+  rootDir: string
+  /** File e cartelle che Wrangler pubblica, da wrangler.jsonc: `main` e `assets.directory` */
+  published: readonly string[]
+  /** Esegue un passo e dice se è riuscito */
+  run: (step: Step) => boolean
+}
+
+/**
+ * Esegue i passi e restituisce il motivo se si ferma. L'output precedente si cancella prima del build:
+ * così Wrangler può trovare solo quello appena costruito, e se il build scrive altrove non c'è nulla
+ * da pubblicare per sbaglio.
+ */
+export function runDeploy(
+  steps: readonly Step[],
+  { rootDir, published, run }: DeployContext,
+): string | null {
+  const output = resolve(rootDir, BUILD_OUTPUT)
+  rmSync(output, { recursive: true, force: true })
+  for (const step of steps) {
+    if (step[0] === 'wrangler') {
+      const stale = published.filter(
+        (path) =>
+          !existsSync(join(rootDir, path)) || relative(output, join(rootDir, path))[0] === '.',
+      )
+      if (published.length === 0 || stale.length > 0) {
+        return (
+          `Il build non ha scritto in ${BUILD_OUTPUT}/ ciò che wrangler.jsonc pubblica ` +
+          `(${stale.join(', ') || 'main e assets.directory mancano'}): nulla è stato pubblicato.`
+        )
+      }
+    }
+    if (!run(step)) return failureMessage(step)
+  }
+  return null
 }

@@ -20,7 +20,11 @@ const types = spawnSync(process.execPath, ['scripts/cf-types.ts', '--check'], { 
 if (types.status !== 0) process.exit(1)
 
 for (const env of listEnvironments()) {
-  const { ok, output } = runWrangler(['deploy', '--dry-run', '--env', env])
+  const { ok, output } = runWrangler([
+    ...['deploy', '--dry-run', '--env', env],
+    // Come in `yarn deploy` (scripts/lib/deploy.ts)
+    ...['--config', 'wrangler.jsonc'],
+  ])
   if (!ok) fail(`Dry-run fallito per l'ambiente ${env}:\n${output}`)
   // Un avviso qui (es. binding non ripetuto in un ambiente) diventa un guasto dopo il deploy
   if (/WARNING/.test(output)) fail(`Dry-run con avvisi per l'ambiente ${env}:\n${output}`)

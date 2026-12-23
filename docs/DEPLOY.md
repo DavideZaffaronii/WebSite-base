@@ -103,7 +103,13 @@ yarn cf:check
 yarn deploy
 ```
 
-Esegue `yarn build` e `wrangler deploy --env production`. Prima controlla che nella shell non sia rimasta la variabile `ALLOW_EXAMPLE_DATA`, usata per provare il template: con quella il build salterebbe i suoi controlli e andrebbero online dati di esempio o un sito senza pagine legali. Se c'è, si ferma senza costruire e dice come toglierla (`unset ALLOW_EXAMPLE_DATA`). Per questo si pubblica **sempre con `yarn deploy`**, mai chiamando Wrangler a mano dopo un build fatto in altro modo.
+Esegue `yarn build` e `wrangler deploy --env production`. Prima controlla che nella shell, o nel file `.env`, non ci sia una variabile che cambia il build, e se c'è si ferma senza costruire e dice come toglierla (`unset …`):
+
+- `ALLOW_EXAMPLE_DATA`, usata per provare il template, fa saltare i controlli: andrebbero online dati di esempio o un sito senza pagine legali;
+- `BUILD_VARIANT`, `SITE_DIR`, `MEDIA_LOCAL`, `TEST`, `VITEST`, `NODE_ENV=test` e `DEBUG` servono ai test o alla diagnosi;
+- `NUXT_…`, `NITRO_…`, `SERVER_PRESET` e `WRANGLER_BUILD_…` sostituiscono parti della configurazione, per esempio il dominio del sito. La configurazione sta in `site/` e in `wrangler.jsonc`.
+
+Poi cancella `.output/`, così può andare online solo ciò che ha appena costruito. Per questo si pubblica **sempre con `yarn deploy`**, mai chiamando Wrangler a mano dopo un build fatto in altro modo.
 
 In un solo passaggio Cloudflare:
 
@@ -199,7 +205,7 @@ Il template **non** pubblica nulla da solo. Per attivarlo:
        runs-on: ubuntu-24.04
        steps:
          # checkout, Node, Corepack, yarn install --immutable: come in ci.yml
-         # Un passo solo: `yarn deploy` si rifiuta se trova ALLOW_EXAMPLE_DATA, che qui non va copiata
+         # Un passo solo: `yarn deploy` si rifiuta se trova ALLOW_EXAMPLE_DATA o altre variabili che cambiano il build
          - run: yarn deploy
            env:
              CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

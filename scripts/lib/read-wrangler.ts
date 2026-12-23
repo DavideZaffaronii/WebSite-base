@@ -1,3 +1,4 @@
+import { relative } from 'node:path'
 import { experimental_readRawConfig, unstable_readConfig } from 'wrangler'
 import { LOCAL_ENV, type WranglerEnvConfig } from './wrangler-config.ts'
 
@@ -17,4 +18,10 @@ export function readWranglerConfigs(): Record<string, WranglerEnvConfig> {
       unstable_readConfig({ config: CONFIG_FILE, env }, { hideWarnings: true }),
     ]),
   )
+}
+
+/** Ciò che `wrangler deploy` pubblica in un ambiente: il Worker e la cartella dei file statici. */
+export function readPublishedPaths(env: string): string[] {
+  const { main, assets } = unstable_readConfig({ config: CONFIG_FILE, env }, { hideWarnings: true })
+  return [main, assets?.directory].flatMap((path) => (path ? [relative('.', path)] : []))
 }
