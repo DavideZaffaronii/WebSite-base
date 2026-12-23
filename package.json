@@ -13,7 +13,7 @@
     "setup:dev": "node scripts/setup-dev.ts",
     "dev": "nuxt dev --port ${DEV_PORT:-3000}",
     "build": "nuxt build",
-    "preview": "wrangler dev --env= --port ${WRANGLER_PORT:-8787} --inspector-port ${WRANGLER_INSPECTOR_PORT:-9229} --var MAILPIT_URL:http://127.0.0.1:${MAILPIT_HTTP_PORT:-8025}",
+    "preview": "node scripts/preview.ts",
     "deploy": "node scripts/deploy.ts",
     "cf:types": "node scripts/cf-types.ts",
     "cf:check": "node scripts/cf-check.ts",

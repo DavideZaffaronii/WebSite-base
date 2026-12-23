@@ -4,18 +4,18 @@ Ogni endpoint che invia email, crea qualcosa o può essere preso di mira dai bot
 
 ## I livelli
 
-Dal più economico al più costoso. Se uno blocca la richiesta, i successivi non partono.
+Dal più economico al più costoso. Se uno blocca la richiesta, i successivi non partono. I numeri di questa pagina sono quelli della base: in un progetto valgono quelli in `site/limits.ts`.
 
-| #   | Controllo                                                                                                     | Dove                            | Risposta                                 |
-| --- | ------------------------------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------- |
-| 0   | Metodo, origine, tipo di contenuto, dimensione (contata mentre si legge)                                      | `server/worker-entry.ts`        | `405`, `403`, `415`, `413`               |
-| 1   | Regola WAF di Cloudflare, configurata nella dashboard                                                         | Cloudflare                      | `429` di Cloudflare                      |
-| 2   | Raffiche: 20 richieste al minuto per IP e per endpoint. Veloce ma approssimato, separato per ogni data center | binding `BURST_LIMITER`         | `429`                                    |
-| 3   | Quote precise: per IP, per email, totale giornaliero di email. Uguali in tutto il mondo                       | Durable Object `Limiter`        | `429`; `503` per il tetto di email       |
-| 4   | ALTCHA: il dispositivo risolve un piccolo calcolo. Vale una volta, 10 minuti, per un solo endpoint            | `abuse/altcha.ts`               | `400`                                    |
-| 5   | Campo trappola, tempo minimo di compilazione (3 secondi), token del form legato alla sua challenge ALTCHA     | endpoint, `abuse/form-token.ts` | successo finto o `400`                   |
-| 6   | Contenuto: lunghezze, caratteri, link, dominio email che può ricevere posta                                   | schema, `abuse/email-domain.ts` | `400`; successo finto se è spam evidente |
-| 7   | Email sicura: mittente e destinatario fissi, testo sempre come testo, niente a capo nei campi                 | `server/utils/email/`           | —                                        |
+| #   | Controllo                                                                                                                                                                         | Dove                            | Risposta                                 |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------- |
+| 0   | Metodo, origine, tipo di contenuto, dimensione (contata mentre si legge)                                                                                                          | `server/worker-entry.ts`        | `405`, `403`, `415`, `413`               |
+| 1   | Regola WAF di Cloudflare, configurata nella dashboard                                                                                                                             | Cloudflare                      | `429` di Cloudflare                      |
+| 2   | Raffiche: 20 richieste al minuto per IP e per endpoint. Veloce ma approssimato, separato per ogni data center. Solo scritture, salvo [`readBurst`](#raffiche-anche-sulle-letture) | binding `BURST_LIMITER`         | `429`                                    |
+| 3   | Quote precise: per IP, per email, totale giornaliero di email. Uguali in tutto il mondo                                                                                           | Durable Object `Limiter`        | `429`; `503` per il tetto di email       |
+| 4   | ALTCHA: il dispositivo risolve un piccolo calcolo. Vale una volta, 10 minuti, per un solo endpoint                                                                                | `abuse/altcha.ts`               | `400`                                    |
+| 5   | Campo trappola, tempo minimo di compilazione (3 secondi), token del form legato alla sua challenge ALTCHA                                                                         | endpoint, `abuse/form-token.ts` | successo finto o `400`                   |
+| 6   | Contenuto: lunghezze, caratteri, link, dominio email che può ricevere posta                                                                                                       | schema, `abuse/email-domain.ts` | `400`; successo finto se è spam evidente |
+| 7   | Email sicura: mittente e destinatario fissi, testo sempre come testo, niente a capo nei campi                                                                                     | `server/utils/email/`           | —                                        |
 
 Il livello 1 sta fisicamente davanti a tutti gli altri. Le quote per IP si contano prima di verificare ALTCHA, quelle per email dopo.
 
@@ -25,7 +25,7 @@ Il livello 1 sta fisicamente davanti a tutti gli altri. Le quote per IP si conta
 
 **Indirizzo IP.** Si legge solo da `CF-Connecting-IP`, che imposta Cloudflare; `X-Forwarded-For` e simili si ignorano perché li può scrivere chiunque. Per IPv6 conta il blocco `/64`, cioè di solito un'intera casa o ufficio.
 
-**Email.** Maiuscole e alias contano come lo stesso indirizzo: `A@x.it`, `a@x.it` e `a+1@x.it` condividono il limite. Il rovescio della medaglia: chi invia tre messaggi usando l'indirizzo di un altro gli impedisce di usare il form fino al giorno dopo. Restano visibili email e telefono.
+**Email.** Maiuscole e alias contano come lo stesso indirizzo: `A@x.it`, `a@x.it` e `a+1@x.it` condividono il limite. Per `gmail.com` e `googlemail.com`, e solo per loro, non contano nemmeno i punti: `anna.rossi@gmail.com` e `annarossi@googlemail.com` sono la stessa casella ([fonte](https://support.google.com/mail/answer/7436150)), e senza questa regola basterebbe spostare un punto per moltiplicare il limite. Riguarda solo il conteggio: le email partono sempre verso l'indirizzo com'è stato scritto. Il rovescio della medaglia: chi invia tre messaggi usando l'indirizzo di un altro gli impedisce di usare il form fino al giorno dopo. Restano visibili email e telefono.
 
 ## Un invio, passo per passo
 
@@ -50,7 +50,7 @@ Non c'è una transazione unica: **se un passo blocca la richiesta, quelli prima 
 | Apertura del form (richiesta della verifica)     | 2                          |
 | Invio riuscito                                   | 4                          |
 | Risposta automatica, se accesa                   | +2                         |
-| Ogni invio tentato a tetto raggiunto             | +1                         |
+| Ogni invio tentato a tetto raggiunto             | +1, fino a +4 con l'avviso |
 | Pulizia dei dati scaduti, per ogni oggetto usato | +1 a ogni scadenza         |
 
 La pulizia è una sveglia dell'oggetto: suona quando scade il dato più vecchio e, se ne restano altri, si riprogramma. L'oggetto di un IP che ha aperto il form e inviato un messaggio ne ha quindi due (dopo 10 minuti e dopo 24 ore).
@@ -103,11 +103,47 @@ export default defineProtectedHandler({
 
 Nel browser: `const { prepare, getProof, reset } = useAltcha('register')`.
 
-**3. Test**: almeno "il limite scatta al numero giusto" e "senza ALTCHA viene rifiutato". Esempi in `test/unit/contact/contact-endpoint.test.ts`.
+**3. Test**: almeno "il limite scatta al numero giusto" e "senza ALTCHA viene rifiutato". Esempi in `test/unit/contact/contact-endpoint.test.ts`. Che una richiesta malformata non provochi un errore del server lo prova già `test/e2e/api/malformed.spec.ts`, su ogni route `/api/` trovata nel build; se l'endpoint è dietro un accesso, dagli una sessione con `apiProbe` in `test/e2e/project-setup.ts`.
 
 ### Form classici e altri formati
 
 `readJson(schema)` legge il JSON. Un endpoint che deve ricevere un form HTML classico (es. il ritorno di un accesso con un servizio esterno) lo dichiara in `site/limits.ts` con `contentTypes: ['application/x-www-form-urlencoded']` e usa `readForm(schema)`: stessi controlli e stessa risposta generica. I valori arrivano come testo e un campo ripetuto rende la richiesta non valida. Per i file si legge il body con le funzioni di h3, dopo le quote.
+
+Senza altre indicazioni si possono dichiarare JSON, form (`application/x-www-form-urlencoded`, `multipart/form-data`), `application/octet-stream`, PDF e immagini JPEG, PNG e WebP. Un altro formato va scritto con il motivo, un tipo alla volta e senza `*`:
+
+```ts
+'/api/ricevute': {
+  contentTypes: [
+    'application/pdf',
+    { type: 'image/heic', reason: 'Foto scattate con iPhone, convertite prima di salvarle' },
+  ],
+  maxBodyBytes: 5 * 1024 * KIB,
+},
+```
+
+Il tipo lo dichiara chi invia: serve a rifiutare presto ciò che l'endpoint non sa leggere, non a sapere cosa c'è nel file. L'endpoint controlla sempre i primi byte, e non serve mai un file ricevuto con il tipo dichiarato da chi l'ha caricato: un `text/html` o un `image/svg+xml` può contenere script.
+
+### Raffiche anche sulle letture
+
+Le letture (`GET` e `HEAD`) di norma non hanno limiti: in un sito vetrina non costano nulla oltre alla richiesta. In una web app ogni lettura dell'area riservata interroga il database, e a volte R2: un solo client può consumarne la quota. Per quei percorsi si aggiunge `readBurst` in `site/limits.ts`:
+
+```ts
+'/api/account/**': {
+  contentTypes: ['application/json'],
+  maxBodyBytes: 16 * KIB,
+  readBurst: { binding: 'READ_LIMITER', limit: 200, periodSeconds: 60 },
+},
+```
+
+e il binding in `ratelimits` di `wrangler.jsonc`, **in ogni ambiente**, con gli stessi valori e un `namespace_id` diverso per ognuno ([come sceglierlo](DEPLOY.md#scegliere-i-namespace_id)); poi `yarn cf:types`. `yarn lint` controlla che ci sia e che coincida.
+
+- **Il conto è separato da quello delle scritture**: chi ha letto troppo può ancora inviare. Tutti i percorsi della stessa regola condividono un contatore per IP.
+- **`/api/account/**` non comprende `/api/account`**: se esiste, dichiaralo a parte. Una regola più specifica senza `readBurst`, per esempio quella di un upload, non toglie il limite di quella più larga.
+- **Oltre il limite** la risposta è il solito `429` in JSON, con `Retry-After`. Va bene per un'API; su una pagina chi la apre vedrebbe il JSON.
+- **Non vale per le chiamate interne**: una pagina resa dal Worker che legge `/api/account/…` con `useFetch` non passa da qui. Se è la pagina a interrogare il database, il percorso da limitare è il suo.
+- Come il resto del livello 2 è approssimato, è separato per ogni data center e in `yarn dev` è spento.
+
+**Quando no.** Il rischio è bloccare chi non fa nulla di male: un ufficio, una scuola o molti telefoni della stessa rete mobile escono da **un solo IP**, e una pagina può fare 5 o 10 letture a visita, che raddoppiano con i ricaricamenti. Conta le letture della pagina più pesante e moltiplica per le persone che possono usarla insieme dietro lo stesso IP: con 10 letture a pagina, 200 al minuto sono 20 pagine al minuto per tutto l'ufficio. Nel dubbio parti largo, e guarda nei log gli eventi `abuse_block` con `reason` `burst` e il nome della regola in `purpose`. Per un limite preciso per persona, e non per IP, usa una quota sull'account: `guard.enforceQuota('letture', { key: 'account:123' })`, che però costa una chiamata al Durable Object a ogni lettura.
 
 ### I metodi di `guard`
 
@@ -136,7 +172,7 @@ Un webhook non ha un'origine del sito né ALTCHA. L'esenzione va dichiarata, con
 },
 ```
 
-Restano validi raffiche, dimensione massima e quota per IP. Un servizio esterno chiama sempre dagli stessi pochi indirizzi: se 20 richieste al minuto non bastano, aggiungi un binding a `ratelimits` in `wrangler.jsonc` (in ogni ambiente) e indicalo qui con `burstBinding: 'WEBHOOK_LIMITER'`. L'endpoint deve verificare **per prima cosa** il segreto, letto da un'intestazione (mai dall'indirizzo) e confrontato in tempo costante.
+Restano validi raffiche, dimensione massima e quota per IP. Un servizio esterno chiama sempre dagli stessi pochi indirizzi: se 20 richieste al minuto non bastano, aggiungi un binding a `ratelimits` in `wrangler.jsonc` (in ogni ambiente, ognuno con [il suo `namespace_id`](DEPLOY.md#scegliere-i-namespace_id)) e indicalo qui con `burstBinding: 'WEBHOOK_LIMITER'`. L'endpoint deve verificare **per prima cosa** il segreto, letto da un'intestazione (mai dall'indirizzo) e confrontato in tempo costante.
 
 ## Registrare eventi del progetto
 
@@ -204,14 +240,21 @@ Tutto in `site/limits.ts`, dove accanto a ogni valore c'è il motivo. Le modific
 | Il progetto invia anche email di sicurezza          | `email.ceilings.notification` sotto `dailyCap`, per riservare loro dello spazio |
 | Piano Brevo a pagamento                             | `email.dailyCap`                                                                |
 
-- **`burst`** deve coincidere con `ratelimits` in `wrangler.jsonc`: lo controlla `yarn lint`.
+- **`burst`** e ogni `readBurst` devono coincidere con `ratelimits` in `wrangler.jsonc`: lo controlla `yarn lint`.
 - **Nessuna finestra oltre 24 ore**: lo impedisce lo schema, perché l'informativa privacy promette quel massimo.
 - **Difficoltà ALTCHA.** Sale da sola di livello quando un IP o tutto il sito chiedono molte verifiche. Il terzo livello è il **tetto massimo**: circa 2–3 secondi su un computer recente, di più su un telefono economico. Non alzarlo senza provarlo su un dispositivo lento.
 - **`blockDisposable: true`** rifiuta gli indirizzi usa e getta con un elenco open source (`disposable-email-domains-js`). Pesa circa 70 KB compressi sul Worker, solo se acceso. Si aggiorna con le dipendenze.
 
 ### Tetto giornaliero di email
 
-`dailyCap` (250) sta sotto la quota gratuita di Brevo (300). Le classi hanno soglie diverse sullo **stesso** contatore: la risposta automatica si ferma a 150, la notifica del form e le email di sicurezza a 250. Raggiunto il tetto, il titolare riceve **un** avviso al giorno e chi scrive vede email e telefono.
+`dailyCap` (250) sta sotto la quota gratuita di Brevo (300). Le classi hanno soglie diverse sullo **stesso** contatore: la risposta automatica si ferma a 150, la notifica del form e le email di sicurezza a 250. Raggiunto il tetto, chi scrive vede email e telefono.
+
+**Il titolare riceve un avviso**, al massimo uno al giorno per ogni caso:
+
+- quando finisce il tetto globale. È l'unica email oltre `dailyCap`: per questo il tetto sta sotto la quota del provider;
+- quando una classe si ferma alla propria soglia e le altre no: per esempio la notifica del form, se l'hai abbassata per riservare spazio alle email di sicurezza. Parte alla prima email che non è partita e conta nel tetto globale come le altre. Con soglia `0` la classe è spenta di proposito e non parte nulla.
+
+Se il provider rifiuta l'avviso si riprova alla prossima email bloccata, non prima di 10 minuti e per 3 volte al giorno in tutto. Se invece non risponde non si riprova, perché l'avviso potrebbe essere arrivato: resta la riga `email_error` nei log, accanto a `email_cap_reached`.
 
 ## Risposta automatica
 
@@ -252,11 +295,11 @@ Fonte: [Bot Fight Mode](https://developers.cloudflare.com/bots/get-started/bot-f
 
 I livelli sopra proteggono l'invio di email e la reputazione del dominio. **Non** proteggono le quote giornaliere del piano gratuito, che chi vuole può esaurire con poco. È un limite del piano, non un difetto da correggere nel codice: va conosciuto.
 
-| Cosa si esaurisce                                | Come                                                                                                                                                                                                                            | Effetto, fino a mezzanotte UTC                                                                     |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Richieste del Worker (100.000 al giorno)         | Poco più di una richiesta al secondo, da un solo computer, verso un indirizzo che non è un file: una pagina generata dal Worker, `/` con `rootPage: 'worker'`, un indirizzo inesistente. Le letture non passano dai livelli 0–3 | Errore 1027 su pagine dinamiche e form. Le pagine prerenderizzate restano                          |
-| Richieste del Durable Object (100.000 al giorno) | Due indirizzi IP che chiamano `/api/challenge` e `/api/contact` al ritmo ammesso dal livello 2 (20 al minuto per endpoint): ogni richiesta, anche rifiutata con `429`, è almeno una chiamata ai contatori                       | Il form risponde `503` a tutti e mostra email e telefono                                           |
-| Tetto giornaliero di email (250)                 | Chi controlla molti indirizzi (una rete IPv6 `/48` contiene 65.536 blocchi `/64`, ognuno contato come un IP diverso) non è fermato dalle quote per IP: gli restano il calcolo ALTCHA al livello massimo e il tetto              | 250 messaggi inutili nella casella del titolare, poi il form chiuso per tutti con email e telefono |
+| Cosa si esaurisce                                | Come                                                                                                                                                                                                                                                                                                 | Effetto, fino a mezzanotte UTC                                                                     |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Richieste del Worker (100.000 al giorno)         | Poco più di una richiesta al secondo, da un solo computer, verso un indirizzo che non è un file: una pagina generata dal Worker, `/` con `rootPage: 'worker'`, un indirizzo inesistente. Le letture non passano dai livelli 0–3, salvo dove si dichiara [`readBurst`](#raffiche-anche-sulle-letture) | Errore 1027 su pagine dinamiche e form. Le pagine prerenderizzate restano                          |
+| Richieste del Durable Object (100.000 al giorno) | Due indirizzi IP che chiamano `/api/challenge` e `/api/contact` al ritmo ammesso dal livello 2 (20 al minuto per endpoint): ogni richiesta, anche rifiutata con `429`, è almeno una chiamata ai contatori                                                                                            | Il form risponde `503` a tutti e mostra email e telefono                                           |
+| Tetto giornaliero di email (250)                 | Chi controlla molti indirizzi (una rete IPv6 `/48` contiene 65.536 blocchi `/64`, ognuno contato come un IP diverso) non è fermato dalle quote per IP: gli restano il calcolo ALTCHA al livello massimo e il tetto                                                                                   | 250 messaggi inutili nella casella del titolare, poi il form chiuso per tutti con email e telefono |
 
 - Anche una richiesta rifiutata dal Worker (`403`, `429`…) è una richiesta del Worker: i livelli 0 e 2 risparmiano lavoro e chiamate ai contatori, non la quota.
 - La regola WAF conta solo `/api/` e solo raffiche: sotto 15 richieste in 10 secondi un indirizzo ne fa comunque più di 100.000 al giorno.
@@ -298,7 +341,7 @@ Non ruotare `LOG_HMAC_KEY` durante un attacco: azzererebbe tutti i contatori.
 
 ## In sviluppo e nei test
 
-- `yarn dev` usa contatori **in memoria**, con la stessa logica: si azzerano a ogni riavvio e il livello 2 è spento. Questo codice non entra nel build di produzione (un test lo verifica).
+- `yarn dev` usa contatori **in memoria**, con la stessa logica: si azzerano a ogni riavvio. Il binding `LIMITER` c'è, ma lì le chiamate falliscono. Il livello 2 è spento, perché sta in `server/worker-entry.ts`, che in sviluppo non gira. Questo codice non entra nel build di produzione (un test lo verifica).
 - `yarn preview` e `yarn test:e2e` usano il Durable Object vero, emulato da Wrangler.
 - I test controllano l'orologio, simulano guasti e allungano i limiti di tempo del Worker (un computer lento li supererebbe senza un guasto) con intestazioni riservate, attive solo con `TEST_HOOKS=true` **e** `APP_ENV=development`. In qualsiasi altro ambiente quella variabile rende invalida la configurazione e gli endpoint rispondono `503`.
 - La giurisdizione UE dei contatori non è provabile in locale: [invio di prova](DEPLOY.md#9-invio-di-prova).

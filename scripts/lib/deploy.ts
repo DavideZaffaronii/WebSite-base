@@ -39,10 +39,38 @@ function marksPreview(name: string, value: string, env: Env): boolean {
   return name === 'CONTEXT' && env.NETLIFY === 'true' && NETLIFY_PREVIEWS.includes(value)
 }
 
+/**
+ * Variabili che cambiano dove, o con che nome, pubblica `wrangler deploy`: vincono su wrangler.jsonc e
+ * Wrangler al massimo avvisa. Cercate nel codice di Wrangler 4.176, perché alcune non sono documentate.
+ *
+ * Restano ammesse, perché non spostano il sito:
+ * - CLOUDFLARE_ENV: `yarn deploy` passa sempre `--env`, che vince;
+ * - CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_AUTH_PROFILE e le credenziali: sono il modo previsto per scegliere
+ *   l'account. Su un account sbagliato il Worker non esiste e non ha i segreti di `secrets.required`:
+ *   Wrangler si ferma prima di crearlo;
+ * - WRANGLER_CI_MATCH_TAG può solo fermare il deploy; WORKERS_CI_BRANCH e
+ *   WRANGLER_CI_GENERATE_PREVIEW_ALIAS valgono per `wrangler versions upload`.
+ * Il percorso della configurazione non si può cambiare: `--config` è sempre esplicito.
+ */
+const DESTINATION_VARIABLES: Record<string, string> = {
+  WRANGLER_CI_OVERRIDE_NAME: 'pubblica su un Worker con un altro nome, invece di quello del sito',
+  CLOUDFLARE_API_BASE_URL: 'manda il sito e le credenziali a un altro server',
+  CF_API_BASE_URL: 'manda il sito e le credenziali a un altro server',
+  WRANGLER_API_ENVIRONMENT: 'può pubblicare nell’ambiente di prova interno di Cloudflare',
+  CLOUDFLARE_COMPLIANCE_REGION: 'può pubblicare in un’altra rete di Cloudflare (FedRAMP)',
+  CLOUDFLARE_API_HEADERS: 'può sostituire le credenziali, e quindi l’account',
+  WRANGLER_AUTH_DOMAIN: 'chiede l’accesso a un altro server',
+  WRANGLER_AUTH_URL: 'chiede l’accesso a un altro server',
+  WRANGLER_TOKEN_URL: 'chiede l’accesso a un altro server',
+}
+
 /** Variabili presenti che impediscono di pubblicare, con il motivo. */
-function findBuildVariables(env: Env): [name: string, effect: string][] {
+function findRefusedVariables(env: Env): [name: string, effect: string][] {
   return Object.entries(env).flatMap(([name, value]): [string, string][] => {
     if (value === undefined || HARMLESS.includes(name)) return []
+    // Anche vuota: con WRANGLER_CI_OVERRIDE_NAME= Wrangler usa davvero un nome vuoto
+    const destination = DESTINATION_VARIABLES[name]
+    if (destination) return [[name, destination]]
     // Anche vuota: Nuxt la userebbe al posto del valore in nuxt.config.ts
     if (BUILD_PREFIXES.test(name)) return [[name, 'sostituisce una parte della configurazione']]
     if (name === 'NODE_ENV' && value === 'test') return [[name, 'costruisce in modalità di prova']]
@@ -67,8 +95,8 @@ const SET = '?'
  * Variabili di un file .env, per il controllo qui sopra. I valori li legge `parseEnv` di Node, che però
  * salta forme che `nuxt build` accetta: file con il BOM, a capo di solo `\r`, `NOME: valore`, valore
  * sulla riga dopo. Per non lasciarne passare nessuna i nomi si cercano a parte: ne esce qualcuno in
- * più (una riga dentro un valore su più righe), mai uno in meno. Quindi in .env una variabile che
- * cambia il build fa rifiutare anche se vuota.
+ * più (una riga dentro un valore su più righe), mai uno in meno. Quindi in un file .env una
+ * variabile che cambia il build fa rifiutare anche se vuota.
  */
 export function readDotenv(text: string): Record<string, string> {
   const values: Record<string, string | undefined> = { ...parseEnv(text) }
@@ -78,12 +106,62 @@ export function readDotenv(text: string): Record<string, string> {
   )
 }
 
+/** Ambiente chiesto sulla riga di comando, `null` se gli argomenti non si capiscono */
+function parseTarget(args: readonly string[]): string | null {
+  const [first, ...rest] = args
+  if (first === undefined) return DEFAULT_ENV
+  if (first === '--env' && rest.length === 1) return rest[0]!
+  if (first.startsWith('--env=') && rest.length === 0) return first.slice('--env='.length)
+  return null
+}
+
+/**
+ * File da cui `yarn deploy` riceve variabili oltre che dalla shell: `nuxt build` legge solo .env,
+ * `wrangler deploy` anche gli altri, compresi quelli dell'ambiente su cui si pubblica.
+ */
+function dotenvFiles(args: readonly string[]): string[] {
+  const target = parseTarget(args)
+  return ['.env', '.env.local', ...(target ? [`.env.${target}`, `.env.${target}.local`] : [])]
+}
+
+/**
+ * Tutte le variabili che il build e Wrangler possono ricevere. La shell vince sui file, tranne quando
+ * la variabile lì è vuota: Wrangler allora usa quella del file.
+ */
+export function collectVariables(
+  args: readonly string[],
+  shell: Env,
+  readFile: (name: string) => string | undefined,
+): Env {
+  // .env per ultimo: è quello di `nuxt build`, per cui contano anche i valori
+  const files = dotenvFiles(args)
+    .toReversed()
+    .map((name) => readDotenv(readFile(name) ?? ''))
+  const merged: Record<string, string | undefined> = Object.assign({}, ...files)
+  for (const [name, value] of Object.entries(shell)) {
+    if (value || !(name in merged)) merged[name] = value
+  }
+  return merged
+}
+
 export type Step = [command: string, ...args: string[]]
 
 export type DeployPlan =
   { ok: false; message: string } | { ok: true; target: string; steps: Step[] }
 
 const refuse = (message: string): DeployPlan => ({ ok: false, message })
+
+/** Perché le variabili presenti impediscono di pubblicare, `null` se non ce n'è nessuna. */
+export function findRefusal(args: readonly string[], env: Env): string | null {
+  const variables = findRefusedVariables(env)
+  if (variables.length === 0) return null
+  const fixes = variables.map(([name, effect]) => `- ${name}: ${effect}\n    unset ${name}`)
+  return (
+    'Non pubblico nulla: in questa shell, o in un file .env, ci sono variabili che cambiano cosa si ' +
+    `costruisce o dove si pubblica.\n${fixes.join('\n')}\n` +
+    `Toglile e riprova. Se una è in un file (${dotenvFiles(args).join(', ')}), cancella la riga.`
+  )
+}
 
 /**
  * Passi da eseguire, oppure il motivo del rifiuto. Il controllo sulle variabili viene per primo e
@@ -95,21 +173,11 @@ export function planDeploy(
   env: Env,
   environments: readonly string[],
 ): DeployPlan {
-  const variables = findBuildVariables(env)
-  if (variables.length > 0) {
-    const fixes = variables.map(([name, effect]) => `- ${name}: ${effect}\n    unset ${name}`)
-    return refuse(
-      'Non pubblico nulla: in questa shell, o nel file .env, ci sono variabili che cambiano il ' +
-        `build e servono solo a provare il sito in locale.\n${fixes.join('\n')}\n` +
-        'Toglile e riprova. Se una è in .env, cancella la riga.',
-    )
-  }
+  const refusal = findRefusal(args, env)
+  if (refusal) return refuse(refusal)
   const usage = `Uso: yarn deploy [--env <${environments.join('|')}>]`
-  const [first, ...rest] = args
-  let target = DEFAULT_ENV
-  if (first === '--env' && rest.length === 1) target = rest[0]!
-  else if (first?.startsWith('--env=') && rest.length === 0) target = first.slice('--env='.length)
-  else if (args.length > 0) return refuse(`Argomenti non riconosciuti: ${args.join(' ')}\n${usage}`)
+  const target = parseTarget(args)
+  if (target === null) return refuse(`Argomenti non riconosciuti: ${args.join(' ')}\n${usage}`)
 
   if (!environments.includes(target)) {
     return refuse(

@@ -8,7 +8,7 @@ I cookie sono piccoli file di testo che i siti salvano sul dispositivo di chi li
 
 Sono necessari al funzionamento del sito e **non richiedono il consenso** (art. 122 del D.Lgs. 196/2003).
 
-<!-- NOTA: nella pagina genera la tabella da site/cookies.ts invece di ricopiarla. `cc_cookie` va elencato solo se il sito mostra il banner. -->
+<!-- NOTA: nella pagina genera la tabella da site/cookies.ts invece di ricopiarla. Se la compili a mano, aggiungi le righe dei file `cookie-policy/10-…`. `cc_cookie` va elencato solo se il sito mostra il banner. -->
 
 | Nome          | Fornitore   | Finalità                                                                                      | Durata |
 | ------------- | ----------- | --------------------------------------------------------------------------------------------- | ------ |
@@ -17,7 +17,7 @@ Sono necessari al funzionamento del sito e **non richiedono il consenso** (art. 
 
 Il sito salva inoltre nella memoria temporanea del browser la posizione della pagina, per ritrovarla quando torni indietro. Questo dato non ci viene inviato e si cancella chiudendo la scheda.
 
-<!-- NOTA: le due sezioni seguenti solo se nel registro ci sono cookie non tecnici. -->
+<!-- NOTA: le due sezioni seguenti solo se nel registro ci sono cookie non tecnici. Le righe dei cookie del progetto sono nei file `cookie-policy/20-…`. -->
 
 ## Cookie che richiedono il consenso
 

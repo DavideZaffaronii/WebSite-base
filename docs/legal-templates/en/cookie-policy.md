@@ -8,7 +8,7 @@ Cookies are small text files that websites store on visitors' devices. This page
 
 They are needed for the website to work and **do not require consent** (Art. 122 of Italian Legislative Decree 196/2003).
 
-<!-- NOTA: nella pagina genera la tabella da site/cookies.ts invece di ricopiarla. `cc_cookie` va elencato solo se il sito mostra il banner. -->
+<!-- NOTA: nella pagina genera la tabella da site/cookies.ts invece di ricopiarla. Se la compili a mano, aggiungi le righe dei file `cookie-policy/10-…`. `cc_cookie` va elencato solo se il sito mostra il banner. -->
 
 | Name          | Provider     | Purpose                                                                          | Duration |
 | ------------- | ------------ | -------------------------------------------------------------------------------- | -------- |
@@ -17,7 +17,7 @@ They are needed for the website to work and **do not require consent** (Art. 122
 
 The website also stores the page position in the browser's temporary memory, to restore it when you go back. This data is not sent to us and is deleted when you close the tab.
 
-<!-- NOTA: le due sezioni seguenti solo se nel registro ci sono cookie non tecnici. -->
+<!-- NOTA: le due sezioni seguenti solo se nel registro ci sono cookie non tecnici. Le righe dei cookie del progetto sono nei file `cookie-policy/20-…`. -->
 
 ## Cookies that require consent
 

@@ -15,9 +15,11 @@ import { hashForLog, logEvent, splitNames } from './utils/abuse/log'
 import { errorReply } from './utils/abuse/rejection'
 import {
   checkRequestHead,
+  findReadBurst,
   isReadMethod,
   normalizePathname,
   readBodyWithin,
+  routedPathname,
 } from './utils/abuse/request-guard'
 import { resolveAppEnv } from './utils/app-env'
 import { EnvError, getRuntimeEnv, type RuntimeEnv } from './utils/env'
@@ -86,27 +88,52 @@ function withoutForwardedHost(request: Request): Request {
   return new Request(request, { headers })
 }
 
+/**
+ * `pathname` è quello della richiesta, com'è arrivato: le regole lo leggono come il router. `names` sono
+ * le sue due forme (`routedPathname` e `normalizePathname`), per ciò che deve valere in entrambe.
+ */
 async function handle(
   request: Request,
   pathname: string,
+  names: readonly string[],
   env: Env,
   context: WorkerContext,
 ): Promise<Response> {
   const { method, headers } = request
-  if (pathname.startsWith(SITEMAP_PREFIX)) {
+  if (names.some((name) => name.startsWith(SITEMAP_PREFIX))) {
     return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } })
   }
   const runtimeEnv = checkEnv(env)
-  if (isReadMethod(method)) return nitroHandler.fetch(request, env, context)
+  const isRead = isReadMethod(method)
+  const readRule = isRead ? findReadBurst(pathname, limits.request) : null
+  if (isRead && !readRule) return nitroHandler.fetch(request, env, context)
 
   const ipKey = clientIpKey(headers)
   const block = async (reason: string, response: Response) => {
     // Il percorso lo sceglie chi chiama: nel log va solo se è un endpoint dichiarato
-    const purpose = pathname in limits.request.endpoints ? pathname : 'altro'
+    const declared = names.find((name) => name in limits.request.endpoints)
+    const purpose = readRule?.endpoint ?? declared ?? 'altro'
     const ip =
       runtimeEnv && ipKey ? await hashForLog(runtimeEnv.LOG_HMAC_KEY, ipKey, Date.now()) : undefined
     logEvent({ event: 'abuse_block', reason, purpose, ip })
     return response
+  }
+
+  /** Livello 2. Restituisce la risposta con cui fermare la richiesta, o `null` se può proseguire */
+  const stopBurst = async (binding: string, name: string, periodSeconds: number) => {
+    if (!ipKey) return block('missing_ip', reply('rate_limited', periodSeconds))
+    const burst = await checkBurst(env, binding, `${ipKey}|${name}`)
+    if (burst === 'unavailable') return block('burst:unavailable', reply('unavailable'))
+    if (burst === 'exceeded') return block('burst', reply('rate_limited', periodSeconds))
+    return null
+  }
+
+  if (readRule) {
+    // Un nome diverso da quello delle scritture: chi legge molto deve poter ancora inviare
+    const { endpoint, readBurst } = readRule
+    const name = `GET ${endpoint}`
+    const stopped = await stopBurst(readBurst.binding, name, readBurst.periodSeconds)
+    return stopped ?? nitroHandler.fetch(request, env, context)
   }
 
   const guard = checkRequestHead(
@@ -117,13 +144,9 @@ async function handle(
     return block(`request:${guard.reason}`, reply('invalid', undefined, guard.status))
   }
   if (!runtimeEnv) return reply('unavailable')
-  if (!ipKey) return block('missing_ip', reply('rate_limited', limits.burst.periodSeconds))
-
-  const burst = await checkBurst(env, guard.policy.burstBinding, `${ipKey}|${guard.endpoint}`)
-  if (burst === 'unavailable') return block('burst:unavailable', reply('unavailable'))
-  if (burst === 'exceeded') {
-    return block('burst', reply('rate_limited', limits.burst.periodSeconds))
-  }
+  const { burstBinding } = guard.policy
+  const stopped = await stopBurst(burstBinding, guard.endpoint, limits.burst.periodSeconds)
+  if (stopped) return stopped
 
   const body = await readBodyWithin(request.body, guard.policy.maxBodyBytes)
   if (!body) return block('request:body_size', reply('invalid', undefined, 413))
@@ -133,8 +156,12 @@ async function handle(
 export default {
   ...nitroHandler,
   async fetch(request: Request, env: Env, context: WorkerContext): Promise<Response> {
-    const pathname = normalizePathname(new URL(request.url).pathname)
-    const response = await handle(withoutForwardedHost(request), pathname, env, context)
-    return finalizeResponse(pathname, response, resolveAppEnv(env.APP_ENV))
+    const { pathname } = new URL(request.url)
+    const names = [routedPathname(pathname), normalizePathname(pathname)] as const
+    const response = await handle(withoutForwardedHost(request), pathname, names, env, context)
+    // Risposta di un'API se lo è in una delle due forme: `/api/%2F` lo è per il router, che decide
+    // quale gestore risponde, `//api/a` per chi unisce le barre
+    const named = names.find((name) => name.startsWith('/api/')) ?? names[0]
+    return finalizeResponse(named, response, resolveAppEnv(env.APP_ENV))
   },
 }

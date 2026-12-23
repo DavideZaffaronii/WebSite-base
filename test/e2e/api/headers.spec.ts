@@ -1,10 +1,15 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { navigationsReachWorker } from '../../../scripts/lib/read-wrangler.ts'
 import { LOCAL_MEDIA_BASE, mediaKeys, type MediaManifest } from '../../../shared/site/media.ts'
 import { security } from '../../../site/security.ts'
 import { site } from '../../../site/site.ts'
-import { FIXTURE_PAGES, FIXTURE_SERVICE, INJECTED_CODE } from '../../fixtures/site-variant/names.ts'
+import {
+  FIXTURE_CACHE,
+  FIXTURE_PAGES,
+  FIXTURE_SERVICE,
+  INJECTED_CODE,
+} from '../../fixtures/site-variant/names.ts'
 import { site as variantSite } from '../../fixtures/site-variant/site.ts'
 import { CSP, expectDeclaredCsp, hashOf, parseCsp } from '../support/csp.ts'
 import { expect, test } from '../support/fixtures.ts'
@@ -26,7 +31,8 @@ const EXPECTED_DIFFERENCES = [
   // Identificano il file: una pagina creata al momento non li ha
   'etag',
   'cf-cache-status',
-  // Le pagine statiche si riconvalidano a ogni visita, quelle del Worker non si conservano
+  // Le pagine statiche, uguali per tutti, si riconvalidano a ogni visita. Quelle del Worker possono
+  // contenere i dati di chi le chiede e non si conservano: i due valori si controllano più sotto
   'cache-control',
   // Stesso tipo, scritto con o senza uno spazio
   'content-type',
@@ -132,6 +138,67 @@ test('cache: lunga per i file con hash, mai per API ed errori', async ({ request
   expect((await request.get('/api/inesistente')).headers()['cache-control']).toBe('no-store')
   const api = await postJson(request, '/api/challenge', { purpose: 'contact' })
   expect(api.headers()['cache-control']).toBe('no-store')
+})
+
+// Le pagine di prova sono della base, quelle della sitemap del progetto: può dichiarare per loro un
+// Cache-Control diverso, ma una pagina resa dal Worker non deve mai uscirne senza
+for (const [name, output, fixtures] of [
+  ['main', '.output', []],
+  [
+    'variant',
+    '.output-variant',
+    [FIXTURE_PAGES.spa, FIXTURE_PAGES.injected].map((path) => `/it/${path}`),
+  ],
+] as const) {
+  test(`cache: le pagine rese dal Worker non si conservano, quelle statiche non cambiano: ${name}`, async ({
+    request,
+  }) => {
+    const server = localUrl(ports[name])
+    const paths = await sitemapPaths(request, server)
+    test.setTimeout(180_000 + paths.length * 1_000)
+    const cacheOf = async (path: string, status = 200) => {
+      const response = await request.get(`${server}${path}`, { maxRedirects: 0 })
+      expect(response.status(), path).toBe(status)
+      // Si guarda se il file c'è: l'etag può averlo anche una pagina del Worker, es. con `swr`
+      const files = path === '/' ? ['/index'] : [path, `${path}/index`]
+      const isStatic = files.some((file) => existsSync(`${output}/public${file}.html`))
+      return { isStatic, cache: response.headers()['cache-control'] }
+    }
+    const statik = { isStatic: true, cache: 'public, max-age=0, must-revalidate' }
+    const rendered = { isStatic: false, cache: 'no-store' }
+    expect(await cacheOf(STATIC_PAGE)).toEqual(statik)
+    for (const path of paths) {
+      const { isStatic, cache } = await cacheOf(path)
+      if (isStatic) expect(cache, path).toBe(statik.cache)
+      else expect(cache, path).toBeTruthy()
+    }
+    for (const path of fixtures) expect(await cacheOf(path), path).toEqual(rendered)
+    expect(await cacheOf(WORKER_PAGE, 404)).toEqual(rendered)
+    // "/" è un redirect del Worker o un file, secondo rootPage
+    const isWorkerRoot = (name === 'main' ? site : variantSite).rootPage === 'worker'
+    expect(await cacheOf('/', isWorkerRoot ? 302 : 200)).toEqual(isWorkerRoot ? rendered : statik)
+  })
+}
+
+test('cache: una route può dichiarare la propria, e il predefinito vale solo per le pagine', async ({
+  request,
+}) => {
+  const get = (path: string) =>
+    request.get(`${localUrl(ports.variant)}${path}`, { maxRedirects: 0 })
+  const cacheOf = async (path: string, status: number) => {
+    const response = await get(path)
+    expect(response.status(), path).toBe(status)
+    return response.headers()['cache-control']
+  }
+  const { page, moved, movedCached, file, declared } = FIXTURE_CACHE
+  expect(await cacheOf(page, 200)).toBe(declared)
+  expect(await cacheOf(movedCached, 301)).toBe(declared)
+  // Senza dichiarazione: stessa pagina in un'altra lingua, stesso redirect
+  expect(await cacheOf(page.replace('/en/', '/it/'), 200)).toBe('no-store')
+  expect(await cacheOf(moved, 301)).toBe('no-store')
+  // Non è una pagina: decide chi la genera. Le altre intestazioni della base ci sono comunque
+  expect(await cacheOf(file, 200)).toBeUndefined()
+  expect((await get(file)).headers()['x-content-type-options']).toBe('nosniff')
 })
 
 test('un errore non resta mai in cache, in qualunque forma sia scritto l’indirizzo', async ({

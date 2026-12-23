@@ -58,7 +58,7 @@ export type Subject = { ip: string } | { email: string } | { key: string }
  * ripartirebbero da zero.
  */
 export function subjectName(secret: string, subject: Subject): Promise<string> {
-  // Maiuscole e alias `+tag` contano come lo stesso indirizzo
+  // Maiuscole, alias `+tag` e punti di Gmail contano come lo stesso indirizzo
   if ('email' in subject) return hmac(secret, 'quota-email', emailLimitKey(subject.email))
   const [[kind, value] = ['', '']] = Object.entries(subject)
   return hmac(secret, `quota-${kind}`, value)

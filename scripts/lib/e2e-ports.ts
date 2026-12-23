@@ -4,7 +4,8 @@
  * MAILPIT_* e FAKE_SERVICES_PORT diversi.
  */
 function port(name: string, fallback: number): number {
-  const value = Number(process.env[name] ?? fallback)
+  // Vuota vale come non indicata, come in `${WRANGLER_PORT:-8787}`
+  const value = Number(process.env[name] || fallback)
   if (!Number.isInteger(value) || value < 1024 || value > 65535) {
     throw new Error(`${name}: serve un numero di porta tra 1024 e 65535`)
   }

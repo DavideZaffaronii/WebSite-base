@@ -26,11 +26,47 @@ export interface FakeReply {
   headers?: Record<string, string>
 }
 
+export interface ApiProbe {
+  /** Es. il cookie di una sessione valida, senza cui una route protetta risponde sempre 401 */
+  headers?: Record<string, string>
+  /**
+   * Corpo valido. La prova non lo invia mai così com'è: ne guasta un campo alla volta. Senza, controlla
+   * solo il JSON in sé e non i tipi dei campi
+   */
+  body?: Record<string, unknown>
+}
+
+/** Un errore del server che un test del progetto provoca apposta */
+export interface ProvokedServerError {
+  worker: E2eInstance['name']
+  /** Come nella riga `server_error` del log: `:x` al posto delle parti variabili */
+  path: string
+  /** Nome dell'errore, es. `TypeError` */
+  type: string
+  /** Quante righe ne escono in un'esecuzione completa */
+  count: number
+}
+
 export interface E2eSetup {
   /** Variabili in più per ogni Worker. `fakeServices` è l'indirizzo dei finti servizi */
   vars?: (instance: E2eInstance, urls: { fakeServices: string }) => Partial<Record<string, string>>
   /** Risponde al posto di un servizio esterno; null = richiesta non prevista (404) */
   fakeService?: (request: FakeRequest) => FakeReply | null | Promise<FakeReply | null>
+  /**
+   * Come chiamare una route `/api/` del progetto nella prova delle richieste malformate
+   * (test/e2e/api/malformed.spec.ts). Si chiama una volta per route e per Worker; `url` è l'indirizzo
+   * del Worker, dove si può aprire una sessione. `null` = nessuna aggiunta. In `production` i Durable
+   * Object non funzionano in locale: un accesso che li usa lì non riesce.
+   */
+  apiProbe?: (
+    route: { path: string; method: string },
+    instance: Pick<E2eInstance, 'name'> & { url: string },
+  ) => ApiProbe | null | Promise<ApiProbe | null>
+  /**
+   * Gli errori del server non fanno mai parte del funzionamento normale: test/e2e/logs.spec.ts fallisce
+   * se nei log ce n'è uno. Fanno eccezione quelli elencati qui, nel numero esatto.
+   */
+  provokedServerErrors?: readonly ProvokedServerError[]
   /**
    * Eseguita per ogni Worker dopo la creazione dei dati di prova e prima dell'avvio, es. per applicare
    * le migrazioni D1: `wrangler d1 migrations apply … --local --persist-to <persistTo>`

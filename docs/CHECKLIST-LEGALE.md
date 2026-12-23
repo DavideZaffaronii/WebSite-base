@@ -47,7 +47,7 @@ Le etichette tradotte sono già in `i18n/locales/*/base.json`, sotto `company`.
 
 - [ ] `site/company.ts` con dati veri, confrontati con una visura camerale recente; `isExample: false`
 - [ ] Partita IVA visibile in homepage
-- [ ] Privacy, cookie policy, note legali e accessibilità pubblicate **in italiano e in inglese**, senza `{{…}}`, `[DA COMPLETARE]` o `[DA VERIFICARE]` rimasti
+- [ ] Tutte le pagine di `legalPages` in `site/site.ts` (nella base privacy, cookie policy, note legali e accessibilità) pubblicate **in italiano e in inglese**, senza `{{…}}`, `[DA COMPLETARE]` o `[DA VERIFICARE]` rimasti
 - [ ] Testi letti da un legale o da un DPO
 - [ ] Tempi di conservazione decisi dal titolare e davvero applicati, anche nella casella email
 

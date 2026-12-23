@@ -200,6 +200,71 @@ describe('intestazioni finali del Worker', () => {
     expect(found.headers.get('Cache-Control')).toBe(cached['Cache-Control'])
   })
 
+  it('una pagina resa dal Worker non si conserva, se la route non dice altro', () => {
+    const cacheControl = (path: string, response: Response) =>
+      finalizeResponse(path, response, 'production').headers.get('Cache-Control')
+    for (const type of ['text/html', 'text/html;charset=utf-8', 'Text/HTML; charset=utf-8']) {
+      expect(cacheControl('/it/account', html({ 'Content-Type': type })), type).toBe('no-store')
+    }
+    // Anche i redirect: quello di "/" dipende dalla lingua, quello di un accesso da chi è entrato
+    for (const status of [301, 302, 303, 307, 308]) {
+      expect(cacheControl('/', html({ Location: '/it' }, status)), String(status)).toBe('no-store')
+    }
+    // Anche senza corpo: `Response.redirect()` e `new Response(null, …)` non hanno un Content-Type
+    for (const status of [301, 302, 303, 307, 308]) {
+      const bare = new Response(null, { status, headers: { Location: '/it/account' } })
+      expect(cacheControl('/entra', bare), `${status} senza corpo`).toBe('no-store')
+    }
+    for (const own of ['public, max-age=60', 's-maxage=60, stale-while-revalidate', 'private']) {
+      expect(cacheControl('/it/prezzi', html({ 'Cache-Control': own }))).toBe(own)
+      expect(cacheControl('/', html({ 'Cache-Control': own, Location: '/it' }, 301))).toBe(own)
+      const bare = new Response(null, {
+        status: 301,
+        headers: { Location: '/it', 'Cache-Control': own },
+      })
+      expect(cacheControl('/vecchia', bare)).toBe(own)
+    }
+    // Ciò che non è una pagina resta com'è: decide chi lo genera
+    const file = new Response('x', { headers: { 'Content-Type': 'text/plain' } })
+    expect(cacheControl('/robots.txt', file)).toBeNull()
+  })
+
+  it('un 304 non è un errore: aggiorna la copia del browser senza rovinarla', async () => {
+    const own = {
+      ETag: '"a"',
+      'Cache-Control': 'private, max-age=60',
+      // Come le lascia il plugin quando la pagina non viene rifatta: quelle del sito, senza hash
+      'Content-Security-Policy': serializeCsp(security.csp),
+      'Referrer-Policy': security.headers['Referrer-Policy']!,
+      'X-Powered-By': 'Nuxt',
+    }
+    for (const path of ['/api/avatar', '/it/prezzi']) {
+      const result = finalizeResponse(
+        path,
+        new Response(null, { status: 304, headers: own }),
+        'preview',
+      )
+      expect(result.status, path).toBe(304)
+      expect(await result.text()).toBe('')
+      expect(result.headers.get('Cache-Control'), path).toBe('private, max-age=60')
+      expect(result.headers.get('ETag')).toBe('"a"')
+      // Nella copia restano quelli della risposta intera: gli hash degli script, un `no-referrer`
+      for (const name of ['Content-Security-Policy', 'Referrer-Policy', 'X-Powered-By']) {
+        expect(result.headers.has(name), `${path} ${name}`).toBe(false)
+      }
+      expect(result.headers.get('X-Content-Type-Options')).toBe('nosniff')
+      expect(result.headers.get('X-Robots-Tag')).toBe('noindex')
+    }
+    // Un redirect di un'API non è un 304: resta fuori da ogni cache
+    const redirect = new Response(null, {
+      status: 302,
+      headers: { Location: '/it', 'Cache-Control': 'public, max-age=60' },
+    })
+    expect(finalizeResponse('/api/esci', redirect, 'production').headers.get('Cache-Control')).toBe(
+      'no-store',
+    )
+  })
+
   it('tiene fuori dai motori di ricerca solo l’anteprima', () => {
     expect(finalizeResponse('/', html(), 'preview').headers.get('X-Robots-Tag')).toBe('noindex')
     expect(finalizeResponse('/', html(), 'production').headers.has('X-Robots-Tag')).toBe(false)

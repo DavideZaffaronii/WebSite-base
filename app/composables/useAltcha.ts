@@ -105,10 +105,14 @@ export function useAltcha(purpose: string) {
   }
 
   function start(): PendingProof {
-    const result = request()
-    // L'errore lo riceve chi chiama getProof(); qui si evita solo l'avviso "unhandled rejection"
-    result.catch(() => undefined)
-    return { result, requestedAt: Date.now() }
+    const started: PendingProof = { result: request(), requestedAt: Date.now() }
+    // L'errore lo riceve chi sta già aspettando in getProof(). Se non aspetta nessuno, es. la rete è
+    // mancata mentre si compilava, si dimentica: altrimenti lo riceverebbe il prossimo invio, a rete
+    // tornata
+    started.result.catch(() => {
+      if (pending === started) reset()
+    })
+    return started
   }
 
   const isFresh = ({ requestedAt }: PendingProof) => Date.now() - requestedAt < MAX_AGE_MS
@@ -126,18 +130,12 @@ export function useAltcha(purpose: string) {
   /** Prova pronta per l'invio, dopo il tempo minimo di compilazione. */
   async function getProof(): Promise<AltchaProof> {
     prepare()
-    const { result } = pending!
-    try {
-      const { proof, receivedAt } = await result
-      // Dalla risposta e non dalla richiesta: su una rete lenta la richiesta può metterci secondi ad
-      // arrivare, e il server conta il tempo da quando ha creato il token
-      const wait = receivedAt + MIN_AGE_MS - Date.now()
-      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
-      return proof
-    } catch (error) {
-      reset()
-      throw error
-    }
+    const { proof, receivedAt } = await pending!.result
+    // Dalla risposta e non dalla richiesta: su una rete lenta la richiesta può metterci secondi ad
+    // arrivare, e il server conta il tempo da quando ha creato il token
+    const wait = receivedAt + MIN_AGE_MS - Date.now()
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+    return proof
   }
 
   return { prepare, getProof, reset }

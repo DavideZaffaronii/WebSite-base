@@ -37,14 +37,45 @@ L'ordine conta: **il deploy si rifiuta di partire se mancano i segreti** (`secre
 | `wrangler.jsonc`  | `name` nei tre blocchi, `routes` di produzione, nomi dei bucket, `namespace_id`          |
 | Pagine legali     | Tutte quelle dichiarate in `site/site.ts` ([legal-templates](legal-templates/README.md)) |
 
-- **`namespace_id`** (blocco `ratelimits`) è un numero scelto da te, che deve essere **unico in tutto l'account**: con lo stesso numero, due siti condividerebbero i contatori delle raffiche. Ne servono tre per progetto, uno per blocco (locale, produzione, anteprima): la base usa 1000, 1001 e 1002, quindi ad esempio 2000, 2001 e 2002 per il secondo progetto, 3000, 3001 e 3002 per il terzo. Un altro contatore delle raffiche ne richiede altri tre.
+- **`namespace_id`** va cambiato in ogni progetto: [come sceglierlo](#scegliere-i-namespace_id).
 - `yarn lint` controlla che `wrangler.jsonc` e `site/` coincidano.
+
+### Scegliere i `namespace_id`
+
+Ogni elemento di `ratelimits` in `wrangler.jsonc` ha un `namespace_id`: un numero intero positivo, scritto tra virgolette, che scegli tu. Deve essere **unico in tutto l'account**: due Worker con lo stesso numero condividono i contatori delle raffiche ([fonte](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)), quindi le richieste a un sito consumano il limite dell'altro. Per Cloudflare è una configurazione ammessa: non contare su un errore al deploy.
+
+Prima del primo deploy sostituisci tutti i numeri che trovi nel file, perché chi è partito dallo stesso template ha gli stessi. Ne serve uno diverso per ogni contatore e per ogni blocco, compresi i contatori aggiunti dal progetto.
+
+1. **Generane uno a caso** per ogni punto in cui serve. Con nove cifre una coincidenza è molto improbabile, mentre le serie ordinate (1000, 2000…) vengono in mente a tutti:
+
+   ```sh
+   node -p "crypto.randomInt(1e8, 1e9)"
+   ```
+
+2. **Controlla quelli già usati nell'account.** Se hai sul computer tutti i progetti, basta cercarli nei loro `wrangler.jsonc`:
+
+   ```sh
+   grep -n namespace_id ../*/wrangler.jsonc
+   ```
+
+   Altrimenti serve l'[accesso](#3-accesso-dal-computer), e l'elenco dei Worker è nella dashboard, in **Workers & Pages**. Per ognuno il primo comando dà il `version_id` online, il secondo i suoi binding: cerca le voci con `"type": "ratelimit"`. Serve `--json`: senza, Wrangler non mostra il numero.
+
+   ```sh
+   npx wrangler deployments status --name <worker> --json
+   npx wrangler versions view <version_id> --name <worker> --json
+   ```
+
+`yarn lint` rifiuta i numeri ripetuti in blocchi diversi dello stesso progetto e, se `workerName` non è più quello della base, i numeri della base in produzione e in anteprima. Non può sapere quali usano gli altri progetti. Cambiare un numero dopo il deploy è sicuro: quel contatore riparte da zero.
+
+Dopo aver sostituito i numeri esegui `yarn format`: con un numero più lungo la riga può dover andare a capo, e altrimenti `yarn lint` si ferma sulla formattazione di `wrangler.jsonc`.
 
 ## 3. Accesso dal computer
 
+Il primo comando apre il browser, dove autorizzare; il secondo mostra l'account e il suo Account ID:
+
 ```sh
-npx wrangler login     # si apre il browser: autorizza
-npx wrangler whoami    # mostra account e Account ID
+npx wrangler login
+npx wrangler whoami
 ```
 
 Con più account Cloudflare, indica quale usare (l'Account ID non è un segreto):
@@ -59,18 +90,22 @@ export CLOUDFLARE_ACCOUNT_ID=<Account ID>
 
 R2 va attivato una volta per account: dashboard → **R2 object storage**. Cloudflare chiede un metodo di pagamento anche per restare nella quota gratuita.
 
-Bucket con dati nella UE. La giurisdizione si sceglie **solo alla creazione**; il nome è quello scritto in `wrangler.jsonc`:
+Ogni bucket elencato in `r2_buckets`, blocco `production` di `wrangler.jsonc`, va creato con il nome scritto lì (`bucket_name`). Quello delle immagini è il binding `MEDIA`, ed è l'unico della base. I dati stanno nella UE, e la giurisdizione si sceglie **solo alla creazione**:
 
 ```sh
 npx wrangler r2 bucket create <nome-bucket> --jurisdiction eu
 ```
 
-Poi il dominio pubblico e le credenziali per pubblicare: [IMMAGINI.md](IMMAGINI.md#preparare-la-produzione).
+Se il progetto ha altri bucket, ripeti il comando per ognuno, con la giurisdizione scritta accanto al nome (nessuna opzione se non c'è). Database, code e ogni altra risorsa del progetto si creano ora: [Passi del progetto](#passi-del-progetto).
+
+Solo per il bucket delle immagini servono poi il dominio pubblico e le credenziali per pubblicare: [IMMAGINI.md](IMMAGINI.md#preparare-la-produzione).
 
 ## 5. Pubblicare le immagini
 
+Prima l'elenco di ciò che verrebbe caricato, poi il caricamento:
+
 ```sh
-yarn media:sync --remote --dry-run    # mostra cosa caricherebbe
+yarn media:sync --remote --dry-run
 yarn media:sync --remote
 ```
 
@@ -78,13 +113,17 @@ Va fatto **prima** del deploy a ogni aggiunta: il sito cerca subito le immagini 
 
 ## 6. Segreti di produzione
 
-I comandi, da eseguire nella cartella del progetto, sono in [SEGRETI.md](SEGRETI.md#inserire-i-segreti-in-produzione): `ALTCHA_HMAC_KEY`, `LOG_HMAC_KEY` e `BREVO_API_KEY`. Per l'ultimo serve prima [configurare Brevo](FORM-CONTATTO.md#configurare-brevo).
+Vanno inseriti **tutti quelli elencati in `secrets.required`**, blocco `production` di `wrangler.jsonc`: nella base `ALTCHA_HMAC_KEY`, `LOG_HMAC_KEY` e `BREVO_API_KEY`, più quelli del progetto. I comandi, da eseguire nella cartella del progetto, sono in [SEGRETI.md](SEGRETI.md#inserire-i-segreti-in-produzione). Per `BREVO_API_KEY` serve prima [configurare Brevo](FORM-CONTATTO.md#configurare-brevo).
 
 Al primo comando il Worker non esiste ancora: Wrangler ne crea uno vuoto con il nome giusto e ci mette il segreto. Con la pipe (`openssl … | …`) lo fa senza chiedere conferma.
 
+Alla fine controlla che ci siano tutti:
+
 ```sh
-npx wrangler secret list --env production    # tre nomi, nessun valore
+npx wrangler secret list --env production
 ```
+
+Mostra solo i nomi, mai i valori: confrontali con `secrets.required`.
 
 > Se al deploy Wrangler rispondesse che il Worker non esiste e che i segreti non si possono impostare prima, il messaggio propone `--secrets-file`. È un'alternativa valida, ma il file conterrebbe segreti in chiaro: va creato fuori dalla repo e cancellato subito dopo.
 
@@ -103,22 +142,27 @@ yarn cf:check
 yarn deploy
 ```
 
-Esegue `yarn build` e `wrangler deploy --env production`. Prima controlla che nella shell, o nel file `.env`, non ci sia una variabile che cambia il build, e se c'è si ferma senza costruire e dice come toglierla (`unset …`):
+Esegue `yarn build` e `wrangler deploy --env production`. Prima controlla che nella shell, o nei file `.env`, non ci sia una variabile che cambia il build o la destinazione, e se c'è si ferma senza costruire e dice come toglierla (`unset …`):
 
 - `ALLOW_EXAMPLE_DATA`, usata per provare il template, fa saltare i controlli: andrebbero online dati di esempio o un sito senza pagine legali;
 - `BUILD_VARIANT`, `SITE_DIR`, `MEDIA_LOCAL`, `TEST`, `VITEST`, `NODE_ENV=test` e `DEBUG` servono ai test o alla diagnosi;
 - `NUXT_…`, `NITRO_…`, `SERVER_PRESET` e `WRANGLER_BUILD_…` sostituiscono parti della configurazione, per esempio il dominio del sito. La configurazione sta in `site/` e in `wrangler.jsonc`;
-- `VERCEL_ENV=preview`, oppure `CONTEXT=deploy-preview` o `branch-deploy` insieme a `NETLIFY=true`, fanno credere al build di essere un'anteprima di quei servizi: `robots.txt` vieterebbe tutto il sito ai motori di ricerca.
+- `VERCEL_ENV=preview`, oppure `CONTEXT=deploy-preview` o `branch-deploy` insieme a `NETLIFY=true`, fanno credere al build di essere un'anteprima di quei servizi: `robots.txt` vieterebbe tutto il sito ai motori di ricerca;
+- `WRANGLER_CI_OVERRIDE_NAME` pubblica su un Worker con un altro nome, e Wrangler dà solo un avviso. `CLOUDFLARE_API_BASE_URL` (o `CF_API_BASE_URL`), `WRANGLER_API_ENVIRONMENT`, `CLOUDFLARE_COMPLIANCE_REGION`, `CLOUDFLARE_API_HEADERS`, `WRANGLER_AUTH_DOMAIN`, `WRANGLER_AUTH_URL` e `WRANGLER_TOKEN_URL` cambiano il server o le credenziali con cui si pubblica. Fermano la pubblicazione anche se vuote. La prima la imposta da sé Workers Builds, che perciò [non si può usare](#vie-di-pubblicazione-non-supportate).
 
-In `.env` le variabili dei primi tre punti fermano la pubblicazione comunque siano scritte, anche con il valore vuoto: cancella la riga.
+I file controllati sono quelli che leggono il build e Wrangler: `.env`, `.env.local` e, per l'ambiente su cui pubblichi, `.env.production` e `.env.production.local` (o `.env.preview…`). Lì le variabili dei primi tre punti e dell'ultimo fermano la pubblicazione comunque siano scritte, anche con il valore vuoto: cancella la riga.
+
+Restano ammesse le variabili che scelgono l'account: `CLOUDFLARE_ACCOUNT_ID`, che vince su un eventuale `account_id` in `wrangler.jsonc`, `CLOUDFLARE_AUTH_PROFILE` e le credenziali. Con l'account sbagliato non va online nulla: lì il Worker non esiste e non ha i segreti elencati in `secrets.required`, quindi Wrangler si ferma prima di crearlo. `CLOUDFLARE_ENV` non ha effetto, perché `yarn deploy` indica sempre l'ambiente.
 
 Poi cancella `.output/`, così può andare online solo ciò che ha appena costruito. Per questo si pubblica **sempre con `yarn deploy`**, mai chiamando Wrangler a mano dopo un build fatto in altro modo.
+
+Il divieto riguarda il Worker del sito. Un progetto può tenere in `scripts/` un altro Worker, per esempio uno strumento di prova, e pubblicarlo con `wrangler deploy --config scripts/<strumento>/wrangler.jsonc`: i test lo accettano se la configurazione ha un altro `name` e non pubblica nulla di `.output/`, e se il comando non aggiunge altro che cambi cosa o dove si pubblica: un file, `--assets`, `--name`, `--cwd`, la variabile `WRANGLER_CI_OVERRIDE_NAME`.
 
 In un solo passaggio Cloudflare:
 
 - carica il Worker e i file statici;
-- crea l'archivio dei contatori (il Durable Object `Limiter`, blocco `exports`): non c'è nulla da creare a mano;
-- collega il limite delle raffiche (`ratelimits`) e il bucket;
+- crea gli archivi dei Durable Object elencati in `exports` (nella base `Limiter`, quello dei contatori): non c'è nulla da creare a mano;
+- collega tutto ciò che il blocco `production` elenca: limiti delle raffiche (`ratelimits`), bucket e le altre risorse del progetto;
 - collega il dominio in `routes`: crea da solo il record DNS e il certificato. Non deve già esistere un record CNAME con lo stesso nome: se c'è, eliminalo prima.
 
 Dopo il primo deploy il blocco `exports` non si può più sostituire con il vecchio `migrations`.
@@ -170,20 +214,27 @@ Poi:
 
 ## Deploy successivi
 
+Se ci sono immagini nuove, prima quelle:
+
 ```sh
-yarn media:sync --remote    # solo se ci sono immagini nuove
+yarn media:sync --remote
+```
+
+Poi il sito:
+
+```sh
 yarn deploy
 ```
 
 ## Ambiente di anteprima (facoltativo)
 
-È un secondo Worker, con bucket, segreti e contatori propri. Serve a mostrare modifiche prima di pubblicarle; le pagine dicono ai motori di ricerca di non indicizzarle.
+È un secondo Worker, con risorse proprie: bucket, segreti, contatori e tutto ciò che il blocco `preview` di `wrangler.jsonc` elenca. Serve a mostrare modifiche prima di pubblicarle; le pagine dicono ai motori di ricerca di non indicizzarle.
 
-1. Crea il bucket `…-preview` (passo 4) e inserisci i tre segreti con `--env preview`.
+1. Crea i bucket e le altre risorse del blocco `preview` (passo 4: di norma il nome finisce con `-preview`) e inserisci tutti i [segreti](#6-segreti-di-produzione) con `--env preview`, con valori nuovi.
 2. `yarn deploy --env preview`. Vale lo stesso controllo della produzione: anche l'anteprima è su Internet, invia email vere e raccoglie i dati di chi scrive, quindi servono dati aziendali e pagine legali veri. Un sito ancora con i dati di esempio si mostra in locale, con `yarn preview`.
 3. L'indirizzo è `https://<nome>-preview.<account>.workers.dev`. **Il form funziona solo con un dominio proprio**: indicalo in `previewDomain` (`site/site.ts`) e nelle `routes` del blocco `preview`, perché le richieste da `workers.dev` vengono rifiutate.
 
-Le immagini arrivano comunque da `mediaDomain`, cioè dal bucket di produzione. Le email partono davvero: usa un destinatario di prova.
+Le immagini arrivano comunque da `mediaDomain`, cioè dal bucket delle immagini di produzione. Le email partono davvero: usa un destinatario di prova.
 
 ## Deploy da GitHub Actions (facoltativo)
 
@@ -219,9 +270,17 @@ Il template **non** pubblica nulla da solo. Per attivarlo:
 
 Le immagini si pubblicano comunque dal computer: le credenziali R2 non vanno in CI.
 
+## Vie di pubblicazione non supportate
+
+Si pubblica in due modi: **dal terminale** con `yarn deploy`, oppure da [GitHub Actions](#deploy-da-github-actions-facoltativo), che esegue lo stesso comando. Le altre vie no:
+
+- **Workers Builds** (dashboard → il Worker → Settings → Builds), il servizio di Cloudflare che costruisce e pubblica a ogni push. Imposta da sé `WRANGLER_CI_OVERRIDE_NAME`, una delle variabili che `yarn deploy` rifiuta: con quella variabile il nome del Worker non è più quello di `wrangler.jsonc`, e da qui non si può distinguere il valore giusto da uno sbagliato. Il deploy si ferma quindi sempre, senza pubblicare nulla. Non aggirarlo lasciando il comando proposto da Cloudflare, che chiama Wrangler direttamente: salterebbe tutti i controlli del [passo 8](#8-primo-deploy), e senza `--env` non userebbe la configurazione di produzione. Per pubblicare da un push usa GitHub Actions.
+- **Wrangler chiamato a mano** per pubblicare il Worker del sito, per gli stessi motivi.
+- **L'editor nella dashboard** di Cloudflare: la modifica sparisce al deploy successivo.
+
 ## Limiti del piano gratuito
 
-Valori letti sulla documentazione Cloudflare a dicembre 2026. Quelli giornalieri si azzerano a mezzanotte UTC e sono condivisi da tutti i progetti dell'account.
+Valori letti sulla documentazione Cloudflare a dicembre 2026. Quelli giornalieri si azzerano a mezzanotte UTC e sono condivisi da tutti i progetti dell'account. La tabella riguarda i servizi usati dalla base: se il progetto ne aggiunge altri, i loro limiti vanno in [Passi del progetto](#passi-del-progetto).
 
 | Risorsa                     | Limite gratuito                                                         | Se si supera                                                           |
 | --------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -234,7 +293,7 @@ Valori letti sulla documentazione Cloudflare a dicembre 2026. Quelli giornalieri
 | Regole WAF di rate limiting | 1                                                                       | —                                                                      |
 
 - **Rate Limiting binding**: la documentazione non dichiara né un costo né la disponibilità sul piano gratuito. Se il deploy lo rifiutasse, segnalalo prima di toglierlo: è il primo filtro contro le raffiche.
-- **Consumo del form**: ogni apertura del form usa 1 richiesta al Worker e 2 al Durable Object; ogni invio 1 richiesta e di norma 4 al Durable Object, 6 con la risposta automatica (dettagli in [ANTI-ABUSO.md](ANTI-ABUSO.md#quanto-costa-un-invio)).
+- **Consumo del form di contatto**: ogni apertura del form usa 1 richiesta al Worker e 2 al Durable Object; ogni invio 1 richiesta e di norma 4 al Durable Object, 6 con la risposta automatica (dettagli in [ANTI-ABUSO.md](ANTI-ABUSO.md#quanto-costa-un-invio)).
 - Per R2 imposta un avviso di consumo: dashboard → Notifications → Add → Usage Based Billing.
 
 ## Privacy
@@ -246,7 +305,7 @@ Cloudflare è un fornitore statunitense che tratta dati per conto del titolare (
 
 Per il trasferimento negli USA Cloudflare dichiara l'adesione al **Data Privacy Framework** e, in subordine, le clausole contrattuali standard. `[DA VERIFICARE]` La validità del Data Privacy Framework è oggetto di un ricorso davanti alla Corte di giustizia UE (causa **C-703/25 P**), ancora pendente a dicembre 2026: controlla lo stato della causa e l'[elenco degli aderenti](https://www.dataprivacyframework.org/list) prima di andare online.
 
-Restano nella UE, per configurazione, le immagini (bucket R2) e i contatori anti-abuso (Durable Object). Le richieste passano invece dal data center Cloudflare più vicino a chi visita.
+Della base restano nella UE, per configurazione, le immagini (bucket R2) e i contatori anti-abuso (Durable Object). Per ogni altro archivio del progetto la zona va scelta quando lo crei, e scritta nell'informativa. Le richieste passano invece dal data center Cloudflare più vicino a chi visita.
 
 ## Passi del progetto
 
@@ -265,36 +324,44 @@ prova() { curl -s -o /dev/null -D - "$@" | tr -d '\r' | grep -iE '^(HTTP|locatio
 
 `etag` è il segno di un file: le pagine create dal Worker non ce l'hanno. Fa eccezione la riga 10, dove il Worker gira la risposta di Cloudflare: lì conta `no-store`, che solo lui può mettere.
 
-| #   | Comando                                                         | Risultato atteso                                     |
-| --- | --------------------------------------------------------------- | ---------------------------------------------------- |
-| 1   | `prova $SITO/it`                                                | `200`, con `etag`                                    |
-| 2   | `prova $SITO/`                                                  | `200`, con `etag`                                    |
-| 3   | `prova $SITO/it/`                                               | `307`, `location: /it`                               |
-| 4   | `prova $SITO/favicon.ico`                                       | `200`, con `etag`                                    |
-| 5   | `prova $SITO/sitemap.xml`                                       | `307`, `location: /sitemap_index.xml`                |
-| 6   | `prova -H 'Sec-Fetch-Mode: navigate' $SITO/it/prova-404`        | `404`, con `etag`: il file, senza Worker             |
-| 7   | `prova $SITO/it/prova-404`                                      | `404`, **senza** `etag`: risponde il Worker          |
-| 8   | `prova -H 'Sec-Fetch-Mode: navigate' $SITO/api/contact`         | `404`, con `etag`                                    |
-| 9   | `prova -X POST -H 'Sec-Fetch-Mode: navigate' $SITO/api/contact` | `405`                                                |
-| 10  | `prova $SITO/_nuxt/prova-404.js`                                | `404`, `cache-control: no-store`: risponde il Worker |
+| #   | Comando                                                         | Risultato atteso                                                       |
+| --- | --------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 1   | `prova $SITO/it`                                                | `200`, con `etag`                                                      |
+| 2   | `prova $SITO/`                                                  | `200`, con `etag`                                                      |
+| 3   | `prova $SITO/it/`                                               | `307`, `location: /it`                                                 |
+| 4   | `prova $SITO/favicon.ico`                                       | `200`, con `etag`                                                      |
+| 5   | `prova $SITO/sitemap.xml`                                       | `307`, `location: /sitemap_index.xml`                                  |
+| 6   | `prova -H 'Sec-Fetch-Mode: navigate' $SITO/it/prova-404`        | `404`, con `etag`: il file, senza Worker                               |
+| 7   | `prova $SITO/it/prova-404`                                      | `404`, `cache-control: no-store`, **senza** `etag`: risponde il Worker |
+| 8   | `prova -H 'Sec-Fetch-Mode: navigate' $SITO/api/contact`         | `404`, con `etag`                                                      |
+| 9   | `prova -X POST -H 'Sec-Fetch-Mode: navigate' $SITO/api/contact` | `405`                                                                  |
+| 10  | `prova $SITO/_nuxt/prova-404.js`                                | `404`, `cache-control: no-store`: risponde il Worker                   |
+| 11  | `prova $SITO/IT`                                                | `404`, `cache-control: no-store`, **senza** `etag`                     |
+| 12  | `prova -H 'Sec-Fetch-Mode: navigate' $SITO/IT`                  | `404`, con `etag`                                                      |
 
 Le lingue del 404 e le intestazioni di sicurezza:
 
 ```sh
-curl -s -H 'Sec-Fetch-Mode: navigate' $SITO/en/prova-404 | grep -o '<title>[^<]*'    # Page not found
-curl -s -H 'Sec-Fetch-Mode: navigate' $SITO/prova-404 | grep -o '<title>[^<]*'       # tutte le lingue
-for p in /it /it/ /it/prova-404 /favicon.ico /sitemap.xml; do    # 3 per ogni riga
+curl -s -H 'Sec-Fetch-Mode: navigate' $SITO/en/prova-404 | grep -o '<title>[^<]*'
+curl -s -H 'Sec-Fetch-Mode: navigate' $SITO/prova-404 | grep -o '<title>[^<]*'
+for p in /it /it/ /it/prova-404 /favicon.ico /sitemap.xml; do
   echo "$p $(curl -s -o /dev/null -D - -H 'Sec-Fetch-Mode: navigate' $SITO$p | grep -icE '^(content-security-policy|strict-transport-security|x-content-type-options):')"
 done
 ```
+
+Il primo comando risponde `Page not found`, il secondo il titolo in tutte le lingue. Il ciclo scrive `3` accanto a ogni indirizzo.
 
 Un indirizzo con due barre o una barra rovesciata non deve portare a un altro sito. In locale Wrangler risponde `307` con `location: /example.org/`; su Cloudflare può cambiare lo stato, ma una `location` non deve mai iniziare con `//`, con `/\` o con `https://example.org`:
 
 ```sh
 prova --path-as-is -H 'Sec-Fetch-Mode: navigate' "$SITO//example.org/"
 prova --path-as-is -H 'Sec-Fetch-Mode: navigate' "$SITO/\\example.org/"
-# Se il sito ha un redirect con una parte variabile (`/blog/* /it/notizie/:splat`), anche:
-prova --path-as-is "$SITO/blog//example.org"      # location: /it/notizie/…
+```
+
+Se il sito ha un redirect con una parte variabile (`/blog/* /it/notizie/:splat`), prova anche quello: la `location` deve iniziare con `/it/notizie/`.
+
+```sh
+prova --path-as-is "$SITO/blog//example.org"
 ```
 
 Se un risultato è diverso:
@@ -302,6 +369,7 @@ Se un risultato è diverso:
 - **una `location` che porta a `example.org`**: chiunque può preparare un link con il dominio del sito che apre un altro sito. Segnalalo subito e, finché non è risolto, togli i redirect con una parte variabile.
 - **6 senza `etag`**: Cloudflare non sta usando il 404 statico. Il sito funziona lo stesso, ma ogni pagina inesistente conta nella quota.
 - **7 con `etag`**: le richieste dei bot non arrivano al Worker. Per la quota è meglio.
+- **11 con `200`**: gli indirizzi con le maiuscole creano una seconda copia delle pagine, a carico del Worker. Segnalalo.
 - **10 con `immutable`**: il `404` di un file mancante resterebbe un anno nella cache dei browser. Segnalalo: [perché è un problema](PAGINE-STATICHE.md#lalternativa-run_worker_first).
 - **1 o 2 senza `etag`**: controlla che nella dashboard non sia attiva una funzione che riscrive le pagine ([passo 10](#10-impostazioni-del-dominio)).
 

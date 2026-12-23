@@ -63,6 +63,28 @@ describe('richieste che modificano dati', () => {
     expect(env.BURST_LIMITER.limit).toHaveBeenCalledExactlyOnceWith({ key: `${IP}|/api/contact` })
   })
 
+  it('la regola di un endpoint vale comunque sia scritto il suo indirizzo', async () => {
+    const env = createEnv()
+    // Per il router sono tutti /api/contact: un `?` codificato apre la query
+    const forms = [
+      '/api/contact',
+      '/api/contact/',
+      '/api/%63ontact',
+      '/api/contact%3F',
+      '/api/contact%3Fa=1',
+    ]
+    for (const path of forms) await call(env, { path })
+    const keys = env.BURST_LIMITER.limit.mock.calls.map(([{ key }]) => key)
+    expect(keys).toEqual(forms.map(() => `${IP}|/api/contact`))
+    // Il limite di dimensione è quello dell'endpoint, non quello predefinito
+    const { maxBodyBytes } = limits.request.endpoints['/api/challenge']!
+    expect(maxBodyBytes).toBeLessThan(limits.request.defaults.maxBodyBytes)
+    const body = 'x'.repeat(maxBodyBytes + 1)
+    for (const path of ['/api/challenge', '/api/challenge%3F']) {
+      expect((await call(env, { path, body })).status, path).toBe(413)
+    }
+  })
+
   it('i percorsi senza una regola condividono un solo contatore di raffiche per IP', async () => {
     const env = createEnv()
     for (const path of ['/api/a1', '/api/a2', '/api/ordini/3', '/altro']) await call(env, { path })
@@ -160,12 +182,95 @@ describe('richieste che modificano dati', () => {
   })
 })
 
+describe('raffiche sulle letture (readBurst)', () => {
+  const PATTERN = '/api/prova-letture/**'
+  const policy = {
+    contentTypes: ['application/json' as const],
+    maxBodyBytes: 1024,
+    origin: 'same-site' as const,
+    burstBinding: 'BURST_LIMITER',
+  }
+  const readBurst = { binding: 'PROVA_LETTURE', limit: 100, periodSeconds: 10 as const }
+  const { endpoints } = limits.request
+  beforeEach(() => {
+    endpoints[PATTERN] = { ...policy, readBurst }
+    return () => Reflect.deleteProperty(endpoints, PATTERN)
+  })
+
+  const read = (env: Record<string, unknown>, path = '/api/prova-letture/1', headers = {}) =>
+    call(env, { method: 'GET', path, headers })
+
+  it('conta GET e HEAD di chi lo dichiara, e nessun’altra lettura', async () => {
+    const reads = burstLimiter()
+    const env = createEnv({ PROVA_LETTURE: reads })
+    for (const path of ['/api/prova-letture/1', '//api/prova%2Dletture/2/', '/api/altro', '/it']) {
+      expect((await read(env, path)).status, path).toBe(200)
+    }
+    await call(env, { method: 'HEAD', path: '/api/prova-letture/3', body: null as never })
+    const keys = reads.limit.mock.calls.map(([{ key }]) => key)
+    expect(keys).toEqual(Array.from({ length: 3 }, () => `${IP}|GET ${PATTERN}`))
+    expect(env.BURST_LIMITER.limit).not.toHaveBeenCalled()
+    expect(forwarded).toHaveLength(5)
+  })
+
+  it('scrivere l’indirizzo in un altro modo non toglie il limite', async () => {
+    const reads = burstLimiter()
+    const env = createEnv({ PROVA_LETTURE: reads })
+    // Tutte forme con cui il router arriva a un gestore sotto /api/prova-letture/
+    const forms = ['%2F', '%2f%2F', '%252F', '/', '1%3Fa=1', '%20', '1%2F2']
+    for (const form of forms) await read(env, `/api/prova-letture/${form}`)
+    const keys = reads.limit.mock.calls.map(([{ key }]) => key)
+    expect(keys).toEqual(forms.map(() => `${IP}|GET ${PATTERN}`))
+  })
+
+  it('le scritture dello stesso percorso restano sul loro contatore', async () => {
+    const reads = burstLimiter(false)
+    const env = createEnv({ PROVA_LETTURE: reads })
+    expect((await call(env, { path: '/api/prova-letture/1' })).status).toBe(200)
+    expect(reads.limit).not.toHaveBeenCalled()
+    expect(env.BURST_LIMITER.limit).toHaveBeenCalledExactlyOnceWith({ key: `${IP}|${PATTERN}` })
+  })
+
+  it('oltre il limite risponde 429 con la sua attesa, senza arrivare a Nuxt', async () => {
+    const response = await read(createEnv({ PROVA_LETTURE: burstLimiter(false) }))
+    expect(await errorOf(response)).toEqual([429, { error: 'rate_limited' }])
+    expect(response.headers.get('Retry-After')).toBe('10')
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(forwarded).toEqual([])
+    expect(logs()).toEqual([
+      expect.objectContaining({ event: 'abuse_block', reason: 'burst', purpose: PATTERN }),
+    ])
+    expect(JSON.stringify(logs())).not.toContain(IP)
+  })
+
+  it('senza un contatore che risponde, o senza IP, la lettura si ferma', async () => {
+    expect(await errorOf(await read(createEnv()))).toEqual([503, { error: 'unavailable' }])
+    const reads = burstLimiter()
+    const env = createEnv({ PROVA_LETTURE: reads })
+    const anonymous = await read(env, undefined, { 'CF-Connecting-IP': '' })
+    expect(anonymous.status).toBe(429)
+    expect(reads.limit).not.toHaveBeenCalled()
+    expect(forwarded).toEqual([])
+  })
+})
+
 describe('ogni risposta', () => {
   it('le letture passano senza contare le raffiche', async () => {
     const env = createEnv()
     expect((await call(env, { method: 'GET', path: '/it' })).status).toBe(200)
     expect(env.BURST_LIMITER.limit).not.toHaveBeenCalled()
     expect(forwarded).toEqual([{ method: 'GET', path: '/it', body: '' }])
+  })
+
+  it('la risposta di un’API non si conserva, comunque sia scritto il suo indirizzo', async () => {
+    // Il gestore di prova non dichiara nulla: `/api/%2F` per il router è `/api/:nome`
+    for (const path of ['/api/prova', '/api/%2F', '/api/%2f%2F', '/api//', '//api/prova']) {
+      const response = await call(createEnv(), { method: 'GET', path })
+      expect(response.headers.get('Cache-Control'), path).toBe('no-store')
+    }
+    expect(
+      (await call(createEnv(), { method: 'GET', path: '/altro' })).headers.has('Cache-Control'),
+    ).toBe(false)
   })
 
   it('una sitemap che non esiste è un 404, senza passare da Nuxt', async () => {

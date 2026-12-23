@@ -52,6 +52,23 @@ describe('documentazione', () => {
     },
   )
 
+  it('i comandi si possono incollare in zsh, che non riconosce i commenti', () => {
+    // Senza `interactivecomments`, spento su macOS, un commento in coda diventa un argomento del
+    // comando. Su una riga sua dà solo un errore, ma con un apostrofo la shell aspetta che si chiuda
+    const comments = documents.flatMap((file) =>
+      // Tutti i blocchi, anche gli altri linguaggi: saltandone uno, la sua fine sembrerebbe un inizio
+      [...read(file).matchAll(/^ *```(\w*)\n([\s\S]*?)^ *```/gm)]
+        .filter(([, language = '']) => ['', 'sh', 'bash', 'zsh', 'shell'].includes(language))
+        .flatMap(([, , code = '']) => code.split('\n'))
+        .filter((line) => {
+          const unquoted = line.replace(/'[^']*'|"[^"]*"/g, '')
+          return /\S\s+#/.test(unquoted) || (/^\s*#/.test(line) && /['"`]/.test(line))
+        })
+        .map((line) => `${relative(root, file)}: ${line.trim()}`),
+    )
+    expect(comments).toEqual([])
+  })
+
   it('i segreti si inseriscono sempre indicando l’ambiente', () => {
     const commands = documents.flatMap((file) =>
       [...read(file).matchAll(/wrangler secret (?:put|delete|bulk) [^\n`]+/g)].map(
@@ -63,23 +80,26 @@ describe('documentazione', () => {
   })
 })
 
-describe('tabella delle dipendenze (docs/BASE-COMUNE.md)', () => {
+describe('tabelle delle dipendenze: base (BASE-COMUNE.md) e progetto (DIPENDENZE-PROGETTO.md)', () => {
   const manifest = JSON.parse(read(join(root, 'package.json'))) as {
     dependencies: Record<string, string>
     devDependencies: Record<string, string>
   }
   const installed = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies }).sort()
   const section = read(join(root, 'docs/BASE-COMUNE.md')).split('## Dipendenze e licenze')[1] ?? ''
-  const documented = new Map(
-    [...section.matchAll(/^\| `([^`]+)` +\| ([^|]+) \|/gm)].map(([, name = '', license = '']) => [
-      name,
-      license.trim(),
-    ]),
-  )
+  const rowsOf = (text: string) =>
+    [...text.matchAll(/^\| `([^`]+)` +\| ([^|]+) \|/gm)].map(
+      ([, name = '', license = '']) => [name, license.trim()] as const,
+    )
+  const documented = [
+    ...rowsOf(section),
+    ...rowsOf(read(join(root, 'docs/DIPENDENZE-PROGETTO.md'))),
+  ]
 
   it('elenca tutte e sole le dipendenze di package.json', () => {
     expect(installed.length).toBeGreaterThan(0)
-    expect([...documented.keys()].sort()).toEqual(installed)
+    // Un pacchetto in entrambe le tabelle comparirebbe due volte
+    expect(documented.map(([name]) => name).sort()).toEqual(installed)
   })
 
   it('riporta la licenza dichiarata dal pacchetto installato', () => {
@@ -89,7 +109,7 @@ describe('tabella delle dipendenze (docs/BASE-COMUNE.md)', () => {
       }
       return [name, license]
     })
-    expect([...documented].sort()).toEqual(declared.sort())
+    expect(documented.toSorted()).toEqual(declared.sort())
   })
 
   it('dichiara la licenza LGPL di libvips, usata da sharp solo in sviluppo', () => {

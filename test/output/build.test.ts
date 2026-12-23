@@ -6,6 +6,7 @@ import { variableNames } from '../../scripts/lib/dev-vars.ts'
 import { findDurableClasses } from '../../scripts/lib/durable-classes.ts'
 import { limits } from '../../site/limits.ts'
 import { limits as variantLimits } from '../fixtures/site-variant/limits.ts'
+import { FIXTURE_CACHED } from '../fixtures/site-variant/names.ts'
 import { site } from '../../site/site.ts'
 
 const read = (dir: string, pattern = /./) =>
@@ -36,6 +37,13 @@ describe('Worker', () => {
 
   it('non contiene l’archivio in memoria di `yarn dev`', () => {
     expect(containing(server, /node:sqlite|DatabaseSync/)).toEqual([])
+  })
+
+  it('una regola `swr` non lascia chiavi ripetute, che fermerebbero `yarn cf:check`', () => {
+    const variant = read('.output-variant/server', /\.mjs$/)
+    expect(containing(variant, FIXTURE_CACHED)).not.toEqual([])
+    const repeated = /\bpayload:\s*(?:!0|true),\s*payload:/
+    for (const files of [server, variant]) expect(containing(files, repeated)).toEqual([])
   })
 
   it('contiene l’elenco dei domini usa e getta solo se è attivo', () => {

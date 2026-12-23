@@ -31,6 +31,13 @@ export default defineNuxtConfig({
   // CSS sempre in file separati: la CSP vieta i tag <style>
   features: { inlineStyles: false },
 
+  // Maiuscole e minuscole contano, come per i file statici e per routeRules. Senza, a /IT/contatti il
+  // Worker creerebbe la stessa pagina di /it/contatti, anche in un sito tutto statico. Con Nuxt 5 è il
+  // valore predefinito. Non si aggiunge `strict`, che vale per la barra finale: i link che ce l'hanno
+  // darebbero 404, mentre le pagine statiche rimandano già all'indirizzo senza, e le altre lo dichiarano
+  // come canonico
+  router: { options: { sensitive: true } },
+
   buildDir: `.nuxt${variant}`,
 
   compatibilityDate: '2026-12-01',

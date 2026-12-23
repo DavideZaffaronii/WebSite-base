@@ -3,8 +3,9 @@ import type { APIResponse } from '@playwright/test'
 import { limits } from '../../../site/limits.ts'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { SUCCESS, TYPING_MS, getProof, postJson, submitContact } from '../support/contact.ts'
+import { FIXTURE_READS } from '../../fixtures/site-variant/names.ts'
 import { expect, randomEmail, randomIp, test } from '../support/fixtures.ts'
-import { tightestWindow } from '../support/limits.ts'
+import { tightestWindow, withinOneWindow } from '../support/limits.ts'
 import { mailpitHeaders, mailpitMessagesFrom } from '../support/mail.ts'
 
 const MINUTE = 60_000
@@ -19,22 +20,6 @@ const expectInvalid = (response: APIResponse) => expectReply(response, 400, { er
 const expectLimited = async (response: APIResponse) => {
   await expectReply(response, 429, { error: 'rate_limited' })
   expect(Number(response.headers()['retry-after'])).toBeGreaterThan(0)
-}
-
-/**
- * Wrangler conta le raffiche per minuto di orologio (la documentazione di Cloudflare non dice come lo
- * fa la rete vera): richieste a cavallo di due minuti finiscono in due conteggi e possono non superare
- * mai il limite. Se succede la misura non vale e si ripete da capo; `send` deve usare un IP nuovo a
- * ogni chiamata.
- */
-async function withinOneWindow<T>(send: () => Promise<T>): Promise<T> {
-  const currentWindow = () => Math.floor(Date.now() / (limits.burst.periodSeconds * 1000))
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const before = currentWindow()
-    const result = await send()
-    if (currentWindow() === before) return result
-  }
-  throw new Error('Le richieste non stanno in una sola finestra: il Worker è troppo lento')
 }
 
 test('un invio valido via HTTP arriva a destinazione', async ({ request }) => {
@@ -254,10 +239,14 @@ test.describe('limiti', () => {
   }) => {
     // /api/%63onsent, /api/c%6Fnsent…: per il sito sono tutti /api/consent
     const encode = (letter: string) => `%${letter.charCodeAt(0).toString(16)}`
-    const paths = [...'consent'].map(
-      (letter, index, all) =>
-        `/api/${all.map((other, i) => (i === index ? encode(letter) : other)).join('')}`,
-    )
+    const paths = [
+      ...[...'consent'].map(
+        (letter, index, all) =>
+          `/api/${all.map((other, i) => (i === index ? encode(letter) : other)).join('')}`,
+      ),
+      // Un `?` codificato: il router lo legge come l'inizio della query
+      ...['/api/consent%3F', '/api/consent%3Fa=1'],
+    ]
     const replies = await withinOneWindow(() => {
       const ip = randomIp()
       return Promise.all(
@@ -269,6 +258,56 @@ test.describe('limiti', () => {
     const statuses = replies.map((reply) => reply.status())
     expect(statuses).not.toContain(404)
     expect(statuses.filter((status) => status === 429)).toHaveLength(22)
+  })
+
+  test('raffiche: anche le letture si contano, ma solo dove il progetto lo dichiara', async ({
+    request,
+  }) => {
+    const { limit } = limits.burst
+    const read = (origin: string, path: string, ip: string) =>
+      request.get(`${origin}${path}`, { headers: { 'CF-Connecting-IP': ip } })
+    const [declared, other, undeclared, write] = await withinOneWindow(async () => {
+      const ip = randomIp()
+      const variant = localUrl(ports.variant)
+      const send = (origin: string, path: string) =>
+        Promise.all(
+          Array.from({ length: limit + 5 }, (_, index) => read(origin, `${path}/${index}`, ip)),
+        )
+      return [
+        await send(variant, FIXTURE_READS),
+        await send(variant, '/api/e2e-fixture-altro'),
+        await send(localUrl(ports.main), FIXTURE_READS),
+        await postJson(request, `${FIXTURE_READS}/1`, {}, { ip, base: variant }),
+      ] as const
+    })
+    const limited = declared.filter((reply) => reply.status() === 429)
+    expect(limited).toHaveLength(5)
+    await expectLimited(limited[0]!)
+    for (const reply of [...other, ...undeclared]) expect(reply.status()).toBe(404)
+    // Chi ha letto troppo può ancora inviare: le scritture hanno un contatore loro
+    expect(write.status()).not.toBe(429)
+  })
+
+  test('raffiche sulle letture: scrivere l’indirizzo in altri modi non toglie il limite', async ({
+    request,
+  }) => {
+    const { limit } = limits.burst
+    // Forme con cui il router arriva a un gestore sotto il percorso dichiarato, se c'è: una barra
+    // codificata o in più è il nome di ciò che si legge, un `?` codificato apre la query
+    const forms = ['%2F', '%2f%2F', '%252F', '/', 'a%3Fb=1', 'a%2Fb', '%20']
+    const replies = await withinOneWindow(() => {
+      const ip = randomIp()
+      return Promise.all(
+        Array.from({ length: limit + forms.length }, (_, index) =>
+          request.get(`${localUrl(ports.variant)}${FIXTURE_READS}/${forms[index % forms.length]}`, {
+            headers: { 'CF-Connecting-IP': ip },
+          }),
+        ),
+      )
+    })
+    const statuses = replies.map((reply) => reply.status())
+    expect(statuses.filter((status) => status === 429)).toHaveLength(forms.length)
+    expect(statuses.filter((status) => status === 404)).toHaveLength(limit)
   })
 
   // `quota-timeout` tiene fermo l'archivio per 60 secondi e poi lo lascia rispondere: senza il limite di

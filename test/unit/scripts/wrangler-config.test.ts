@@ -106,22 +106,47 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
   })
 
   it('segnala un limite di raffiche proprio di un endpoint che manca in un ambiente', () => {
-    const webhook = {
+    // Nomi che un progetto non usa: con quelli consigliati in docs/ANTI-ABUSO.md il limite potrebbe
+    // esserci già in ogni ambiente, e qui non mancherebbe più nulla
+    const endpoint = {
       contentTypes: ['application/json' as const],
       maxBodyBytes: 1024,
-      burstBinding: 'WEBHOOK_LIMITER',
+      burstBinding: 'PROVA_LIMITER',
     }
-    const request = { ...limits.request, endpoints: { '/api/webhook': webhook } }
+    const request = { ...limits.request, endpoints: { '/api/prova-raffiche': endpoint } }
     const problems = problemsAfter(
       (all) => {
-        const limiter = { name: 'WEBHOOK_LIMITER', simple: { limit: 200, period: 60 as const } }
-        all.production!.ratelimits.push({ ...limiter, namespace_id: '9001' })
+        const limiter = { name: 'PROVA_LIMITER', simple: { limit: 200, period: 60 as const } }
+        all.production!.ratelimits.push({ ...limiter, namespace_id: 'prova-raffiche' })
       },
       {},
       { ...limits, request },
     )
-    expect(problems).toContain('preview → manca ratelimits.WEBHOOK_LIMITER')
+    expect(problems).toContain('preview → manca ratelimits.PROVA_LIMITER')
     expect(problems).not.toContain('production →')
+  })
+
+  it('un limite sulle letture deve esserci in ogni ambiente, con gli stessi valori', () => {
+    const readBurst = { binding: 'PROVA_LETTURE', limit: 100, periodSeconds: 60 as const }
+    const endpoint = { contentTypes: ['application/json' as const], maxBodyBytes: 1024, readBurst }
+    const request = { ...limits.request, endpoints: { '/api/prova-letture/**': endpoint } }
+    const after = (values: Record<string, number>) =>
+      problemsAfter(
+        (all) => {
+          for (const [env, limit] of Object.entries(values)) {
+            const simple = { limit, period: 60 as const }
+            const namespace_id = `prova-letture-${env}`
+            all[env]!.ratelimits.push({ name: 'PROVA_LETTURE', simple, namespace_id })
+          }
+        },
+        {},
+        { ...limits, request },
+      )
+    expect(after({ '': 100, production: 100, preview: 100 })).toBe('')
+    const problems = after({ '': 100, production: 20 })
+    expect(problems).toContain('production → ratelimits.PROVA_LETTURE deve esistere')
+    expect(problems).toContain('preview → ratelimits.PROVA_LETTURE deve esistere')
+    expect(problems).not.toContain('locale')
   })
 
   it('segnala ciò che manca o non coincide in un ambiente', () => {
@@ -155,6 +180,33 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     const { r2_buckets, ratelimits } = configs.production!
     expect(problems).toContain(r2_buckets[0]!.bucket_name)
     expect(problems).toContain(ratelimits[0]!.namespace_id)
+  })
+
+  it('segnala i namespace_id della base rimasti in un progetto che ha cambiato nome', () => {
+    const problems = (workerName: string, env: string, namespace_id: string) =>
+      problemsAfter(
+        (all) => {
+          all[env]!.ratelimits.push({
+            name: 'PROVA_LIMITE',
+            namespace_id,
+            simple: { limit: 1, period: 60 },
+          })
+        },
+        { workerName },
+      )
+    const message = (env: string, id: string) =>
+      `${env} → ratelimits.PROVA_LIMITE ha ancora il namespace_id della base (${id})`
+
+    for (const id of ['1000', '1001', '1002']) {
+      expect(problems('nuovo-nome', 'production', id)).toContain(message('production', id))
+      expect(problems('nuovo-nome', 'preview', id)).toContain(message('preview', id))
+      // Nella base quei numeri sono i suoi, e il blocco locale non arriva mai sull'account
+      expect(problems('web-base', 'production', id)).not.toContain('namespace_id della base')
+      expect(problems('nuovo-nome', '', id)).not.toContain('(locale) → ratelimits.PROVA_LIMITE')
+    }
+    expect(problems('nuovo-nome', 'production', '481516234')).not.toContain(
+      'ratelimits.PROVA_LIMITE',
+    )
   })
 })
 

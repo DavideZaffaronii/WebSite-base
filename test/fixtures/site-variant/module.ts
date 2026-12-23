@@ -3,9 +3,9 @@
  * Lo carica modules/site/ nel build alternativo, come farebbe un progetto con le proprie aggiunte.
  */
 import { fileURLToPath } from 'node:url'
-import { defineNuxtModule, extendPages, extendRouteRules } from '@nuxt/kit'
+import { addServerHandler, defineNuxtModule, extendPages, extendRouteRules } from '@nuxt/kit'
 import { site } from './site.ts'
-import { FIXTURE_PAGES } from './names.ts'
+import { FIXTURE_CACHE, FIXTURE_CACHED, FIXTURE_FAULT, FIXTURE_PAGES } from './names.ts'
 
 const PAGES = [
   // Fuori dalla sitemap: pages.spec.ts le apre tutte, e in un sito tutto statico il browser non può
@@ -43,5 +43,21 @@ export default defineNuxtModule({
     for (const { path, rules } of PAGES) {
       for (const locale of site.locales) extendRouteRules(`/${locale}/${path}`, rules)
     }
+    // `robots: false` la tiene fuori dalla sitemap, che altrimenti elencherebbe un indirizzo inesistente
+    extendRouteRules(FIXTURE_CACHED, { swr: 60, robots: false })
+
+    const headers = { 'cache-control': FIXTURE_CACHE.declared }
+    const redirect = { to: '/it', statusCode: 301 } as const
+    extendRouteRules(FIXTURE_CACHE.page, { headers })
+    extendRouteRules(FIXTURE_CACHE.moved, { redirect })
+    extendRouteRules(FIXTURE_CACHE.movedCached, { redirect, headers })
+    addServerHandler({
+      route: FIXTURE_CACHE.file,
+      handler: fileURLToPath(new URL('./text-file.ts', import.meta.url)),
+    })
+    addServerHandler({
+      route: FIXTURE_FAULT.path,
+      handler: fileURLToPath(new URL('./fault.ts', import.meta.url)),
+    })
   },
 })

@@ -35,12 +35,12 @@ Ci sono due strade. **Usa la prima** se vuoi che il sito riceva le correzioni fa
    git clone <indirizzo di WebSite-base> sito-cliente
    cd sito-cliente
    git remote rename origin template
-   git remote set-url --push template NESSUNA    # impedisce di pubblicare per sbaglio sul template
+   git remote set-url --push template NESSUNA
    git remote add origin <indirizzo della repository nuova>
    git push -u origin main
    ```
 
-   L'indirizzo di una repository si copia dal pulsante verde **Code** della sua pagina su GitHub.
+   La riga con `NESSUNA` impedisce di pubblicare per sbaglio sul template. L'indirizzo di una repository si copia dal pulsante verde **Code** della sua pagina su GitHub.
 
 Per ricevere gli aggiornamenti, con l'albero git pulito:
 
@@ -59,15 +59,15 @@ Come risolvere i conflitti: [BASE-COMUNE.md](BASE-COMUNE.md#aggiornare-una-deriv
 
 ### Primo avvio
 
-Strumenti da installare una volta sola: [README.md](../README.md#primo-avvio). Poi:
+Strumenti da installare una volta sola: [README.md](../README.md#primo-avvio). Poi le dipendenze, i segreti di sviluppo casuali con le immagini di prova, e il browser dei test:
 
 ```sh
 yarn install
-yarn setup:dev                         # segreti di sviluppo casuali e immagini di prova
-yarn playwright install chromium       # il browser dei test, la prima volta
-mailpit                                # in un secondo terminale: le email di prova
-yarn dev                               # http://localhost:3000
+yarn setup:dev
+yarn playwright install chromium
 ```
+
+In un secondo terminale `mailpit` riceve le email di prova. Infine `yarn dev` apre il sito su <http://localhost:3000>.
 
 ## 2. Nome del Worker e dati del sito
 
@@ -81,11 +81,11 @@ yarn dev                               # http://localhost:3000
 2. `wrangler.jsonc`, in tutti e tre i blocchi (locale, `production`, `preview`):
    - `name`: `rossi-sito-local`, `rossi-sito`, `rossi-sito-preview`;
    - `bucket_name`: es. `rossi-sito-media-local`, `rossi-sito-media`, `rossi-sito-media-preview`;
-   - `namespace_id` di `ratelimits`: numeri **mai usati da altri siti dello stesso account**, es. 2000, 2001 e 2002 per il secondo sito. Con lo stesso numero due siti condividerebbero i contatori;
+   - `namespace_id` di `ratelimits`: un numero **nuovo e diverso in ognuno dei tre blocchi**, anche se questo è il primo sito. Ogni sito nato dal template parte con gli stessi tre: lasciandoli, due siti nello stesso account condividerebbero i contatori, e chi scrive molto a uno bloccherebbe il form dell'altro. Per averne uno a caso esegui `node -p "crypto.randomInt(1e8, 1e9)"`, tre volte ([come controllare quelli già usati](DEPLOY.md#scegliere-i-namespace_id));
    - `routes` di `production`: il valore di `domain`.
 3. `package.json`: `name` e `description`. Poi `yarn install`, che aggiorna `yarn.lock`.
 4. `yarn setup:dev` ricrea le immagini di prova nel bucket locale con il nome nuovo.
-5. `yarn lint` controlla che `site/` e `wrangler.jsonc` coincidano.
+5. `yarn format`, perché con un numero più lungo la riga può andare a capo. Poi `yarn lint` controlla che `site/` e `wrangler.jsonc` coincidano, e `yarn test` si ferma se è rimasto un `namespace_id` del template. Nessuno dei due conosce i numeri degli altri siti.
 
 ## 3. Dati aziendali
 
@@ -147,6 +147,8 @@ yarn dev                               # http://localhost:3000
 ## 6. Cookie
 
 Con i soli cookie tecnici non c'è banner e non devi fare nulla. Se il cliente vuole statistiche, mappe, video o chat, per **ognuno** segui [COOKIE.md](COOKIE.md#aggiungere-un-servizio-di-terze-parti): dichiarazione in `site/site.ts`, cookie in `site/cookies.ts` con testi IT/EN, caricamento solo dopo il consenso, link "Preferenze cookie" in ogni pagina, informative aggiornate.
+
+Per gli script ogni dominio va scritto **per intero**: `yarn lint` e il build rifiutano i jolly (`https://*.dominio`), anche quando li suggerisce la documentazione del servizio. Per una mappa usa quella incorporata in un `<iframe>`: l'API JavaScript di Google Maps chiede permessi che il sito non concede ([alternative ed esempio](COOKIE.md#un-servizio-che-chiede-un-jolly)).
 
 ## 7. Immagini
 
@@ -216,8 +218,10 @@ Dettagli: [IMMAGINI.md](IMMAGINI.md#aggiungere-unimmagine).
 openssl rand -base64 32 | npx wrangler secret put ALTCHA_HMAC_KEY --env production
 openssl rand -base64 32 | npx wrangler secret put LOG_HMAC_KEY --env production
 npx wrangler secret put BREVO_API_KEY --env production
-npx wrangler secret list --env production    # mostra i tre nomi, mai i valori
+npx wrangler secret list --env production
 ```
+
+L'ultimo comando deve mostrare i tre nomi. I valori non li mostra mai.
 
 Se un valore finisce per sbaglio in una chat o in un commit: [SEGRETI.md](SEGRETI.md#se-un-segreto-è-stato-esposto).
 
@@ -234,7 +238,10 @@ Se un valore finisce per sbaglio in una chat o in un commit: [SEGRETI.md](SEGRET
 
    `yarn build` va **dopo** i test: `yarn test:e2e` rifà il build con le immagini locali, che non va pubblicato.
 
-3. **[Tu]** `yarn deploy`. Rifà il build e pubblica; Cloudflare crea il record DNS e il certificato del dominio. Prima elimina, in DNS → Records, un eventuale record con lo stesso nome.
+3. **[Tu]** `yarn deploy`, dal terminale. Rifà il build e pubblica. Se nella shell o nei file `.env` c'è una variabile che cambierebbe il build o la destinazione si ferma prima e dice come toglierla ([quali](DEPLOY.md#8-primo-deploy)). Non collegare la repository a Workers Builds nella dashboard: lì [non funziona](DEPLOY.md#vie-di-pubblicazione-non-supportate).
+
+   Al primo deploy Cloudflare crea il record DNS e il certificato del dominio. Prima elimina, in DNS → Records, un eventuale record con lo stesso nome.
+
 4. **[Tu]** Impostazioni del dominio: [DEPLOY.md, passo 10](DEPLOY.md#10-impostazioni-del-dominio). Spegni Email Address Obfuscation, Web Analytics e Rocket Loader; crea il redirect dal dominio senza `www`.
 
 ## 14. Verifica finale

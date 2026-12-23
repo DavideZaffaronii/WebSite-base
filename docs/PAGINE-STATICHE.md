@@ -33,16 +33,17 @@ La sitemap elenca queste pagine senza le loro traduzioni, che il modulo non può
 
 Configurazione del template: `"not_found_handling": "404-page"` in `wrangler.jsonc`, senza `run_worker_first`.
 
-| Richiesta                                                                   | Risposta                                                | Conta nella quota del Worker |
-| --------------------------------------------------------------------------- | ------------------------------------------------------- | ---------------------------- |
-| Una pagina, `/`, `robots.txt`, sitemap, favicon, un file di `/_nuxt/`       | Il file, `200`                                          | No                           |
-| `/it/`, `/it.html`                                                          | `307` verso `/it`                                       | No                           |
-| `/sitemap.xml`                                                              | `307` verso `/sitemap_index.xml`                        | No                           |
-| Pagina inesistente **aperta dal browser**                                   | Il 404 statico, nella lingua dell'indirizzo             | No                           |
-| Pagina inesistente chiesta da un **bot** o da uno script (`/wp-login.php`…) | `404` creato dal Worker                                 | **Sì**                       |
-| `/api/…` chiamato da una pagina con `$fetch`                                | Il Worker                                               | **Sì**                       |
-| `/api/…` **aperto dal browser** (link, form HTML classico)                  | Il 404 statico; `405` se è un `POST`. **Mai il Worker** | No                           |
-| Un file di `/_nuxt/` che non c'è, chiesto da una pagina                     | `404` del Worker con `no-store`: non resta in cache     | **Sì**                       |
+| Richiesta                                                                   | Risposta                                                                                                        | Conta nella quota del Worker |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Una pagina, `/`, `robots.txt`, sitemap, favicon, un file di `/_nuxt/`       | Il file, `200`                                                                                                  | No                           |
+| `/it/`, `/it.html`                                                          | `307` verso `/it`                                                                                               | No                           |
+| `/sitemap.xml`                                                              | `307` verso `/sitemap_index.xml`                                                                                | No                           |
+| Pagina inesistente **aperta dal browser**                                   | Il 404 statico, nella lingua dell'indirizzo                                                                     | No                           |
+| Pagina inesistente chiesta da un **bot** o da uno script (`/wp-login.php`…) | `404` creato dal Worker, con `no-store`                                                                         | **Sì**                       |
+| `/IT/contatti`, cioè una pagina con le **maiuscole** sbagliate              | È un indirizzo inesistente: vale una delle due righe qui sopra. Dal browser il 404 è quello con tutte le lingue | Come sopra                   |
+| `/api/…` chiamato da una pagina con `$fetch`                                | Il Worker                                                                                                       | **Sì**                       |
+| `/api/…` **aperto dal browser** (link, form HTML classico)                  | Il 404 statico; `405` se è un `POST`. **Mai il Worker**                                                         | No                           |
+| Un file di `/_nuxt/` che non c'è, chiesto da una pagina                     | `404` del Worker con `no-store`: non resta in cache                                                             | **Sì**                       |
 
 "Aperto dal browser" vuol dire con l'intestazione `Sec-Fetch-Mode: navigate`, che i browser aggiungono quando si apre un indirizzo o si segue un link. I bot di solito non la mandano: per questo consumano un po' di quota. Non è una protezione e non serve a esserlo: chi vuole esaurire la quota di proposito può farlo comunque ([ANTI-ABUSO.md](ANTI-ABUSO.md#cosa-questi-controlli-non-fermano)). Le pagine restano visibili anche a quota finita.
 

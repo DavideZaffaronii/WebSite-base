@@ -1,7 +1,8 @@
 /**
- * Quote in memoria per `yarn dev`, dove i Durable Object dello stesso Worker non esistono. Usa lo
- * stesso motore e si azzera a ogni riavvio. Il build lo elimina: un test controlla che non finisca
- * nel Worker, dove un ripiego in memoria renderebbe inutili i limiti.
+ * Quote in memoria per `yarn dev`, dove il binding `LIMITER` c'è ma ogni chiamata fallisce: la classe la
+ * esporta server/worker-entry.ts, che lì non gira. Usa lo stesso motore e si azzera a ogni riavvio.
+ * Il build lo elimina: un test controlla che non finisca nel Worker, dove un ripiego in memoria
+ * renderebbe inutili i limiti.
  */
 import { DatabaseSync } from 'node:sqlite'
 import { QuotaEngine } from './quota-engine'

@@ -4,12 +4,12 @@ Bozze in italiano e inglese delle pagine legali. La base non crea le pagine: si 
 
 > **Sono bozze, non testi pronti.** Descrivono ciò che fa la base tecnica; tutto il resto dipende dall'attività del titolare. Vanno verificate da un **legale o da un DPO** prima della pubblicazione.
 
-| Template           | Pagina in `site/site.ts` | Contenuto                                    |
-| ------------------ | ------------------------ | -------------------------------------------- |
-| `privacy/`         | `privacy`                | Informativa privacy, **un file per sezione** |
-| `cookie-policy.md` | `cookie`                 | Cookie usati e consenso                      |
-| `legal-notice.md`  | `legalNotice`            | Note legali                                  |
-| `accessibility.md` | `accessibility`          | Accessibilità del sito                       |
+| Template           | Pagina in `site/site.ts` | Contenuto                                                             |
+| ------------------ | ------------------------ | --------------------------------------------------------------------- |
+| `privacy/`         | `privacy`                | Informativa privacy, **un file per sezione**                          |
+| `cookie-policy.md` | `cookie`                 | Cookie usati e consenso. I cookie del progetto stanno in file a parte |
+| `legal-notice.md`  | `legalNotice`            | Note legali                                                           |
+| `accessibility.md` | `accessibility`          | Accessibilità del sito                                                |
 
 I file hanno lo stesso nome nelle due lingue: un test controlla che non ne manchi nessuno e che i segnaposto coincidano.
 
@@ -39,3 +39,18 @@ Nessuno di questi deve restare nel sito pubblicato.
 ## Aggiungere una sezione alla privacy
 
 Crea un **file nuovo** in `it/privacy/` e in `en/privacy/`, con lo stesso nome e un numero che lo metta al posto giusto (es. `45-account.md` tra protezione dagli abusi e cookie). Non serve toccare gli altri file, così gli aggiornamenti della base si uniscono senza conflitti. Se la sezione aggiunge un fornitore, crea anche un file accanto a `60-recipients.md` (es. `62-recipients-login.md`).
+
+## Aggiungere cookie alla cookie policy
+
+Stesso meccanismo: un **file nuovo** in `it/cookie-policy/` e in `en/cookie-policy/` (la cartella nella base non c'è: si crea con il primo file), con lo stesso nome. Il numero dice in quale sezione di `cookie-policy.md` va: `10-…` per i cookie tecnici, es. `10-login.md`, `20-…` per quelli che richiedono il consenso. Dentro, una tabella con le stesse colonne della sezione e, se serve, una frase di spiegazione. Il registro di partenza resta `site/cookies.ts` ([COOKIE.md](../COOKIE.md)).
+
+## Aggiungere un template
+
+- **Un'altra pagina del sito** (es. i termini di servizio): un file nuovo in `it/` e in `en/`, es. `terms.md`, con i segnaposto spiegati sopra. La pagina si dichiara in `legalPages` di `site/site.ts`.
+- **Un documento interno**, che non si pubblica (es. il registro dei trattamenti): in `internal/`, solo in italiano. I controlli sulle due lingue lì non valgono.
+
+In entrambi i casi aggiungi una riga qui sotto.
+
+## Template del progetto
+
+Nella base non ce ne sono. Le repo derivate elencano qui i propri, con le stesse colonne della prima tabella.

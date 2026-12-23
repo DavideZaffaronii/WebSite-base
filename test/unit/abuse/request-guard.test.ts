@@ -1,8 +1,10 @@
+import { createApp, createRouter, eventHandler, toWebHandler } from 'h3'
 import { describe, expect, it } from 'vitest'
 import {
   UNDECLARED_ENDPOINT,
   checkRequestHead,
   findEndpoint,
+  findReadBurst,
   isAllowedOrigin,
   readBodyWithin,
 } from '../../../server/utils/abuse/request-guard.ts'
@@ -115,6 +117,45 @@ describe('metodo, tipo di contenuto e dimensione', () => {
     expect(check(own, { method: 'DELETE' })).toBe('ok')
   })
 
+  describe('altri formati', () => {
+    const withTypes = (contentTypes: unknown[]) =>
+      limitsSchema.safeParse({
+        ...projectLimits,
+        request: {
+          ...projectLimits.request,
+          endpoints: { '/api/prova-file': { contentTypes, maxBodyBytes: 1024 } },
+        },
+      })
+    const reason = 'Foto scattate con iPhone'
+
+    it('PDF e formati dichiarati con il motivo sono ammessi, gli altri no', () => {
+      const parsed = withTypes(['application/pdf', { type: 'image/heic', reason }])
+      const { request } = parsed.data!
+      const send = (type: string) =>
+        checkRequestHead(
+          {
+            method: 'POST',
+            pathname: '/api/prova-file',
+            headers: new Headers({ ...own, 'Content-Type': type }),
+          },
+          { request, site, appEnv: 'production' },
+        ).ok
+      expect(['application/pdf', 'image/heic', 'IMAGE/HEIC'].map(send)).toEqual([true, true, true])
+      expect(['image/png', 'application/json', 'image/*'].map(send)).toEqual([false, false, false])
+    })
+
+    it.each([
+      ['senza motivo', 'image/heic'],
+      ['con un motivo vuoto', { type: 'image/heic', reason: '' }],
+      ['con un jolly', { type: 'image/*', reason }],
+      ['con ogni tipo', { type: '*/*', reason }],
+      ['con le maiuscole', { type: 'Image/HEIC', reason }],
+      ['con un parametro', { type: 'text/plain; charset=utf-8', reason }],
+    ])('un formato fuori elenco non si dichiara %s', (_, type) => {
+      expect(withTypes([type]).success).toBe(false)
+    })
+  })
+
   it('rifiuta subito una dimensione dichiarata oltre il massimo dell’endpoint', () => {
     const max = limits.request.endpoints['/api/contact']?.maxBodyBytes ?? 0
     expect(check({ ...own, ...json, 'Content-Length': String(max) })).toBe('ok')
@@ -153,6 +194,87 @@ describe('regole per endpoint', () => {
     ['/', 1, UNDECLARED_ENDPOINT],
   ])('%s → regola da %i byte, raffiche contate su %s', (pathname, maxBodyBytes, endpoint) => {
     expect(findEndpoint(pathname, request)).toMatchObject({ endpoint, policy: { maxBodyBytes } })
+  })
+
+  it('sulle letture vale la regola più specifica che dichiara un limite', () => {
+    const readBurst = (limit: number) => ({ binding: 'PROVA', limit, periodSeconds: 60 as const })
+    const endpoints = {
+      '/api/a': policy(2),
+      '/api/a/**': { ...policy(3), readBurst: readBurst(100) },
+      '/api/a/b/**': { ...policy(4), readBurst: readBurst(300) },
+      // Una regola per i soli contenuti non toglie il limite di quella più larga
+      '/api/a/file': policy(5),
+    }
+    const found = (pathname: string) => {
+      const rule = findReadBurst(pathname, { ...request, endpoints })
+      return rule && [rule.endpoint, rule.readBurst.limit]
+    }
+    expect(found('/api/a/x')).toEqual(['/api/a/**', 100])
+    expect(found('//api/%61/x/')).toEqual(['/api/a/**', 100])
+    expect(found('/api/a/file')).toEqual(['/api/a/**', 100])
+    expect(found('/api/a/b/c')).toEqual(['/api/a/b/**', 300])
+    for (const pathname of ['/api/a', '/api/abc', '/it', '/']) expect(found(pathname)).toBe(null)
+  })
+
+  describe('la regola è quella del gestore che risponde', () => {
+    // Il router di Nitro, con un gestore per regola: dice quale risponde a ogni forma dell'indirizzo
+    const ROUTES = { '/api/a': '/api/a', '/api/a/:id': '/api/a/**', '/api/a/b/**': '/api/a/b/**' }
+    const router = createRouter({ preemptive: true })
+    for (const [route, rule] of Object.entries(ROUTES)) {
+      router.use(
+        route,
+        eventHandler(() => rule),
+      )
+    }
+    const answer = toWebHandler(createApp().use(router))
+    const readBurst = { binding: 'PROVA', limit: 100, periodSeconds: 60 as const }
+    const reads = {
+      ...request,
+      endpoints: Object.fromEntries(
+        Object.entries(request.endpoints).map(([path, rule]) => [path, { ...rule, readBurst }]),
+      ),
+    }
+
+    it.each([
+      ['/api/a', '/api/a'],
+      // h3 cerca la query dopo aver decodificato il percorso
+      ['/api/a%3F', '/api/a'],
+      ['/api/a%3Fb=1', '/api/a'],
+      ['/api/a/%3F', '/api/a'],
+      ['/api/a/1%3Fb', '/api/a/**'],
+      // Per il router `%2F` non è una barra, e una barra finale in più lascia un parametro vuoto
+      ['/api/a/%2F', '/api/a/**'],
+      ['/api/a/%2f%2F', '/api/a/**'],
+      ['/api/a/%252F', '/api/a/**'],
+      ['/api/a//', '/api/a/**'],
+      ['/api/a/1%2F', '/api/a/**'],
+      ['/api/a/%20', '/api/a/**'],
+      ['/api/a/b/%2F', '/api/a/b/**'],
+      ['/api/a/b//', '/api/a/b/**'],
+      ['/api/a/b/c%3Fd', '/api/a/b/**'],
+    ])('%s arriva al gestore di %s, con la sua regola', async (form, rule) => {
+      const url = new URL(`http://localhost${form}`)
+      const response = await answer(new Request(url))
+      expect([response.status, await response.text()]).toEqual([200, rule])
+      expect(findEndpoint(url.pathname, request).endpoint).toBe(rule)
+      expect(findReadBurst(url.pathname, reads)?.endpoint).toBe(rule)
+    })
+  })
+
+  it('un limite sulle letture non si dichiara per tutto il sito', () => {
+    const readBurst = { binding: 'PROVA', limit: 100, periodSeconds: 60 }
+    const parse = (own: object, common: object) =>
+      limitsSchema.safeParse({
+        ...projectLimits,
+        request: {
+          defaults: { ...policy(1), ...common },
+          endpoints: { '/api/a/**': { ...policy(1), ...own } },
+        },
+      }).success
+    expect(parse({ readBurst }, {})).toBe(true)
+    expect(parse({}, { readBurst })).toBe(false)
+    // Gli unici periodi che Cloudflare accetta
+    expect(parse({ readBurst: { ...readBurst, periodSeconds: 30 } }, {})).toBe(false)
   })
 
   it('il contatore comune non coincide con nessun endpoint dichiarabile', () => {

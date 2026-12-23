@@ -51,7 +51,7 @@ Per casi particolari (es. uno sfondo CSS) `useMedia('nome')` restituisce indiriz
 - Nessuna immagine con metadati: lo script li toglie sempre (posizione GPS, data, modello del telefono). Non caricare file a mano nel bucket.
 - Foto con persone riconoscibili: serve una liberatoria; per i minori, dei genitori.
 - Immagini di cui hai i diritti. Conserva licenza e fonte.
-- Il bucket è **pubblico**: niente documenti o file riservati.
+- Il bucket delle immagini è **pubblico**: niente documenti o file riservati. Quelli vanno in un altro bucket, senza dominio pubblico.
 
 ## Come funziona lo script
 
@@ -74,7 +74,12 @@ Quando `mediaDomain` è impostato, anche `yarn dev` e `yarn preview` mostrano le
 
 ```sh
 MEDIA_LOCAL=true yarn dev
-MEDIA_LOCAL=true ALLOW_EXAMPLE_DATA=true yarn build && yarn preview    # solo per provare, da non pubblicare
+```
+
+Oppure con il Worker vero, con un build che serve solo a provare e non va pubblicato:
+
+```sh
+MEDIA_LOCAL=true ALLOW_EXAMPLE_DATA=true yarn build && yarn preview
 ```
 
 ## Preparare la produzione

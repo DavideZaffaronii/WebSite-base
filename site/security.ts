@@ -6,8 +6,10 @@
  * site/site.ts e la CSP si estende da sola. Gli hash degli script inline di Nuxt vengono calcolati
  * al build (pagine statiche) o a ogni risposta (pagine del Worker).
  *
- * Mai 'unsafe-eval', mai 'unsafe-inline' fuori da style-src-attr, mai blob: o data: dove si esegue
- * codice (script e worker): il build si ferma (modules/site/checks.ts).
+ * Dove si esegue codice (default-src, script-src, worker-src, child-src, object-src, base-uri) sono
+ * ammessi solo 'self', 'none' e origini https:// con il dominio per intero, più 'wasm-unsafe-eval' in
+ * script-src. Mai 'unsafe-eval', mai 'unsafe-inline' fuori da style-src-attr. Altrimenti `yarn lint` e
+ * il build si fermano (modules/site/checks.ts).
  */
 import { defineSecurity } from '../shared/security/csp.ts'
 

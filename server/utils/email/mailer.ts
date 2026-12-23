@@ -43,32 +43,77 @@ async function deliver({ env, guard }: MailContext, message: EmailMessage): Prom
 const logFailure = (guard: AbuseGuard, detail: string) =>
   logEvent({ event: 'email_error', purpose: guard.purpose, detail })
 
-/** Avvisa il titolare, una volta al giorno. Non conta nel tetto, che è già esaurito. */
-async function alertOwner(context: MailContext): Promise<void> {
+const ALERTS = { key: 'email-cap-alert' }
+/**
+ * Tentativi dello stesso avviso, se il provider non lo accetta: uno ogni 10 minuti e 3 al giorno. Ogni
+ * tentativo per una classe occupa un posto del tetto, che va lasciato alle altre email.
+ */
+const ALERT_ATTEMPTS = [
+  { limit: 1, seconds: 600 },
+  { limit: 3, seconds: DAY_SECONDS },
+]
+const ONCE_PER_DAY = [{ limit: 1, seconds: DAY_SECONDS }]
+
+/**
+ * Il provider ha risposto di no: l'email non è partita di sicuro. Senza risposta (tempo scaduto, rete)
+ * o con un errore di un intermediario (502, 504) potrebbe invece essere arrivata.
+ */
+const isRefused = (error: unknown) =>
+  error instanceof EmailError && /^http_(?!502$|504$)/.test(error.detail)
+
+/**
+ * Prenota un posto fino al limite indicato. Il contatore è uno solo, quindi `used` conta le email di
+ * tutte le classi.
+ */
+const consumeCap = ({ guard }: MailContext, limit: number) =>
+  guard.consumeWindows(CAP_BUCKET, [{ limit, seconds: DAY_SECONDS }], CAP_SUBJECT)
+
+/**
+ * Avvisa il titolare che le email si sono fermate: tutte (`priority` assente) o quelle di una classe.
+ * Per ognuno dei due casi, e per ogni classe, al massimo un avviso al giorno.
+ *
+ * - Si riprova solo se il provider ha rifiutato, alla prossima email che non parte (ALERT_ATTEMPTS).
+ *   Nel dubbio non si riprova: meglio una riga in più nei log che due avvisi uguali.
+ * - Quello di una classe occupa un posto del tetto globale, come ogni altra email. Quello del tetto
+ *   globale no, perché il tetto è già esaurito: è l'unica email oltre `dailyCap`.
+ */
+async function alertOwner(context: MailContext, priority?: EmailPriority): Promise<void> {
   const { guard } = context
+  const alert = priority ? `class:${priority}` : 'global'
   try {
-    if (!(await guard.claimOnce('email-cap-alert', 'sent', DAY_SECONDS))) return
-    logEvent({ event: 'email_cap_reached', purpose: guard.purpose })
+    if (!(await guard.consumeWindows(`try:${alert}`, ALERT_ATTEMPTS, ALERTS)).allowed) return
+    if (!(await guard.consumeWindows(alert, ONCE_PER_DAY, ALERTS)).allowed) return
+    logEvent({ event: 'email_cap_reached', purpose: guard.purpose, detail: priority })
+    // Se intanto il tetto globale è finito parte l'altro avviso, che dice di più
+    if (priority && !(await consumeCap(context, limits.email.dailyCap)).allowed) {
+      return await alertOwner(context)
+    }
     await deliver(context, {
       to: site.email.contactRecipient ?? company.email,
       tag: 'cap-alert',
       ...capAlertEmail(site.defaultLocale, {
         projectName: site.projectName,
-        cap: limits.email.dailyCap,
+        cap: priority ? limits.email.ceilings[priority] : limits.email.dailyCap,
+        priority,
       }),
     })
   } catch (error) {
     logFailure(guard, error instanceof EmailError ? error.detail : 'cap_alert')
+    if (isRefused(error)) {
+      await guard.resetWindows(alert, ALERTS).catch(() => logFailure(guard, 'cap_alert'))
+    }
   }
 }
 
 async function claimSlot(context: MailContext, priority: EmailPriority): Promise<boolean> {
-  const { allowed, used } = await context.guard.consumeWindows(
-    CAP_BUCKET,
-    [{ limit: limits.email.ceilings[priority], seconds: DAY_SECONDS }],
-    CAP_SUBJECT,
-  )
-  if (used >= limits.email.dailyCap) runInBackground(context.event, () => alertOwner(context))
+  const ceiling = limits.email.ceilings[priority]
+  const { allowed, used } = await consumeCap(context, ceiling)
+  if (used >= limits.email.dailyCap) {
+    runInBackground(context.event, () => alertOwner(context))
+  } else if (!allowed && ceiling > 0) {
+    // Con 0 la classe è spenta di proposito: non c'è nulla da segnalare
+    runInBackground(context.event, () => alertOwner(context, priority))
+  }
   return allowed
 }
 

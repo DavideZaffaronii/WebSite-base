@@ -18,18 +18,68 @@ const CODE_DIRECTIVES = [
   'script-src-attr',
   'worker-src',
   'child-src',
+  'object-src',
+  'base-uri',
 ]
-/** Indirizzi che contengono il codice stesso: ammetterli equivale ad ammettere codice inline */
-const INLINE_CODE_SCHEMES = ['blob:', 'data:']
+/**
+ * Un'origine https:// con il dominio per intero. Niente `https://*.dominio`: in una rete condivisa
+ * comprende anche i file caricati da altri (`*.googleapis.com` contiene `storage.googleapis.com`), e
+ * uno script inserito nella pagina potrebbe prenderli da lì. Basta per i servizi di statistiche e per le
+ * mappe compatibili con questa CSP, perché i loro script stanno su pochi domini fissi; gli indirizzi
+ * che variano (es. `region1.google-analytics.com`) servono a connect-src e img-src, dove `*.` resta.
+ */
+const FULL_ORIGIN = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])$/
 
 /**
- * Fonti che annullano la protezione della CSP. `'unsafe-inline'` è ammesso solo per gli attributi
- * `style`, che Vue scrive nell'HTML: mai per i tag `<style>` né per gli script.
+ * Fonti che annullano la protezione della CSP. Dove si esegue codice si elenca ciò che è ammesso, non
+ * ciò che è vietato: `*`, `https:`, `blob:`, `'strict-dynamic'`, `'unsafe-hashes'` e ogni parola chiave
+ * futura restano fuori da soli. Gli hash degli script inline li calcola la base, mai a mano.
+ * Altrove `'unsafe-inline'` è ammesso solo per gli attributi `style`, che Vue scrive nell'HTML.
  */
 function isUnsafeCspSource(directive: string, source: string): boolean {
-  if (source === "'unsafe-eval'") return true
+  if (CODE_DIRECTIVES.includes(directive)) {
+    if (source === "'wasm-unsafe-eval'") return directive !== 'script-src'
+    return source !== "'self'" && source !== "'none'" && !FULL_ORIGIN.test(source)
+  }
   if (source === "'unsafe-inline'") return directive !== 'style-src-attr'
-  return CODE_DIRECTIVES.includes(directive) && INLINE_CODE_SCHEMES.includes(source)
+  // Uno spazio o un `;` aggiungerebbero altre fonti, o un'altra direttiva, senza passare di qui
+  return source === "'unsafe-eval'" || !/^[^\s;,]+$/.test(source)
+}
+
+/** Cosa scrivere al posto di una fonte rifiutata dove si esegue codice; altrove basta il rifiuto. */
+function hintFor(directive: string, source: string): string {
+  if (!CODE_DIRECTIVES.includes(directive)) return ''
+  return source.includes('*')
+    ? ': qui serve ogni dominio per intero, es. https://cdn.esempio.it'
+    : ": qui valgono solo 'self', 'none' e domini https:// per intero (docs/COOKIE.md)"
+}
+
+/** Fonti non ammesse in un gruppo di direttive; `where` dice dove sono scritte. */
+function cspSourceProblems(where: string, csp: Readonly<Record<string, readonly string[]>>) {
+  return Object.entries(csp).flatMap(([directive, sources]) => {
+    // Il browser accetta anche `Script-Src`, che qui sfuggirebbe al confronto
+    if (!/^[a-z-]+$/.test(directive)) {
+      return [
+        `${where} → ${directive}: il nome di una direttiva ha solo lettere minuscole e trattini`,
+      ]
+    }
+    return sources
+      .filter((source) => isUnsafeCspSource(directive, source))
+      .map(
+        (source) => `${where} → ${directive}: ${source} non è ammesso${hintFor(directive, source)}`,
+      )
+  })
+}
+
+/** Senza queste direttive, e senza `default-src` che le sostituisce, il browser ammette tutto. */
+function missingCspDirectives(csp: Readonly<Record<string, readonly string[]>>): string[] {
+  const fallback = Boolean(csp['default-src'])
+  const missing = [
+    ...(fallback ? [] : ['script-src', 'object-src'].filter((name) => !csp[name])),
+    // Non eredita da default-src
+    ...(csp['base-uri'] ? [] : ['base-uri']),
+  ]
+  return missing.map((name) => `site/security.ts → ${name}: manca, e senza è ammesso tutto`)
 }
 
 function schemaProblems(file: string, schema: z.ZodType, value: unknown): string[] {
@@ -50,13 +100,14 @@ export function findConfigProblems(config: SiteConfig): string[] {
     ...schemaProblems('log-events.ts', logEventsSchema, config.logEvents),
     ...schemaProblems('media.json', mediaManifestSchema, config.media),
   ]
-  for (const [directive, sources] of Object.entries(config.security.csp)) {
-    for (const source of sources) {
-      if (isUnsafeCspSource(directive, source)) {
-        problems.push(`site/security.ts → ${directive}: ${source} non è ammesso`)
-      }
-    }
-  }
+  problems.push(
+    ...cspSourceProblems('site/security.ts', config.security.csp),
+    ...missingCspDirectives(config.security.csp),
+    ...config.site.thirdPartyServices.flatMap(({ id, csp }) =>
+      // Assente solo se il file non rispetta il tipo: lo segnala già lo schema qui sopra
+      cspSourceProblems(`site/site.ts → servizio "${id}"`, csp ?? {}),
+    ),
+  )
   // Il banner propone solo le categorie presenti nel registro: il servizio non partirebbe mai
   const offered = categoriesNeedingConsent(config.cookies)
   for (const { id, category } of config.site.thirdPartyServices) {

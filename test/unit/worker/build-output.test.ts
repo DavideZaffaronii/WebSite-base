@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { WORKERS_DEV_ORIGIN, mergeHeadersFile } from '../../../modules/worker/headers-file.ts'
-import { assertDurableExports } from '../../../modules/worker/index.ts'
+import { assertDurableExports, withoutSwrShorthand } from '../../../modules/worker/index.ts'
 import { renderRootPage, renderRootScript } from '../../../modules/worker/root-page.ts'
 import { findDurableClasses } from '../../../scripts/lib/durable-classes.ts'
 
@@ -43,6 +43,25 @@ describe('_headers', () => {
     expect(() => mergeHeadersFile('', { headers: long, noindexOrigins: [] })).toThrow(/2000/)
     const many = Array.from({ length: 100 }, (_, index) => `/p${index}\n  X-A: 1`).join('\n')
     expect(() => mergeHeadersFile(many, { headers, noindexOrigins: [] })).toThrow(/101 regole/)
+  })
+})
+
+describe('routeRules', () => {
+  it('toglie `swr` solo quando Nitro l’ha già tradotto in `cache`', () => {
+    const cache = { swr: true, maxAge: 60 }
+    expect(
+      withoutSwrShorthand<{ cache?: unknown; swr?: unknown; ssr?: boolean }>({
+        '/it/prezzi': { swr: 60, cache, ssr: true },
+        '/it/listino': { swr: false, cache: false },
+        '/it/altro': { swr: 60 },
+        '/it/contatti': { cache },
+      }),
+    ).toEqual({
+      '/it/prezzi': { cache, ssr: true },
+      '/it/listino': { cache: false },
+      '/it/altro': { swr: 60 },
+      '/it/contatti': { cache },
+    })
   })
 })
 

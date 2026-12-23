@@ -6,13 +6,19 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
+  collectVariables,
   failureMessage,
   planDeploy,
   readDotenv,
   runDeploy,
   type Step,
 } from '../../../scripts/lib/deploy.ts'
-import { listEnvironments, readPublishedPaths } from '../../../scripts/lib/read-wrangler.ts'
+import {
+  listEnvironments,
+  readPublishedPaths,
+  readWranglerConfigs,
+} from '../../../scripts/lib/read-wrangler.ts'
+import { findSiteDeploys } from '../../helpers/site-deploys.ts'
 
 const environments = ['production', 'preview']
 const plan = (args: string[] = [], env: Record<string, string | undefined> = {}) =>
@@ -51,6 +57,20 @@ describe('yarn deploy', () => {
     expect(JSON.stringify(result)).toContain(`unset ${name}`)
   })
 
+  it.each([
+    ...['WRANGLER_CI_OVERRIDE_NAME', 'CLOUDFLARE_API_BASE_URL', 'CF_API_BASE_URL'],
+    ...['WRANGLER_API_ENVIRONMENT', 'CLOUDFLARE_COMPLIANCE_REGION', 'CLOUDFLARE_API_HEADERS'],
+    ...['WRANGLER_AUTH_DOMAIN', 'WRANGLER_AUTH_URL', 'WRANGLER_TOKEN_URL'],
+  ])('si rifiuta con %s, che cambia dove si pubblica, anche se vuota', (name) => {
+    for (const value of ['altrove', '']) {
+      for (const args of [[], ['--env', 'preview']]) {
+        const result = plan(args, { [name]: value })
+        expect(result).toMatchObject({ ok: false })
+        expect(JSON.stringify(result)).toContain(`unset ${name}`)
+      }
+    }
+  })
+
   it('elenca insieme tutte le variabili da togliere', () => {
     const result = plan([], { BUILD_VARIANT: 'variant', NODE_ENV: 'test', SITE_DIR: 'x', CI: '1' })
     const names = [...JSON.stringify(result).matchAll(/unset (\w+)/g)].map(([, name]) => name)
@@ -66,6 +86,8 @@ describe('yarn deploy', () => {
       ...{ CLOUDFLARE_ACCOUNT_ID: 'x', CLOUDFLARE_API_TOKEN: 'x', R2_ACCOUNT_ID: 'x' },
       // Di altri servizi: cambiano il build solo con i valori di un'anteprima
       ...{ VERCEL_ENV: 'production', CONTEXT: 'deploy-preview', URL: 'https://x', SITE_NAME: 'x' },
+      // Letti da Wrangler, ma non spostano il sito: vedi DESTINATION_VARIABLES
+      ...{ CLOUDFLARE_ENV: 'preview', CLOUDFLARE_AUTH_PROFILE: 'x', WRANGLER_CI_MATCH_TAG: 'x' },
       ...{ HTTPS_PROXY: 'http://x', COMPATIBILITY_DATE: '2024-01-01', CF_PAGES: '1', VERCEL: '1' },
     }
     expect(plan([], harmless)).toMatchObject({ ok: true })
@@ -154,8 +176,90 @@ describe('yarn deploy', () => {
     }
     // Un progetto può aggiungere passi propri (es. le migrazioni) prima o dopo, ma passa di qui
     expect(scripts.deploy).toMatch(/(?:^|&& )node scripts\/deploy\.ts(?: |$)/)
-    const direct = Object.entries(scripts).filter(([, command]) => /wrangler deploy/.test(command))
+    const direct = Object.entries(scripts).filter(
+      ([, command]) => findSiteDeploys(command).length > 0,
+    )
     expect(direct).toEqual([])
+  })
+
+  it('un progetto può pubblicare un altro Worker con Wrangler, il sito mai', () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'deploy-'))
+    const [siteName] = Object.values(readWranglerConfigs()).map(({ name }) => name)
+    const config = (file: string, content: object) => {
+      mkdirSync(join(rootDir, file, '..'), { recursive: true })
+      writeFileSync(join(rootDir, file), JSON.stringify(content))
+    }
+    const tool = { name: 'prova-strumento', main: 'index.ts' }
+    config('wrangler.jsonc', tool)
+    config('scripts/strumento/wrangler.jsonc', { ...tool, env: { production: {} } })
+    config('scripts/omonimo.jsonc', { ...tool, name: siteName })
+    config('scripts/ambiente.jsonc', { ...tool, env: { production: { name: siteName } } })
+    config('scripts/copia.jsonc', { ...tool, main: '../.output/server/index.mjs' })
+    config('scripts/file.jsonc', { ...tool, assets: { directory: '../.output/public' } })
+    config('scripts/senza-nome.jsonc', { main: 'index.ts' })
+    const other = 'scripts/strumento/wrangler.jsonc'
+    try {
+      for (const command of [
+        `wrangler deploy --config ${other}`,
+        `npx wrangler deploy -c "./${other}" --env production`,
+        `yarn lint && yarn wrangler --config=${other} deploy`,
+        `node node_modules/wrangler/bin/wrangler.js deploy --config ${other}`,
+        `wrangler versions upload --config ${other} --tag v1 --message prova`,
+        `wrangler deploy --config ${other} --var NOME:valore --minify --keep-vars`,
+        'wrangler deploy --env production --dry-run',
+        'wrangler deploy --env production --dry-run true',
+        'wrangler dev --env= --port 8787',
+        'node scripts/deploy.ts --env preview',
+        'wrangler tail --env production',
+      ]) {
+        expect(findSiteDeploys(command, rootDir), command).toEqual([])
+      }
+      for (const command of [
+        'wrangler deploy',
+        'npx  wrangler   deploy --env production',
+        'npx wrangler@4 deploy --env production',
+        'npx wrangler@latest versions deploy --env production',
+        'yarn wrangler --env production deploy',
+        'node node_modules/wrangler/bin/wrangler.js deploy',
+        'wrangler versions upload --env production',
+        'wrangler versions deploy --env production',
+        // La configurazione del sito, scritta in altri modi
+        'wrangler deploy --config wrangler.jsonc',
+        'wrangler deploy --config=./scripts/../wrangler.jsonc',
+        // Un'altra configurazione che pubblica il sito, o che non si sa cosa pubblica
+        ...['omonimo', 'ambiente', 'copia', 'file', 'senza-nome', 'inesistente'].map(
+          (name) => `wrangler deploy --config scripts/${name}.jsonc`,
+        ),
+        'wrangler deploy --config $CONFIG',
+        'wrangler deploy --config',
+        `wrangler deploy --config ${other} --name ${siteName}`,
+        // Il nome si cambia anche con la variabile che `yarn deploy` rifiuta
+        `WRANGLER_CI_OVERRIDE_NAME=${siteName} wrangler deploy --config ${other}`,
+        `env WRANGLER_CI_OVERRIDE_NAME=${siteName} npx wrangler deploy -c ${other}`,
+        `export WRANGLER_CI_OVERRIDE_NAME=${siteName} && wrangler deploy --config ${other}`,
+        `wrangler deploy --config ${other} --cwd ..`,
+        `wrangler deploy --config ${other} --config wrangler.jsonc`,
+        `cd scripts/strumento && wrangler deploy`,
+        // Il permesso vale per un comando, non per quelli accanto
+        `wrangler deploy --config ${other} && wrangler deploy`,
+        'wrangler deploy --env production; wrangler deploy --dry-run',
+        // Sulla riga di comando un file o una cartella sostituiscono `main` e `assets` della
+        // configurazione: con quella di un altro Worker andrebbe online il build del sito
+        `wrangler deploy .output/server/index.mjs --config ${other}`,
+        `wrangler deploy --config ${other} .output/server/index.mjs --assets .output/public`,
+        `wrangler deploy --config ${other} --assets=.output/public`,
+        `wrangler deploy --config ${other} --minify $SCRIPT`,
+        `wrangler --config ${other} versions upload .output/server/index.mjs`,
+        // Per Wrangler `--dry-run false` non è una prova: pubblica davvero
+        'wrangler deploy --env production --dry-run false',
+        'wrangler deploy --env production --dry-run=false',
+        'wrangler deploy --env production --dry-run --no-dry-run',
+      ]) {
+        expect(findSiteDeploys(command, rootDir), command).toHaveLength(1)
+      }
+    } finally {
+      rmSync(rootDir, { recursive: true, force: true })
+    }
   })
 
   it('pubblica solo ciò che ha appena costruito, mai un output precedente', () => {
@@ -219,6 +323,47 @@ describe('yarn deploy', () => {
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }
+  })
+
+  // Wrangler li legge tutti, uno sopra l'altro: provato con `wrangler deploy --dry-run`
+  it.each([
+    ['.env', []],
+    ['.env.local', []],
+    ['.env.production', []],
+    ['.env.production.local', []],
+    ['.env.preview', ['--env', 'preview']],
+    ['.env.preview.local', ['--env=preview']],
+  ])('trova le variabili anche in %s, senza mostrarne i valori', (file, args) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'deploy-'))
+    try {
+      writeFileSync(join(cwd, file), 'ALTRA=riservato\nWRANGLER_CI_OVERRIDE_NAME=nascosto\n')
+      const result = spawnSync(process.execPath, [resolve('scripts/deploy.ts'), ...args], {
+        cwd,
+        // Vuota nella shell non basta a coprirla: Wrangler usa comunque quella del file
+        env: { PATH: process.env.PATH, WRANGLER_CI_OVERRIDE_NAME: '' },
+        encoding: 'utf8',
+      })
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain('unset WRANGLER_CI_OVERRIDE_NAME')
+      expect(result.stderr).toContain(file)
+      expect(result.stderr).not.toMatch(/riservato|nascosto|ALTRA/)
+      expect(readdirSync(cwd)).toEqual([file])
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('legge i file dell’ambiente su cui pubblica, e la shell vince se non è vuota', () => {
+    const files: Record<string, string> = {
+      '.env': 'A=env\nB=env\nC=env\n',
+      '.env.preview': 'SOLO_ANTEPRIMA=x\n',
+      '.env.production': 'SOLO_PRODUZIONE=x\n',
+    }
+    const collect = (args: string[]) =>
+      collectVariables(args, { A: 'shell', B: '', C: undefined, D: '' }, (name) => files[name])
+    expect(collect([])).toEqual({ A: 'shell', B: 'env', C: 'env', D: '', SOLO_PRODUZIONE: 'x' })
+    expect(collect(['--env', 'preview'])).toMatchObject({ SOLO_ANTEPRIMA: 'x' })
+    expect(collect(['--env', 'preview'])).not.toHaveProperty('SOLO_PRODUZIONE')
   })
 
   // Forme che `nuxt build` legge, perché usa dotenv, e che `parseEnv` di Node salta o legge vuote
@@ -324,11 +469,11 @@ describe('vie documentate per pubblicare', () => {
 
   it('nessun comando pubblica senza passare da yarn deploy', () => {
     const commands = files.flatMap((file) =>
-      [...readFileSync(file, 'utf8').matchAll(/(?:npx|yarn) wrangler deploy[^\n`]*/g)].map(
-        ([command]) => `${file}: ${command}`,
-      ),
+      [
+        ...readFileSync(file, 'utf8').matchAll(/(?:npx|yarn) (?:dlx )?wrangler(?:@\S+)? [^\n`]*/g),
+      ].flatMap(([line]) => findSiteDeploys(line).map((command) => `${file}: ${command}`)),
     )
-    expect(commands.filter((command) => !command.includes('--dry-run'))).toEqual([])
+    expect(commands).toEqual([])
     expect(readFileSync('docs/DEPLOY.md', 'utf8')).toContain('yarn deploy --env preview')
   })
 })

@@ -23,7 +23,10 @@ env:
 jobs:
   ci:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Ferma un lavoro bloccato, non uno lento. Nella base ne basterebbe la metà: il margine serve ai
+    # progetti, dove gli e2e crescono con le route `/api/` (test/e2e/api/malformed.spec.ts le prova
+    # tutte, su tre Worker). Una web app con una quarantina di route ne usava 17 prima di quel test
+    timeout-minutes: 45
 
     services:
       mailpit:

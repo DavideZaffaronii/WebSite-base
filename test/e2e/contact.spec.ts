@@ -19,15 +19,15 @@ const form = (page: Page) => page.locator('#contact-form')
  */
 async function openForm(page: Page, path = '/it/contatti', button = 'Invia') {
   await page.goto(path)
-  await expect(form(page).getByRole('button', { name: button })).toBeEnabled()
+  await expect(form(page).getByRole('button', { name: button, exact: true })).toBeEnabled()
 }
 
 async function fillForm(page: Page, email: string, message = 'Buongiorno, vorrei un preventivo.') {
-  await form(page).getByLabel('Nome').fill('Anna Verdi')
-  await form(page).getByLabel('Email').fill(email)
-  await form(page).getByLabel('Messaggio').fill(message)
+  await form(page).getByLabel('Nome', { exact: true }).fill('Anna Verdi')
+  await form(page).getByLabel('Email', { exact: true }).fill(email)
+  await form(page).getByLabel('Messaggio', { exact: true }).fill(message)
 }
-const send = (page: Page) => form(page).getByRole('button', { name: 'Invia' }).click()
+const send = (page: Page) => form(page).getByRole('button', { name: 'Invia', exact: true }).click()
 /** Zona degli esiti, letta dagli screen reader */
 const outcome = (page: Page) => page.locator('#contact-result')
 
@@ -39,15 +39,15 @@ test('invio valido: arriva l’email con il Reply-To di chi scrive', async ({
   await openForm(page)
   await fillForm(page, email)
   await form(page)
-    .getByLabel(/Telefono/)
+    .getByLabel(/^Telefono($| \()/)
     .fill('333 1234567')
   await expect(form(page).getByRole('checkbox')).not.toBeChecked()
   await send(page)
   await expect(outcome(page)).toHaveText(/Messaggio inviato/)
   await expect(outcome(page)).toHaveAttribute('aria-live', 'polite')
   // Chi usa la tastiera resta dov'era
-  await expect(form(page).getByRole('button', { name: 'Invia' })).toBeFocused()
-  await expect(form(page).getByLabel('Messaggio')).toHaveValue('')
+  await expect(form(page).getByRole('button', { name: 'Invia', exact: true })).toBeFocused()
+  await expect(form(page).getByLabel('Messaggio', { exact: true })).toHaveValue('')
 
   const messages = await mailpitMessagesFrom(email)
   expect(messages).toHaveLength(1)
@@ -107,24 +107,26 @@ test('campi non validi: errori accanto ai campi, nulla viene inviato', async ({ 
     if (request.url().endsWith('/api/contact')) sent.push(request.url())
   })
   await openForm(page)
-  await form(page).getByLabel('Email').fill('anna@')
+  await form(page).getByLabel('Email', { exact: true }).fill('anna@')
   const { maxLinks } = limits.content
   await form(page)
-    .getByLabel('Messaggio')
+    .getByLabel('Messaggio', { exact: true })
     .fill(`Vedi ${'https://a.test '.repeat(maxLinks + 1)}`)
   await send(page)
 
-  const name = form(page).getByLabel('Nome')
+  const name = form(page).getByLabel('Nome', { exact: true })
   await expect(name).toHaveAttribute('aria-invalid', 'true')
   await expect(name).toHaveAccessibleDescription('Compila questo campo.')
   await expect(name).toBeFocused()
-  await expect(form(page).getByLabel('Email')).toHaveAccessibleDescription(/email valido/)
-  await expect(form(page).getByLabel('Messaggio')).toHaveAccessibleDescription(
+  await expect(form(page).getByLabel('Email', { exact: true })).toHaveAccessibleDescription(
+    /email valido/,
+  )
+  await expect(form(page).getByLabel('Messaggio', { exact: true })).toHaveAccessibleDescription(
     new RegExp(`massimo ${maxLinks} link`),
   )
   await expect(outcome(page)).toHaveText('Correggi i 3 campi con un messaggio di errore.')
   // Il testo scritto resta al suo posto
-  await expect(form(page).getByLabel('Email')).toHaveValue('anna@')
+  await expect(form(page).getByLabel('Email', { exact: true })).toHaveValue('anna@')
   expect(sent).toEqual([])
 })
 
@@ -136,7 +138,7 @@ test('ciò che si scrive prima che JavaScript sia pronto non va perso', async ({
     await route.continue()
   })
   await page.goto('/it/contatti', { waitUntil: 'commit' })
-  const button = form(page).getByRole('button', { name: 'Invia' })
+  const button = form(page).getByRole('button', { name: 'Invia', exact: true })
   await expect(button).toBeDisabled()
   const email = randomEmail()
   await fillForm(page, email)
@@ -146,9 +148,9 @@ test('ciò che si scrive prima che JavaScript sia pronto non va perso', async ({
   await expect(button).toBeEnabled()
   // Vue riusa gli elementi già presenti: chi sta compilando non perde nemmeno il punto in cui era
   await expect(form(page).getByRole('checkbox')).toBeFocused()
-  await expect(form(page).getByLabel('Nome')).toHaveValue('Anna Verdi')
-  await expect(form(page).getByLabel('Email')).toHaveValue(email)
-  await expect(form(page).getByLabel('Messaggio')).toHaveValue(/preventivo/)
+  await expect(form(page).getByLabel('Nome', { exact: true })).toHaveValue('Anna Verdi')
+  await expect(form(page).getByLabel('Email', { exact: true })).toHaveValue(email)
+  await expect(form(page).getByLabel('Messaggio', { exact: true })).toHaveValue(/preventivo/)
   await expect(form(page).getByRole('checkbox')).toBeChecked()
   // E parte davvero ciò che si vede
   await send(page)
@@ -159,21 +161,23 @@ test('ciò che si scrive prima che JavaScript sia pronto non va perso', async ({
 
 test('la pagina è adatta a tastiera, telefono e screen reader', async ({ page }) => {
   await openForm(page, '/en/contact', 'Send')
-  await expect(form(page).getByLabel('Name')).toHaveAttribute('autocomplete', 'name')
-  await expect(form(page).getByLabel('Email')).toHaveAttribute('type', 'email')
-  await expect(form(page).getByLabel(/Phone/)).toHaveAttribute('inputmode', 'tel')
-  await expect(form(page).getByRole('link', { name: 'Read the privacy policy' })).toHaveAttribute(
-    'href',
-    site.legalPages.privacy.en,
+  await expect(form(page).getByLabel('Name', { exact: true })).toHaveAttribute(
+    'autocomplete',
+    'name',
   )
+  await expect(form(page).getByLabel('Email', { exact: true })).toHaveAttribute('type', 'email')
+  await expect(form(page).getByLabel(/^Phone($| \()/)).toHaveAttribute('inputmode', 'tel')
+  await expect(
+    form(page).getByRole('link', { name: 'Read the privacy policy', exact: true }),
+  ).toHaveAttribute('href', site.legalPages.privacy.en)
   // Il campo trappola non deve essere raggiungibile
   await expect(form(page).getByRole('textbox')).toHaveCount(4)
-  await form(page).getByLabel('Message').focus()
+  await form(page).getByLabel('Message', { exact: true }).focus()
   await page.keyboard.press('Tab')
   await expect(form(page).getByRole('checkbox')).toBeFocused()
   await expect(form(page).getByRole('checkbox')).not.toBeChecked()
   await page.keyboard.press('Tab')
-  await expect(form(page).getByRole('button', { name: 'Send' })).toBeFocused()
+  await expect(form(page).getByRole('button', { name: 'Send', exact: true })).toBeFocused()
 })
 
 test('chi usa uno screen reader sente quando l’invio parte e com’è finito', async ({ page }) => {
@@ -189,7 +193,7 @@ test('chi usa uno screen reader sente quando l’invio parte e com’è finito',
   await expect(outcome(page)).toHaveText('Invio in corso…')
   // Una seconda pressione durante l'invio non ha effetto
   await page.keyboard.press('Enter')
-  await expect(form(page).getByRole('button', { name: 'Invia' })).toBeFocused()
+  await expect(form(page).getByRole('button', { name: 'Invia', exact: true })).toBeFocused()
   release()
   await expect(outcome(page)).toHaveText(/Messaggio inviato/)
 })
@@ -210,7 +214,7 @@ for (const [retryAfter, wait] of [
     await fillForm(page, randomEmail())
     await send(page)
     await expect(outcome(page)).toContainText(`Riprova ${wait},`)
-    await expect(form(page).getByLabel('Messaggio')).not.toHaveValue('')
+    await expect(form(page).getByLabel('Messaggio', { exact: true })).not.toHaveValue('')
   })
 }
 
@@ -220,7 +224,7 @@ test('rete assente: errore chiaro, senza perdere il testo', async ({ page, conte
   await context.setOffline(true)
   await send(page)
   await expect(outcome(page)).toHaveText(/Controlla la rete/)
-  await expect(form(page).getByLabel('Messaggio')).not.toHaveValue('')
+  await expect(form(page).getByLabel('Messaggio', { exact: true })).not.toHaveValue('')
 })
 
 test('rete caduta prima di scaricare il calcolo della verifica: stesso errore, non un guasto', async ({
@@ -237,8 +241,33 @@ test('rete caduta prima di scaricare il calcolo della verifica: stesso errore, n
   await send(page)
   await expect(outcome(page)).toHaveText(/Controlla la rete/)
   expect(failures).toBeGreaterThan(0)
-  await expect(form(page).getByLabel('Messaggio')).not.toHaveValue('')
+  await expect(form(page).getByLabel('Messaggio', { exact: true })).not.toHaveValue('')
 })
+
+// La verifica comincia da sola quando si entra nel form: se la rete manca in quel momento nessuno lo
+// vede, e quando torna il primo invio deve riuscire
+for (const [missing, pattern] of [
+  ['la richiesta della verifica', '**/api/challenge'],
+  ['i file scaricati quando si usa il form', '**/_nuxt/*.js'],
+  ['il calcolo della verifica', '**/_nuxt/pbkdf2-*.js'],
+] as const) {
+  test(`rete tornata dopo aver perso ${missing}: il primo invio riesce`, async ({ page }) => {
+    await openForm(page)
+    await page.route(pattern, (route) => route.abort('internetdisconnected'))
+    const failed = page.waitForEvent('requestfailed')
+    await form(page).getByLabel('Nome', { exact: true }).focus()
+    await failed
+    // Anche gli altri file chiesti insieme sono già falliti
+    await page.waitForLoadState('networkidle')
+    await page.unroute(pattern)
+
+    const email = randomEmail()
+    await fillForm(page, email)
+    await send(page)
+    await expect(outcome(page)).toHaveText(/Messaggio inviato/)
+    expect(await mailpitMessagesFrom(email)).toHaveLength(1)
+  })
+}
 
 test('calcolo della verifica bloccato dalla CSP: è un guasto del sito, non della rete', async ({
   page,
@@ -264,7 +293,7 @@ test('calcolo della verifica bloccato dalla CSP: è un guasto del sito, non dell
   await send(page)
   await expect(outcome(page)).toHaveText(/Scrivici per email o chiamaci/)
   expect(violations.length).toBeGreaterThan(0)
-  await expect(form(page).getByLabel('Messaggio')).not.toHaveValue('')
+  await expect(form(page).getByLabel('Messaggio', { exact: true })).not.toHaveValue('')
 })
 
 test.describe('senza JavaScript', () => {
@@ -278,18 +307,17 @@ test.describe('senza JavaScript', () => {
     await page.goto('/it/contatti')
     const notice = page.locator('noscript p')
     await expect(notice).toContainText('richiede JavaScript')
-    await expect(notice.getByRole('link', { name: company.email })).toHaveAttribute(
+    await expect(notice.getByRole('link', { name: company.email, exact: true })).toHaveAttribute(
       'href',
       `mailto:${company.email}`,
     )
-    await expect(notice.getByRole('link', { name: company.telefono.display })).toHaveAttribute(
-      'href',
-      `tel:${company.telefono.e164}`,
-    )
+    await expect(
+      notice.getByRole('link', { name: company.telefono.display, exact: true }),
+    ).toHaveAttribute('href', `tel:${company.telefono.e164}`)
     await fillForm(page, 'anna@posta.test')
-    await expect(form(page).getByRole('button', { name: 'Invia' })).toBeDisabled()
+    await expect(form(page).getByRole('button', { name: 'Invia', exact: true })).toBeDisabled()
     // Anche Invio dalla tastiera non deve far partire il form
-    await form(page).getByLabel('Nome').press('Enter')
+    await form(page).getByLabel('Nome', { exact: true }).press('Enter')
     await expect(page).toHaveURL('/it/contatti')
     expect(requests).toEqual([])
   })
@@ -304,15 +332,19 @@ test.describe('provider email non raggiungibile', () => {
     test(`${mode}: errore con i contatti diretti, mai un falso "inviato"`, async ({ page }) => {
       await resetBrevo(mode)
       await openForm(page)
-      await page.getByRole('button', { name: siteText('consent.banner.rejectAll') }).click()
+      await page
+        .getByRole('button', { name: siteText('consent.banner.rejectAll'), exact: true })
+        .click()
       await fillForm(page, randomEmail())
       await send(page)
       await expect(outcome(page)).toHaveText(/Scrivici per email o chiamaci/)
       await expect(page.getByText('Messaggio inviato')).toHaveCount(0)
       // L'errore viene davvero dal provider, non da un limite scattato prima
       expect(await brevoAttempts()).toBe(1)
-      await expect(form(page).getByLabel('Messaggio')).not.toHaveValue('')
-      await expect(page.locator('main').getByRole('link', { name: company.email })).toBeVisible()
+      await expect(form(page).getByLabel('Messaggio', { exact: true })).not.toHaveValue('')
+      await expect(
+        page.locator('main').getByRole('link', { name: company.email, exact: true }),
+      ).toBeVisible()
     })
   }
 })

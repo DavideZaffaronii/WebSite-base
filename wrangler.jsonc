@@ -5,11 +5,12 @@
   // Primo livello = SOLO sviluppo locale (yarn dev, yarn preview, test). Per pubblicare serve
   // sempre `--env production` o `--env preview`: docs/DEPLOY.md.
   //
-  // vars, secrets, durable_objects, r2_buckets e ratelimits NON si ereditano tra ambienti:
-  // ogni aggiunta va ripetuta in tutti e tre i blocchi.
+  // vars, secrets e i binding (durable_objects, r2_buckets, ratelimits, d1_databases…) NON si
+  // ereditano tra ambienti: ogni aggiunta va ripetuta in tutti i blocchi.
   //
   // `namespace_id` di ratelimits: un numero a scelta, ma UNICO in tutto l'account Cloudflare. Due siti
-  // con lo stesso numero condividerebbero i contatori.
+  // con lo stesso numero condividerebbero i contatori. Un progetto nuovo parte con quelli del
+  // template e li cambia tutti: docs/DEPLOY.md, passo 2.
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "website-base-local",
   "main": ".output/server/index.mjs",
@@ -47,7 +48,11 @@
   "secrets": { "required": ["ALTCHA_HMAC_KEY", "LOG_HMAC_KEY"] },
   "durable_objects": { "bindings": [{ "name": "LIMITER", "class_name": "Limiter" }] },
   "ratelimits": [
-    { "name": "BURST_LIMITER", "namespace_id": "1000", "simple": { "limit": 20, "period": 60 } },
+    {
+      "name": "BURST_LIMITER",
+      "namespace_id": "349649087",
+      "simple": { "limit": 20, "period": 60 },
+    },
   ],
   "r2_buckets": [
     { "binding": "MEDIA", "bucket_name": "website-base-media-local", "jurisdiction": "eu" },
@@ -65,7 +70,7 @@
       "ratelimits": [
         {
           "name": "BURST_LIMITER",
-          "namespace_id": "1001",
+          "namespace_id": "263415783",
           "simple": { "limit": 20, "period": 60 },
         },
       ],
@@ -87,7 +92,7 @@
       "ratelimits": [
         {
           "name": "BURST_LIMITER",
-          "namespace_id": "1002",
+          "namespace_id": "839679719",
           "simple": { "limit": 20, "period": 60 },
         },
       ],
