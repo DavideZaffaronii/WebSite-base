@@ -2,13 +2,29 @@ import type { Page } from '@playwright/test'
 import { categoriesNeedingConsent, isRegisteredCookie } from '../../shared/site/cookies.ts'
 import { localUrl, ports } from '../../scripts/lib/e2e-ports.ts'
 import { cookies as registry } from '../../site/cookies.ts'
+import { site } from '../../site/site.ts'
 import { cookies as variantRegistry } from '../fixtures/site-variant/cookies.ts'
 import { FIXTURE_COOKIE } from '../fixtures/site-variant/names.ts'
+import { siteText } from '../helpers/texts.ts'
 import { expect, randomEmail, test } from './support/fixtures.ts'
-import { waitForHydration } from './support/page.ts'
+import { navigate, waitForHydration } from './support/page.ts'
 
 const DAY_SECONDS = 86_400
-const banner = (page: Page) => page.getByRole('region', { name: 'Cookie e privacy' })
+/** Testi del banner e delle preferenze */
+const text = (key: string) => siteText(`consent.${key}`)
+const banner = (page: Page) => page.getByRole('region', { name: text('banner.title') })
+const preferences = (page: Page) => page.getByRole('dialog', { name: text('preferences.title') })
+/** Un pulsante del banner: il progetto può averne di simili nelle sue pagine */
+const bannerButton = (page: Page, name: keyof typeof BUTTONS) =>
+  banner(page).getByRole('button', { name: text(BUTTONS[name]) })
+const BUTTONS = {
+  accept: 'banner.acceptAll',
+  reject: 'banner.rejectAll',
+  manage: 'banner.manage',
+  close: 'banner.close',
+} as const
+/** Tutto ciò che si può accettare: la categoria di prova più quelle del progetto */
+const ALL_CATEGORIES = ['necessary', ...categoriesNeedingConsent(variantRegistry)]
 /** Attende il banner fermo: per 250 ms dopo la comparsa sta ancora salendo, semitrasparente. */
 async function waitForBanner(page: Page) {
   await expect(banner(page)).toBeVisible()
@@ -33,7 +49,7 @@ const showPreferences = (page: Page) =>
 async function expectNoBanner(page: Page) {
   await waitForHydration(page)
   await showPreferences(page)
-  await expect(page.getByRole('dialog', { name: 'Preferenze sui cookie' })).toBeVisible()
+  await expect(preferences(page)).toBeVisible()
   await expect(banner(page)).toBeHidden()
 }
 
@@ -41,9 +57,11 @@ test.describe('solo cookie tecnici', () => {
   test('nessun banner, e i cookie impostati sono tutti nel registro', async ({ page, context }) => {
     test.skip(categoriesNeedingConsent(registry).length > 0, 'il progetto usa cookie non tecnici')
     await page.goto('/')
-    await page.getByRole('link', { name: 'Contatti' }).click()
-    await page.getByLabel('Nome').fill('Anna')
-    await page.getByLabel('Email').fill(randomEmail())
+    await expect(page).toHaveURL('/it')
+    await navigate(page, '/it/contatti')
+    const form = page.locator('#contact-form')
+    await form.getByLabel('Nome').fill('Anna')
+    await form.getByLabel('Email').fill(randomEmail())
     await waitForHydration(page)
     await page.waitForLoadState('networkidle')
     await expect(page.locator('#cc-main')).toHaveCount(0)
@@ -62,39 +80,60 @@ test.describe('solo cookie tecnici', () => {
 test.describe('con cookie non tecnici', () => {
   test.use({ baseURL: localUrl(ports.variant) })
 
+  // Accettando partirebbero gli script dei servizi veri del progetto: i test non devono contattarli, né
+  // gonfiare le sue statistiche. Prima del consenso una richiesta esterna la segnala `pageProblems`
+  test.beforeEach(({ context }) =>
+    context.route(
+      ({ hostname }) => !/^(?:127\.0\.0\.1|(?:.+\.)?localhost)$/.test(hostname),
+      (route) => route.abort(),
+    ),
+  )
+
   test('"Rifiuta" ha la stessa evidenza di "Accetta" e il sito resta usabile', async ({
     page,
     pageProblems,
   }) => {
     await page.goto('/it')
     await waitForBanner(page)
-    const look = (name: string) =>
-      page.getByRole('button', { name }).evaluate((button) => {
+    const look = (name: 'accept' | 'reject') =>
+      bannerButton(page, name).evaluate((button) => {
         const { width, height } = button.getBoundingClientRect()
         const { backgroundColor, color, fontSize, fontWeight, border } = getComputedStyle(button)
         return { width, height, backgroundColor, color, fontSize, fontWeight, border }
       })
-    expect(await look('Rifiuta tutti')).toEqual(await look('Accetta tutti'))
-    await expect(banner(page).getByRole('link', { name: 'Cookie policy' })).toHaveAttribute(
+    expect(await look('reject')).toEqual(await look('accept'))
+    await expect(banner(page).getByRole('link', { name: text('cookiePolicy') })).toHaveAttribute(
       'href',
-      '/it/cookie',
+      site.legalPages.cookie.it,
     )
     // Nessun cookie prima della scelta, a parte quelli tecnici
     expect(await consentCookie(page)).toBeUndefined()
-    await page.getByRole('link', { name: 'Contatti' }).click()
-    await expect(page).toHaveURL('/it/contatti')
+    // Il banner non copre la pagina: si scrive in un form, si segue un link
+    await page.goto('/it/contatti')
+    await waitForBanner(page)
+    const name = page.locator('#contact-form').getByLabel('Nome')
+    await name.click()
+    await page.keyboard.type('Anna')
+    await expect(name).toHaveValue('Anna')
+    await page.goto('/it/pagina-inesistente')
+    await waitForBanner(page)
+    await page.locator('main a[href="/it"]').first().click()
+    await expect(page).toHaveURL('/it')
+    await expect(banner(page)).toBeVisible()
     expect(pageProblems).toEqual([])
   })
 
   for (const [choice, categories] of [
-    ['Accetta tutti', ['necessary', 'analytics']],
-    ['Rifiuta tutti', ['necessary']],
-    ['Chiudi e rifiuta i cookie non tecnici', ['necessary']],
+    ['accept', ALL_CATEGORIES],
+    ['reject', ['necessary']],
+    ['close', ['necessary']],
   ] as const) {
-    test(`"${choice}": il server rinnova il cookie e il banner non torna`, async ({ page }) => {
+    test(`"${text(BUTTONS[choice])}": il server rinnova il cookie e il banner non torna`, async ({
+      page,
+    }) => {
       await page.goto('/it')
       const renewal = page.waitForResponse('**/api/consent')
-      await page.getByRole('button', { name: choice }).click()
+      await bannerButton(page, choice).click()
       const response = await renewal
       expect(response.status()).toBe(200)
       expect((await response.allHeaders())['set-cookie']).toMatch(/^cc_cookie=.+Expires=.+GMT/)
@@ -105,7 +144,7 @@ test.describe('con cookie non tecnici', () => {
       const [cookie] = matching
       expect(JSON.parse(decodeURIComponent(cookie!.value))).toMatchObject({
         categories,
-        revision: 1,
+        revision: site.policyVersion,
       })
       const days = (cookie!.expires - Date.now() / 1000) / DAY_SECONDS
       expect(Math.round(days)).toBe(184)
@@ -134,7 +173,7 @@ test.describe('con cookie non tecnici', () => {
     })
     await page.goto(`${origin}/it`)
     const renewal = page.waitForResponse('**/api/consent')
-    await page.getByRole('button', { name: 'Accetta tutti' }).click()
+    await bannerButton(page, 'accept').click()
     const response = await renewal
     expect(response.status()).toBe(200)
     await response.finished()
@@ -147,7 +186,7 @@ test.describe('con cookie non tecnici', () => {
   test('se il rinnovo non riesce la scelta vale lo stesso', async ({ page }) => {
     await page.route('**/api/consent', (route) => route.abort())
     await page.goto('/it')
-    await page.getByRole('button', { name: 'Rifiuta tutti' }).click()
+    await bannerButton(page, 'reject').click()
     await expect(banner(page)).toBeHidden()
     expect(await consentCookie(page)).toBeDefined()
     await page.reload()
@@ -161,7 +200,7 @@ test.describe('con cookie non tecnici', () => {
   }) => {
     await page.goto('/it')
     const renewal = page.waitForResponse('**/api/consent')
-    await page.getByRole('button', { name: 'Accetta tutti' }).click()
+    await bannerButton(page, 'accept').click()
     await (await renewal).finished()
     await expect(banner(page)).toBeHidden()
     const cookie = (await consentCookie(page))!
@@ -171,19 +210,23 @@ test.describe('con cookie non tecnici', () => {
     ])
     await page.reload()
     await expect(banner(page)).toBeVisible()
-    await expect(banner(page)).toContainText('Le nostre informative sono cambiate')
+    await expect(banner(page)).toContainText(text('banner.revision'))
   })
 
   test('preferenze: nulla di preselezionato, elenco dei cookie dal registro', async ({ page }) => {
     await page.goto('/it')
-    await page.getByRole('button', { name: 'Scegli le preferenze' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Preferenze sui cookie' })
+    await bannerButton(page, 'manage').click()
+    const dialog = preferences(page)
     await expect(dialog).toBeVisible()
     // Aprire le preferenze non nasconde il banner: su questo conta expectNoBanner()
     await expect(banner(page)).toBeVisible()
-    await expect(dialog.getByRole('checkbox', { name: 'Statistiche' })).not.toBeChecked()
-    await expect(dialog.getByRole('checkbox', { name: /Tecnici/ })).toBeDisabled()
-    await dialog.getByRole('button', { name: 'Statistiche' }).click()
+    await expect(
+      dialog.getByRole('checkbox', { name: text('categories.analytics.title') }),
+    ).not.toBeChecked()
+    await expect(
+      dialog.getByRole('checkbox', { name: text('categories.necessary.title') }),
+    ).toBeDisabled()
+    await dialog.getByRole('button', { name: text('categories.analytics.title') }).click()
     await expect(dialog.getByRole('cell', { name: FIXTURE_COOKIE.name })).toBeVisible()
     await expect(dialog.getByRole('cell', { name: FIXTURE_COOKIE.purpose.it })).toBeVisible()
   })
@@ -236,7 +279,7 @@ test.describe('con cookie non tecnici', () => {
       await route.fulfill({ response })
     })
     await page.goto('/it/contatti', { waitUntil: 'commit' })
-    const name = page.locator('main').getByLabel('Nome')
+    const name = page.locator('#contact-form').getByLabel('Nome')
     await name.fill('Anna')
     await waitForHydration(page)
     await expect(banner(page)).toHaveCount(0)
@@ -266,7 +309,7 @@ test.describe('con cookie non tecnici', () => {
     await expect(name).toHaveValue(text)
 
     // Chi va a scegliere torna poi dov'era
-    await banner(page).getByRole('button', { name: 'Rifiuta tutti' }).click()
+    await bannerButton(page, 'reject').click()
     await expect(banner(page)).toBeHidden()
     await expect(name).toBeFocused()
   })
@@ -276,9 +319,9 @@ test.describe('con cookie non tecnici', () => {
     await waitForBanner(page)
     await expect(banner(page)).toBeFocused()
     // Il campo si usa dopo la comparsa del banner, che la libreria ricorda come punto a cui tornare
-    const email = page.locator('main').getByLabel('Email')
+    const email = page.locator('#contact-form').getByLabel('Email')
     await email.click()
-    await banner(page).getByRole('button', { name: 'Rifiuta tutti' }).focus()
+    await bannerButton(page, 'reject').focus()
     await page.keyboard.press('Enter')
     await expect(banner(page)).toBeHidden()
     await expect(email).toBeFocused()
@@ -307,7 +350,7 @@ test.describe('con cookie non tecnici', () => {
     await expect(banner(page)).toHaveCount(0)
     isBlocked = false
     await showPreferences(page)
-    await expect(page.getByRole('dialog', { name: 'Preferenze sui cookie' })).toBeVisible()
+    await expect(preferences(page)).toBeVisible()
   })
 
   test('revocare il consenso cancella i cookie della categoria', async ({
@@ -317,15 +360,15 @@ test.describe('con cookie non tecnici', () => {
   }) => {
     await page.goto('/it')
     const renewal = page.waitForResponse('**/api/consent')
-    await page.getByRole('button', { name: 'Accetta tutti' }).click()
+    await bannerButton(page, 'accept').click()
     await (await renewal).finished()
     await expect(banner(page)).toBeHidden()
     await context.addCookies([{ name: FIXTURE_COOKIE.example, value: '1', url: baseURL }])
     await showPreferences(page)
-    const dialog = page.getByRole('dialog', { name: 'Preferenze sui cookie' })
+    const dialog = preferences(page)
     // La pagina si ricarica per fermare gli script già attivi
     const reload = page.waitForEvent('load')
-    await dialog.getByRole('button', { name: 'Rifiuta tutti' }).click()
+    await dialog.getByRole('button', { name: text('banner.rejectAll') }).click()
     await reload
     const names = (await context.cookies()).map(({ name }) => name)
     expect(names).not.toContain(FIXTURE_COOKIE.example)
@@ -359,7 +402,7 @@ test.describe('"/" come file statico', () => {
     test.use({ javaScriptEnabled: false })
     test('porta alla lingua predefinita', async ({ page }) => {
       await page.goto('/')
-      await expect(page).toHaveURL('/it')
+      await expect(page).toHaveURL(`/${site.defaultLocale}`)
     })
   })
 })

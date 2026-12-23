@@ -6,7 +6,10 @@ import type { Page } from '@playwright/test'
 import { expect } from './fixtures.ts'
 
 interface NuxtWindow {
-  useNuxtApp?: () => { isHydrating?: boolean }
+  useNuxtApp?: () => {
+    isHydrating?: boolean
+    $router: { push: (path: string) => Promise<unknown> }
+  }
 }
 
 /**
@@ -21,4 +24,17 @@ export async function waitForHydration(page: Page): Promise<void> {
     .toBe(false)
   // onNuxtReady usa la stessa coda: chi si mette in fila adesso passa dopo
   await page.evaluate(() => new Promise<void>((resolve) => requestIdleCallback(() => resolve())))
+}
+
+/**
+ * Cambia pagina senza ricaricarla, come fa un link del sito. I link della homepage e del menu li decide
+ * ogni progetto: un test della base non può contare su uno in particolare.
+ */
+export async function navigate(page: Page, path: string): Promise<void> {
+  await waitForHydration(page)
+  await page.evaluate(
+    (target) => (window as unknown as NuxtWindow).useNuxtApp!().$router.push(target),
+    path,
+  )
+  await expect(page).toHaveURL(path)
 }
