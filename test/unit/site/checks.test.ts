@@ -33,23 +33,25 @@ describe('findConfigProblems', () => {
     expect(findConfigProblems({ ...config, security })).toHaveLength(1)
   })
 
+  // Dove si esegue codice il messaggio dice anche cosa è ammesso: chi lo legge deve sapere cosa scrivere
+  const ALLOWED = ": qui valgono solo 'self', 'none' e domini https:// per intero (docs/COOKIE.md)"
   it.each([
-    ['style-src', "'unsafe-inline'"],
-    ['style-src-elem', "'unsafe-inline'"],
-    ['default-src', "'unsafe-inline'"],
-    ['worker-src', "'unsafe-eval'"],
-    ['worker-src', 'blob:'],
-    ['script-src', 'blob:'],
-    ['script-src', 'data:'],
-    ['default-src', 'data:'],
-    ['child-src', 'blob:'],
-  ])('vieta in %s la fonte %s', (directive, source) => {
+    ['style-src', "'unsafe-inline'", ''],
+    ['style-src-elem', "'unsafe-inline'", ''],
+    ['default-src', "'unsafe-inline'", ALLOWED],
+    ['worker-src', "'unsafe-eval'", ALLOWED],
+    ['worker-src', 'blob:', ALLOWED],
+    ['script-src', 'blob:', ALLOWED],
+    ['script-src', 'data:', ALLOWED],
+    ['default-src', 'data:', ALLOWED],
+    ['child-src', 'blob:', ALLOWED],
+  ])('vieta in %s la fonte %s', (directive, source, hint) => {
     const security = {
       ...config.security,
       csp: { ...config.security.csp, [directive]: ["'self'", source] },
     }
     expect(findConfigProblems({ ...config, security })).toEqual([
-      `site/security.ts → ${directive}: ${source} non è ammesso`,
+      `site/security.ts → ${directive}: ${source} non è ammesso${hint}`,
     ])
   })
 

@@ -46,6 +46,14 @@ function isUnsafeCspSource(directive: string, source: string): boolean {
   return source === "'unsafe-eval'" || !/^[^\s;,]+$/.test(source)
 }
 
+/** Cosa scrivere al posto di una fonte rifiutata dove si esegue codice; altrove basta il rifiuto. */
+function hintFor(directive: string, source: string): string {
+  if (!CODE_DIRECTIVES.includes(directive)) return ''
+  return source.includes('*')
+    ? ': qui serve ogni dominio per intero, es. https://cdn.esempio.it'
+    : ": qui valgono solo 'self', 'none' e domini https:// per intero (docs/COOKIE.md)"
+}
+
 /** Fonti non ammesse in un gruppo di direttive; `where` dice dove sono scritte. */
 function cspSourceProblems(where: string, csp: Readonly<Record<string, readonly string[]>>) {
   return Object.entries(csp).flatMap(([directive, sources]) => {
@@ -57,13 +65,9 @@ function cspSourceProblems(where: string, csp: Readonly<Record<string, readonly 
     }
     return sources
       .filter((source) => isUnsafeCspSource(directive, source))
-      .map((source) => {
-        const hint =
-          CODE_DIRECTIVES.includes(directive) && source.includes('*')
-            ? ': qui serve ogni dominio per intero, es. https://cdn.esempio.it'
-            : ''
-        return `${where} → ${directive}: ${source} non è ammesso${hint}`
-      })
+      .map(
+        (source) => `${where} → ${directive}: ${source} non è ammesso${hintFor(directive, source)}`,
+      )
   })
 }
 
