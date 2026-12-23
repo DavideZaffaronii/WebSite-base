@@ -1,5 +1,7 @@
 /** Lo stesso build con `--env production`: gli agganci dei test e le comodità locali sono spenti. */
+import { readFileSync } from 'node:fs'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
+import { LOCAL_MEDIA_BASE, mediaKeys, type MediaManifest } from '../../../shared/site/media.ts'
 import { site } from '../../../site/site.ts'
 import { postJson } from '../support/contact.ts'
 import { CLOCK_HEADER, expect, test } from '../support/fixtures.ts'
@@ -45,8 +47,10 @@ test('orologio e guasti simulati non hanno effetto', async ({ request }) => {
 })
 
 test('le immagini locali non sono raggiungibili', async ({ request }) => {
-  const html = await (await request.get(`${localUrl(ports.main)}/it`)).text()
-  const image = /\/_media\/img\/[^\s"]+\/320\.avif/.exec(html)![0]
-  expect((await request.get(`${localUrl(ports.main)}${image}`)).status()).toBe(200)
-  expect((await request.get(`${base}${image}`)).status()).toBe(404)
+  const media = JSON.parse(readFileSync('site/media.json', 'utf8')) as MediaManifest
+  const [first] = Object.entries(media)
+  test.skip(!first, 'il progetto non ha immagini')
+  const path = `${LOCAL_MEDIA_BASE}/${mediaKeys(...first!)[0]!.key}`
+  expect((await request.get(`${localUrl(ports.main)}${path}`)).status()).toBe(200)
+  expect((await request.get(`${base}${path}`)).status()).toBe(404)
 })

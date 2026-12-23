@@ -9,7 +9,9 @@ test('nei log dei Worker non ci sono IP, email né contenuti', () => {
   for (const name of ['main', 'variant', 'production']) {
     const log = readLog(name)
     expect(log).not.toMatch(/2001:db8|198\.51\.100|posta\.test|senza-posta|inesistente\.test/)
-    expect(log).not.toMatch(/Anna|preventivo|Occulta|valore-finto/)
+    // Il percorso visitato, che scrive Wrangler, non conta: un progetto può avere /it/preventivo
+    const withoutPaths = log.replace(/(\[wrangler:info\] [A-Z]+ )\/[^\s?]*/g, '$1')
+    expect(withoutPaths).not.toMatch(/Anna|preventivo|Occulta|valore-finto/)
   }
   const events = parseLogLines(readLog('main'))
   const reasons = new Set(events.map(({ reason }) => reason))
@@ -24,7 +26,10 @@ test('nei log dei Worker non ci sono IP, email né contenuti', () => {
   }
   // Guasti che nessun test ha simulato: un controllo saltato in silenzio falserebbe gli altri esiti
   expect(events.filter(({ event }) => event === 'dns_check_error')).toEqual([])
-  expect(events.filter(({ event }) => event === 'quota_store_error')).toHaveLength(2)
+  // I due di abuse.spec.ts sul form di contatto. Un endpoint del progetto ha i suoi, con il suo scopo
+  expect(
+    events.filter(({ event, purpose }) => event === 'quota_store_error' && purpose === 'contact'),
+  ).toHaveLength(2)
   for (const { ip } of events) if (ip) expect(ip).toMatch(/^[0-9a-f]{16}$/)
 })
 
