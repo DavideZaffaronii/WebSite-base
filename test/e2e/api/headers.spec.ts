@@ -128,10 +128,34 @@ test('cache: lunga per i file con hash, mai per API ed errori', async ({ request
     expect(response.status()).toBe(200)
     expect(response.headers()['cache-control']).toMatch(/immutable/)
   }
-  expect((await request.get('/_nuxt/inesistente.js')).headers()['cache-control']).toBe('no-store')
   expect((await request.get('/api/inesistente')).headers()['cache-control']).toBe('no-store')
   const api = await postJson(request, '/api/challenge', { purpose: 'contact' })
   expect(api.headers()['cache-control']).toBe('no-store')
+})
+
+test('un errore non resta mai in cache, in qualunque forma sia scritto l’indirizzo', async ({
+  request,
+}) => {
+  const html = await (await request.get(STATIC_PAGE)).text()
+  const asset = /\/_nuxt\/[\w-]+\.js/.exec(html)![0]
+  const missing = [
+    ...['/_nuxt', '/_nuxt/', '/_nuxt//', '//_nuxt/', '/%5Fnuxt/', '/_NUXT/a.js'],
+    ...['/_nuxt/builds', '/_nuxt/builds/', '/_nuxt/builds/meta/', '/_nuxt/fonts/'],
+    ...['js', 'css', 'json', 'woff2', 'html'].map((type) => `/_nuxt/inesistente.${type}`),
+    ...['/_nuxt/inesistente', '/_nuxt/inesistente.js/', '/_nuxt/inesistente.js?a=1'],
+    ...['/_nuxt/%ff', '/_nuxt/a%2Fb.js', '/%5Fnuxt/a.js', '/_nuxt%2Fa.js', `${asset}/`],
+    ...['/it/inesistente', '/_i18n/x/zz/messages.json', '/_media/inesistente'],
+  ]
+  for (const path of missing) {
+    for (const mode of ['no-cors', 'navigate']) {
+      // L'indirizzo intero: senza, Playwright leggerebbe "//_nuxt/" come un altro server
+      const response = await request.get(`${localUrl(ports.main)}${path}`, {
+        headers: { 'Sec-Fetch-Mode': mode },
+      })
+      expect(response.status(), path).toBe(404)
+      expect(response.headers()['cache-control'], `${path} (${mode})`).toBe('no-store')
+    }
+  }
 })
 
 test('sitemap multilingua e robots', async ({ request }) => {

@@ -167,8 +167,11 @@ describe('intestazioni finali del Worker', () => {
 
   it('non lascia in cache un file mancante', () => {
     const cached = { 'Cache-Control': 'public, max-age=31536000, immutable' }
-    const missing = finalizeResponse('/_nuxt/a.js', html(cached, 404), 'production')
-    expect(missing.headers.get('Cache-Control')).toBe('no-store')
+    // Come le scrive normalizePathname: la cartella `/_nuxt/` arriva senza barra finale
+    for (const path of ['/_nuxt/a.js', '/_nuxt', '/it/pagina']) {
+      const missing = finalizeResponse(path, html(cached, 404), 'production')
+      expect(missing.headers.get('Cache-Control'), path).toBe('no-store')
+    }
     const found = finalizeResponse('/_nuxt/a.js', html(cached), 'production')
     expect(found.headers.get('Cache-Control')).toBe(cached['Cache-Control'])
   })
