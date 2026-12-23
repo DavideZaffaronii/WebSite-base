@@ -3,6 +3,7 @@ import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { LOCAL_MEDIA_BASE, mediaKeys, type MediaManifest } from '../../../shared/site/media.ts'
 import { security } from '../../../site/security.ts'
 import { site } from '../../../site/site.ts'
+import { FIXTURE_SERVICE } from '../../fixtures/site-variant/names.ts'
 import { expect, test } from '../support/fixtures.ts'
 import { postJson } from '../support/contact.ts'
 import { readSitemaps } from '../support/sitemap.ts'
@@ -159,7 +160,7 @@ test.describe('origine e CSP con servizi esterni dichiarati', () => {
   test('la CSP si estende da sola con i domini in site/site.ts', async ({ request }) => {
     for (const path of [STATIC_PAGE, WORKER_PAGE]) {
       const headers = (await request.get(`${localUrl(ports.variant)}${path}`)).headers()
-      expect(parseCsp(headers[CSP])['script-src']).toEqual(["'self'", 'https://stats.example'])
+      expect(parseCsp(headers[CSP])['script-src']).toEqual(["'self'", FIXTURE_SERVICE.origin])
     }
   })
 })

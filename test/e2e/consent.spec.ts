@@ -3,6 +3,7 @@ import { categoriesNeedingConsent, isRegisteredCookie } from '../../shared/site/
 import { localUrl, ports } from '../../scripts/lib/e2e-ports.ts'
 import { cookies as registry } from '../../site/cookies.ts'
 import { cookies as variantRegistry } from '../fixtures/site-variant/cookies.ts'
+import { FIXTURE_COOKIE } from '../fixtures/site-variant/names.ts'
 import { expect, randomEmail, test } from './support/fixtures.ts'
 import { waitForHydration } from './support/page.ts'
 
@@ -183,8 +184,8 @@ test.describe('con cookie non tecnici', () => {
     await expect(dialog.getByRole('checkbox', { name: 'Statistiche' })).not.toBeChecked()
     await expect(dialog.getByRole('checkbox', { name: /Tecnici/ })).toBeDisabled()
     await dialog.getByRole('button', { name: 'Statistiche' }).click()
-    await expect(dialog.getByRole('cell', { name: '_stats_*' })).toBeVisible()
-    await expect(dialog.getByRole('cell', { name: 'Conta le visite.' })).toBeVisible()
+    await expect(dialog.getByRole('cell', { name: FIXTURE_COOKIE.name })).toBeVisible()
+    await expect(dialog.getByRole('cell', { name: FIXTURE_COOKIE.purpose.it })).toBeVisible()
   })
 
   test('il banner non nasconde l’elemento attivo a chi usa la tastiera', async ({ page }) => {
@@ -239,7 +240,7 @@ test.describe('con cookie non tecnici', () => {
     await page.getByRole('button', { name: 'Accetta tutti' }).click()
     await (await renewal).finished()
     await expect(banner(page)).toBeHidden()
-    await context.addCookies([{ name: '_stats_visita', value: '1', url: baseURL }])
+    await context.addCookies([{ name: FIXTURE_COOKIE.example, value: '1', url: baseURL }])
     await showPreferences(page)
     const dialog = page.getByRole('dialog', { name: 'Preferenze sui cookie' })
     // La pagina si ricarica per fermare gli script già attivi
@@ -247,7 +248,7 @@ test.describe('con cookie non tecnici', () => {
     await dialog.getByRole('button', { name: 'Rifiuta tutti' }).click()
     await reload
     const names = (await context.cookies()).map(({ name }) => name)
-    expect(names).not.toContain('_stats_visita')
+    expect(names).not.toContain(FIXTURE_COOKIE.example)
     expect(JSON.parse(decodeURIComponent((await consentCookie(page))!.value))).toMatchObject({
       categories: ['necessary'],
     })

@@ -1,14 +1,30 @@
 import { limits as base } from '../../../site/limits.ts'
 import { defineLimits } from '../../../shared/site/limits-schema.ts'
+import { withinCap } from '../within-cap.ts'
+
+const DAY = 86_400
+const DAILY_CAP = 5
 
 export const limits = defineLimits({
   ...base,
+  quotas: {
+    ...base.quotas,
+    // Nel test della risposta automatica lo stesso indirizzo scrive due volte: con i valori del
+    // progetto il secondo invio potrebbe essere rifiutato, o ricevere un'altra risposta automatica
+    contactPerSender: { windows: [{ limit: 3, seconds: DAY }] },
+    autoReplyPerRecipient: { windows: [{ limit: 1, seconds: DAY }] },
+  },
   email: {
     ...base.email,
-    dailyCap: 5,
+    dailyCap: DAILY_CAP,
     // 4 e non meno: nel test della risposta automatica il secondo invio deve fermarsi per il limite
     // per destinatario, non perché le automatiche hanno finito il loro spazio
-    ceilings: { ...base.email.ceilings, security: 5, notification: 5, autoReply: 4 },
+    ceilings: {
+      ...withinCap(base.email.ceilings, DAILY_CAP),
+      security: DAILY_CAP,
+      notification: DAILY_CAP,
+      autoReply: 4,
+    },
     timeoutMs: 1500,
   },
   // Acceso solo qui: il build normale prova che a funzione spenta l'elenco resta fuori dal Worker
