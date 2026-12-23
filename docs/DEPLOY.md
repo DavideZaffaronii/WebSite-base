@@ -307,4 +307,4 @@ Della base restano nella UE, per configurazione, le immagini (bucket R2) e i con
 
 ## Passi del progetto
 
-Nella base non ce ne sono. Le repo derivate aggiungono qui i propri: risorse da creare prima del deploy (database, altri bucket, code), attività pianificate, limiti del piano gratuito.
+Nella base non ce ne sono. Le repo derivate aggiungono qui i propri (database, altri bucket, attività pianificate).
