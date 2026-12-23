@@ -4,7 +4,12 @@ import { navigationsReachWorker } from '../../../scripts/lib/read-wrangler.ts'
 import { LOCAL_MEDIA_BASE, mediaKeys, type MediaManifest } from '../../../shared/site/media.ts'
 import { security } from '../../../site/security.ts'
 import { site } from '../../../site/site.ts'
-import { FIXTURE_PAGES, FIXTURE_SERVICE, INJECTED_CODE } from '../../fixtures/site-variant/names.ts'
+import {
+  FIXTURE_CACHE,
+  FIXTURE_PAGES,
+  FIXTURE_SERVICE,
+  INJECTED_CODE,
+} from '../../fixtures/site-variant/names.ts'
 import { site as variantSite } from '../../fixtures/site-variant/site.ts'
 import { CSP, expectDeclaredCsp, hashOf, parseCsp } from '../support/csp.ts'
 import { expect, test } from '../support/fixtures.ts'
@@ -174,6 +179,27 @@ for (const [name, output, fixtures] of [
     expect(await cacheOf('/', isWorkerRoot ? 302 : 200)).toEqual(isWorkerRoot ? rendered : statik)
   })
 }
+
+test('cache: una route può dichiarare la propria, e il predefinito vale solo per le pagine', async ({
+  request,
+}) => {
+  const get = (path: string) =>
+    request.get(`${localUrl(ports.variant)}${path}`, { maxRedirects: 0 })
+  const cacheOf = async (path: string, status: number) => {
+    const response = await get(path)
+    expect(response.status(), path).toBe(status)
+    return response.headers()['cache-control']
+  }
+  const { page, moved, movedCached, file, declared } = FIXTURE_CACHE
+  expect(await cacheOf(page, 200)).toBe(declared)
+  expect(await cacheOf(movedCached, 301)).toBe(declared)
+  // Senza dichiarazione: stessa pagina in un'altra lingua, stesso redirect
+  expect(await cacheOf(page.replace('/en/', '/it/'), 200)).toBe('no-store')
+  expect(await cacheOf(moved, 301)).toBe('no-store')
+  // Non è una pagina: decide chi la genera. Le altre intestazioni della base ci sono comunque
+  expect(await cacheOf(file, 200)).toBeUndefined()
+  expect((await get(file)).headers()['x-content-type-options']).toBe('nosniff')
+})
 
 test('un errore non resta mai in cache, in qualunque forma sia scritto l’indirizzo', async ({
   request,

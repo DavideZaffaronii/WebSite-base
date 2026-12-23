@@ -30,5 +30,16 @@ export const FIXTURE_PAGES = {
 /** Regola `swr` su un indirizzo che non esiste: serve solo a guardare cosa finisce nel pacchetto */
 export const FIXTURE_CACHED = '/it/e2e-fixture-cached'
 
+/** Risposte del Worker con e senza un `Cache-Control` dichiarato: esempi di docs/BASE-COMUNE.md */
+export const FIXTURE_CACHE = {
+  /** Pagina di prova dichiarata uguale per tutti */
+  page: `/en/${FIXTURE_PAGES.spa}`,
+  moved: '/it/e2e-fixture-moved',
+  movedCached: '/it/e2e-fixture-moved-cached',
+  /** Una risposta che non è una pagina, fuori da `/api/` */
+  file: '/e2e-fixture-file.txt',
+  declared: 'public, max-age=300',
+} as const
+
 /** Percorso con un limite di raffiche sulle letture. Non esiste: finché il limite non scatta è un 404 */
 export const FIXTURE_READS = '/api/e2e-fixture-reads'
