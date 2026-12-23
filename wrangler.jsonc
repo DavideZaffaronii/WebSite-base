@@ -5,8 +5,8 @@
   // Primo livello = SOLO sviluppo locale (yarn dev, yarn preview, test). Per pubblicare serve
   // sempre `--env production` o `--env preview`: docs/DEPLOY.md.
   //
-  // vars, secrets, durable_objects, r2_buckets e ratelimits NON si ereditano tra ambienti:
-  // ogni aggiunta va ripetuta in tutti e tre i blocchi.
+  // vars, secrets e i binding (durable_objects, r2_buckets, ratelimits, d1_databases…) NON si
+  // ereditano tra ambienti: ogni aggiunta va ripetuta in tutti i blocchi.
   //
   // `namespace_id` di ratelimits: un numero a scelta, ma UNICO in tutto l'account Cloudflare. Due siti
   // con lo stesso numero condividerebbero i contatori. Un progetto nuovo parte con quelli del

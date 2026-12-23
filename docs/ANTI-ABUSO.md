@@ -4,7 +4,7 @@ Ogni endpoint che invia email, crea qualcosa o può essere preso di mira dai bot
 
 ## I livelli
 
-Dal più economico al più costoso. Se uno blocca la richiesta, i successivi non partono.
+Dal più economico al più costoso. Se uno blocca la richiesta, i successivi non partono. I numeri di questa pagina sono quelli della base: in un progetto valgono quelli in `site/limits.ts`.
 
 | #   | Controllo                                                                                                                                                                         | Dove                            | Risposta                                 |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------- |
@@ -172,7 +172,7 @@ Un webhook non ha un'origine del sito né ALTCHA. L'esenzione va dichiarata, con
 },
 ```
 
-Restano validi raffiche, dimensione massima e quota per IP. Un servizio esterno chiama sempre dagli stessi pochi indirizzi: se 20 richieste al minuto non bastano, aggiungi un binding a `ratelimits` in `wrangler.jsonc` (in ogni ambiente) e indicalo qui con `burstBinding: 'WEBHOOK_LIMITER'`. L'endpoint deve verificare **per prima cosa** il segreto, letto da un'intestazione (mai dall'indirizzo) e confrontato in tempo costante.
+Restano validi raffiche, dimensione massima e quota per IP. Un servizio esterno chiama sempre dagli stessi pochi indirizzi: se 20 richieste al minuto non bastano, aggiungi un binding a `ratelimits` in `wrangler.jsonc` (in ogni ambiente, ognuno con [il suo `namespace_id`](DEPLOY.md#scegliere-i-namespace_id)) e indicalo qui con `burstBinding: 'WEBHOOK_LIMITER'`. L'endpoint deve verificare **per prima cosa** il segreto, letto da un'intestazione (mai dall'indirizzo) e confrontato in tempo costante.
 
 ## Registrare eventi del progetto
 

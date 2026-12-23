@@ -212,7 +212,7 @@ Nitro 2, usato da Nuxt 4, non ha un modo ufficiale per esportare una classe Dura
 
 ### Dati dei contatori nella UE
 
-I Durable Object si creano con giurisdizione UE (`quotaStore.jurisdiction: 'eu'` in `site/limits.ts`). In locale non è supportata: `workerd` risponde `Jurisdiction restrictions are not implemented in workerd.`, perciò con `APP_ENV=development` si salta. Di conseguenza **il primo vero collaudo è l'invio di prova dopo il deploy**: cosa fare se non funziona è in [DEPLOY.md](DEPLOY.md#9-invio-di-prova).
+Il Durable Object dei contatori si crea con giurisdizione UE (`quotaStore.jurisdiction: 'eu'` in `site/limits.ts`); quelli del progetto devono chiederla nel proprio codice. In locale non è supportata: `workerd` risponde `Jurisdiction restrictions are not implemented in workerd.`, perciò con `APP_ENV=development` si salta. Di conseguenza **il primo vero collaudo è l'invio di prova dopo il deploy**: cosa fare se non funziona è in [DEPLOY.md](DEPLOY.md#9-invio-di-prova).
 
 > **Non verificato sul servizio reale.** I test provano, con un Durable Object finto, che fuori dal locale il codice chieda sempre la giurisdizione UE e che un suo errore fermi la richiesta con `503`, senza ripieghi. Che Cloudflare la accetti per questo Worker e questo piano **non è stato provato**: lo dirà il primo invio di prova.
 
@@ -222,7 +222,7 @@ La configurazione che Nitro sa generare non ammette ambienti (`--env production`
 
 ### `resolutions` in `package.json`
 
-Forzano la versione di una dipendenza indiretta. Ognuna va giustificata qui e tolta appena possibile.
+Forzano la versione di una dipendenza indiretta. Ognuna va giustificata e tolta appena possibile: quelle della base qui, quelle di un progetto in [DIPENDENZE-PROGETTO.md](DIPENDENZE-PROGETTO.md).
 
 | Voce                           | Motivo                                                                                                                                                                                                                                                                        | Quando toglierla                                                                                          |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -234,7 +234,7 @@ Forzano la versione di una dipendenza indiretta. Ognuna va giustificata qui e to
 
 ### Nessuno script di installazione
 
-`enableScripts: false` in `.yarnrc.yml`: nessun pacchetto esegue codice durante `yarn install`. Quelli che ne avrebbero uno sono in `dependenciesMeta` con `built: false` e funzionano comunque. Per abilitarne uno: `built: true`, scrivendo qui il motivo. Inoltre `npmMinimalAgeGate: 3d` rifiuta le versioni pubblicate da meno di tre giorni.
+`enableScripts: false` in `.yarnrc.yml`: nessun pacchetto esegue codice durante `yarn install`. Quelli che ne avrebbero uno sono in `dependenciesMeta` con `built: false` e funzionano comunque. Per abilitarne uno: `built: true`, scrivendo il motivo (qui, o in [DIPENDENZE-PROGETTO.md](DIPENDENZE-PROGETTO.md) se serve a un progetto). Inoltre `npmMinimalAgeGate: 3d` rifiuta le versioni pubblicate da meno di tre giorni.
 
 ## Dipendenze e licenze
 

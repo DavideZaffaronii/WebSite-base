@@ -88,13 +88,15 @@ export CLOUDFLARE_ACCOUNT_ID=<Account ID>
 
 R2 va attivato una volta per account: dashboard → **R2 object storage**. Cloudflare chiede un metodo di pagamento anche per restare nella quota gratuita.
 
-Bucket con dati nella UE. La giurisdizione si sceglie **solo alla creazione**; il nome è quello scritto in `wrangler.jsonc`:
+Ogni bucket elencato in `r2_buckets`, blocco `production` di `wrangler.jsonc`, va creato con il nome scritto lì (`bucket_name`). Quello delle immagini è il binding `MEDIA`, ed è l'unico della base. I dati stanno nella UE, e la giurisdizione si sceglie **solo alla creazione**:
 
 ```sh
 npx wrangler r2 bucket create <nome-bucket> --jurisdiction eu
 ```
 
-Poi il dominio pubblico e le credenziali per pubblicare: [IMMAGINI.md](IMMAGINI.md#preparare-la-produzione).
+Se il progetto ha altri bucket, ripeti il comando per ognuno, con la giurisdizione scritta accanto al nome (nessuna opzione se non c'è). Database, code e ogni altra risorsa del progetto si creano ora: [Passi del progetto](#passi-del-progetto).
+
+Solo per il bucket delle immagini servono poi il dominio pubblico e le credenziali per pubblicare: [IMMAGINI.md](IMMAGINI.md#preparare-la-produzione).
 
 ## 5. Pubblicare le immagini
 
@@ -109,7 +111,7 @@ Va fatto **prima** del deploy a ogni aggiunta: il sito cerca subito le immagini 
 
 ## 6. Segreti di produzione
 
-I comandi, da eseguire nella cartella del progetto, sono in [SEGRETI.md](SEGRETI.md#inserire-i-segreti-in-produzione). Quelli della base sono `ALTCHA_HMAC_KEY`, `LOG_HMAC_KEY` e `BREVO_API_KEY`; un progetto può averne altri. Per `BREVO_API_KEY` serve prima [configurare Brevo](FORM-CONTATTO.md#configurare-brevo).
+Vanno inseriti **tutti quelli elencati in `secrets.required`**, blocco `production` di `wrangler.jsonc`: nella base `ALTCHA_HMAC_KEY`, `LOG_HMAC_KEY` e `BREVO_API_KEY`, più quelli del progetto. I comandi, da eseguire nella cartella del progetto, sono in [SEGRETI.md](SEGRETI.md#inserire-i-segreti-in-produzione). Per `BREVO_API_KEY` serve prima [configurare Brevo](FORM-CONTATTO.md#configurare-brevo).
 
 Al primo comando il Worker non esiste ancora: Wrangler ne crea uno vuoto con il nome giusto e ci mette il segreto. Con la pipe (`openssl … | …`) lo fa senza chiedere conferma.
 
@@ -119,7 +121,7 @@ Alla fine controlla che ci siano tutti:
 npx wrangler secret list --env production
 ```
 
-Mostra solo i nomi, mai i valori: devono esserci tutti quelli in `secrets.required`, blocco `production` di `wrangler.jsonc`.
+Mostra solo i nomi, mai i valori: confrontali con `secrets.required`.
 
 > Se al deploy Wrangler rispondesse che il Worker non esiste e che i segreti non si possono impostare prima, il messaggio propone `--secrets-file`. È un'alternativa valida, ma il file conterrebbe segreti in chiaro: va creato fuori dalla repo e cancellato subito dopo.
 
@@ -157,8 +159,8 @@ Il divieto riguarda il Worker del sito. Un progetto può tenere in `scripts/` un
 In un solo passaggio Cloudflare:
 
 - carica il Worker e i file statici;
-- crea l'archivio dei contatori (il Durable Object `Limiter`, blocco `exports`): non c'è nulla da creare a mano;
-- collega il limite delle raffiche (`ratelimits`) e il bucket;
+- crea gli archivi dei Durable Object elencati in `exports` (nella base `Limiter`, quello dei contatori): non c'è nulla da creare a mano;
+- collega tutto ciò che il blocco `production` elenca: limiti delle raffiche (`ratelimits`), bucket e le altre risorse del progetto;
 - collega il dominio in `routes`: crea da solo il record DNS e il certificato. Non deve già esistere un record CNAME con lo stesso nome: se c'è, eliminalo prima.
 
 Dopo il primo deploy il blocco `exports` non si può più sostituire con il vecchio `migrations`.
@@ -224,13 +226,13 @@ yarn deploy
 
 ## Ambiente di anteprima (facoltativo)
 
-È un secondo Worker, con bucket, segreti e contatori propri. Serve a mostrare modifiche prima di pubblicarle; le pagine dicono ai motori di ricerca di non indicizzarle.
+È un secondo Worker, con risorse proprie: bucket, segreti, contatori e tutto ciò che il blocco `preview` di `wrangler.jsonc` elenca. Serve a mostrare modifiche prima di pubblicarle; le pagine dicono ai motori di ricerca di non indicizzarle.
 
-1. Crea il bucket `…-preview` (passo 4) e inserisci tutti i [segreti](#6-segreti-di-produzione) con `--env preview`, con valori nuovi.
+1. Crea i bucket e le altre risorse del blocco `preview` (passo 4: di norma il nome finisce con `-preview`) e inserisci tutti i [segreti](#6-segreti-di-produzione) con `--env preview`, con valori nuovi.
 2. `yarn deploy --env preview`. Vale lo stesso controllo della produzione: anche l'anteprima è su Internet, invia email vere e raccoglie i dati di chi scrive, quindi servono dati aziendali e pagine legali veri. Un sito ancora con i dati di esempio si mostra in locale, con `yarn preview`.
 3. L'indirizzo è `https://<nome>-preview.<account>.workers.dev`. **Il form funziona solo con un dominio proprio**: indicalo in `previewDomain` (`site/site.ts`) e nelle `routes` del blocco `preview`, perché le richieste da `workers.dev` vengono rifiutate.
 
-Le immagini arrivano comunque da `mediaDomain`, cioè dal bucket di produzione. Le email partono davvero: usa un destinatario di prova.
+Le immagini arrivano comunque da `mediaDomain`, cioè dal bucket delle immagini di produzione. Le email partono davvero: usa un destinatario di prova.
 
 ## Deploy da GitHub Actions (facoltativo)
 
@@ -276,7 +278,7 @@ Si pubblica in due modi: **dal terminale** con `yarn deploy`, oppure da [GitHub 
 
 ## Limiti del piano gratuito
 
-Valori letti sulla documentazione Cloudflare a dicembre 2026. Quelli giornalieri si azzerano a mezzanotte UTC e sono condivisi da tutti i progetti dell'account.
+Valori letti sulla documentazione Cloudflare a dicembre 2026. Quelli giornalieri si azzerano a mezzanotte UTC e sono condivisi da tutti i progetti dell'account. La tabella riguarda i servizi usati dalla base: se il progetto ne aggiunge altri, i loro limiti vanno in [Passi del progetto](#passi-del-progetto).
 
 | Risorsa                     | Limite gratuito                                                         | Se si supera                                                           |
 | --------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -289,7 +291,7 @@ Valori letti sulla documentazione Cloudflare a dicembre 2026. Quelli giornalieri
 | Regole WAF di rate limiting | 1                                                                       | —                                                                      |
 
 - **Rate Limiting binding**: la documentazione non dichiara né un costo né la disponibilità sul piano gratuito. Se il deploy lo rifiutasse, segnalalo prima di toglierlo: è il primo filtro contro le raffiche.
-- **Consumo del form**: ogni apertura del form usa 1 richiesta al Worker e 2 al Durable Object; ogni invio 1 richiesta e di norma 4 al Durable Object, 6 con la risposta automatica (dettagli in [ANTI-ABUSO.md](ANTI-ABUSO.md#quanto-costa-un-invio)).
+- **Consumo del form di contatto**: ogni apertura del form usa 1 richiesta al Worker e 2 al Durable Object; ogni invio 1 richiesta e di norma 4 al Durable Object, 6 con la risposta automatica (dettagli in [ANTI-ABUSO.md](ANTI-ABUSO.md#quanto-costa-un-invio)).
 - Per R2 imposta un avviso di consumo: dashboard → Notifications → Add → Usage Based Billing.
 
 ## Privacy
@@ -301,8 +303,8 @@ Cloudflare è un fornitore statunitense che tratta dati per conto del titolare (
 
 Per il trasferimento negli USA Cloudflare dichiara l'adesione al **Data Privacy Framework** e, in subordine, le clausole contrattuali standard. `[DA VERIFICARE]` La validità del Data Privacy Framework è oggetto di un ricorso davanti alla Corte di giustizia UE (causa **C-703/25 P**), ancora pendente a dicembre 2026: controlla lo stato della causa e l'[elenco degli aderenti](https://www.dataprivacyframework.org/list) prima di andare online.
 
-Restano nella UE, per configurazione, le immagini (bucket R2) e i contatori anti-abuso (Durable Object). Le richieste passano invece dal data center Cloudflare più vicino a chi visita.
+Della base restano nella UE, per configurazione, le immagini (bucket R2) e i contatori anti-abuso (Durable Object). Per ogni altro archivio del progetto la zona va scelta quando lo crei, e scritta nell'informativa. Le richieste passano invece dal data center Cloudflare più vicino a chi visita.
 
 ## Passi del progetto
 
-Nella base non ce ne sono. Le repo derivate aggiungono qui i propri (database, altri bucket, attività pianificate).
+Nella base non ce ne sono. Le repo derivate aggiungono qui i propri: risorse da creare prima del deploy (database, altri bucket, code), attività pianificate, limiti del piano gratuito.

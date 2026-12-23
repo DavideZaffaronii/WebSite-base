@@ -1,5 +1,7 @@
 ## A chi comunichiamo i dati
 
+<!-- NOTA: Cloudflare e Brevo sono descritti per ciò che fanno nella base. Se il progetto li usa anche per altro (dati degli account, file caricati, email di accesso), completa la colonna del servizio. I fornitori in più stanno nei file `62-recipients-…`. -->
+
 Non vendiamo i tuoi dati e non li diffondiamo. Li trattano, per nostro conto e secondo le nostre istruzioni, questi fornitori nominati responsabili del trattamento (art. 28 GDPR):
 
 | Fornitore                                                   | Servizio                                                  | Sede                             |

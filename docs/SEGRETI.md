@@ -8,13 +8,15 @@ Un segreto è un valore che dà accesso a qualcosa: chiavi API, token, password,
 2. In locale stanno in `.dev.vars` (letto dal Worker) e `.env` (letto dagli script). Git ignora entrambi: nella repo ci sono solo `.dev.vars.example` e `.env.example`, senza valori.
 3. In produzione si inseriscono con `wrangler secret put`, **sempre con `--env`**. Senza, il segreto finirebbe sul Worker sbagliato.
 4. Valori **diversi per ogni ambiente**.
-5. Gli originali si conservano in un password manager, ad esempio [Bitwarden](https://bitwarden.com) (open source, gratuito). Le chiavi generate con i comandi qui sotto non serve conservarle: si rigenerano.
+5. Gli originali si conservano in un password manager, ad esempio [Bitwarden](https://bitwarden.com) (open source, gratuito). `ALTCHA_HMAC_KEY` e `LOG_HMAC_KEY` non serve conservarle: si rigenerano. Una chiave del progetto che cifra dati da rileggere invece va conservata: senza, quei dati sono persi.
 6. Permessi minimi e, dove possibile, una scadenza.
 7. In CI solo tramite **GitHub Actions Secrets**, con permessi minimi e scadenza. Mai stamparne il valore, nemmeno trasformato (es. in base64), e mai elencare le variabili d'ambiente in un passo del workflow (`env`, `printenv`).
 
 **Per gli agenti AI:** non chiedere mai di incollare un segreto; non leggere, stampare o scrivere valori; quando ne serve uno, fermarsi e dare il comando con cui il titolare lo inserisce da solo; se se ne vede uno esposto, fermarsi e dirlo subito.
 
 ## Elenco
+
+Quelli usati dalla base. Quelli che aggiunge il progetto sono in fondo, in [Segreti del progetto](#segreti-del-progetto).
 
 | Segreto                                                                       | A cosa serve                                          | Dove si ottiene                                                          | In locale                                 | In produzione                         |
 | ----------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------- | ------------------------------------- |
@@ -28,7 +30,7 @@ Le credenziali R2 e il token di deploy sono due cose diverse: le prime vedono so
 
 ## Inserire i segreti in produzione
 
-Serve aver eseguito `npx wrangler login` ([DEPLOY.md](DEPLOY.md)).
+Serve aver eseguito `npx wrangler login` ([DEPLOY.md](DEPLOY.md)). Ne va inserito uno per ogni nome in `secrets.required`, blocco `production` di `wrangler.jsonc`. Qui sotto ci sono i comandi per quelli della base; per gli altri cambia solo il nome.
 
 Le chiavi generate passano direttamente dal generatore a Cloudflare, senza mai comparire sullo schermo:
 

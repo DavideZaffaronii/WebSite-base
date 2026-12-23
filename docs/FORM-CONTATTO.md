@@ -120,7 +120,7 @@ I testi della base parlano di un messaggio da inviare. Per averne altri scrivi i
 
 ## Configurare Brevo
 
-Serve solo per la produzione. Il piano gratuito permette 300 email al giorno; i dati sono trattati nella UE.
+Serve solo per il sito pubblicato (produzione e, se la usi, anteprima), non in locale. Il piano gratuito permette 300 email al giorno; i dati sono trattati nella UE.
 
 ### 1. Account
 

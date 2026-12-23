@@ -20,7 +20,7 @@ Valgono per persone e agenti AI, in questa repo e in quelle derivate. Cosa conti
 Regole complete e procedura in caso di esposizione: [docs/SEGRETI.md](docs/SEGRETI.md).
 
 - Mai un segreto in file committati, `wrangler.jsonc`, codice, log, test o **chat**.
-- In locale solo `.dev.vars`, generato da `yarn setup:dev`, e `.env`, creato a mano solo per pubblicare le immagini. Git li ignora entrambi. In produzione `wrangler secret put`, **sempre con `--env`**.
+- In locale solo `.dev.vars`, generato da `yarn setup:dev`, e `.env`, creato a mano da chi ne ha bisogno (nella base, per pubblicare le immagini). Git li ignora entrambi. In produzione `wrangler secret put`, **sempre con `--env`**.
 - Un agente non legge, non stampa e non chiede mai il valore di un segreto. Quando ne serve uno si ferma e dà il comando con cui il titolare lo inserisce da solo.
 - Un segreto nuovo si dichiara in `site/env.ts`, `wrangler.jsonc` e `docs/SEGRETI.md`. Sul server si legge con le funzioni di `server/utils/env.ts`, mai da `runtimeConfig.public`.
 - Se vedi un segreto esposto, fermati e dillo subito.
