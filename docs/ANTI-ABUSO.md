@@ -103,7 +103,7 @@ export default defineProtectedHandler({
 
 Nel browser: `const { prepare, getProof, reset } = useAltcha('register')`.
 
-**3. Test**: almeno "il limite scatta al numero giusto" e "senza ALTCHA viene rifiutato". Esempi in `test/unit/contact/contact-endpoint.test.ts`.
+**3. Test**: almeno "il limite scatta al numero giusto" e "senza ALTCHA viene rifiutato". Esempi in `test/unit/contact/contact-endpoint.test.ts`. Che una richiesta malformata non provochi un errore del server lo prova già `test/e2e/api/malformed.spec.ts`, su ogni route `/api/` trovata nel build; se l'endpoint è dietro un accesso, dagli una sessione con `apiProbe` in `test/e2e/project-setup.ts`.
 
 ### Form classici e altri formati
 
