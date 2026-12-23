@@ -2,6 +2,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import handler from '../../../server/api/contact.post.ts'
 import { contactClient, fakeNetwork } from '../../helpers/contact.ts'
 import { company, limits, site } from '../../helpers/site-server.ts'
+import { openDevQuotas } from '../../../server/utils/abuse/dev-quotas.ts'
+import type { OpenQuotaObject, QuotaObject } from '../../../server/utils/abuse/quota-store.ts'
 import { fakeNamespace } from '../../helpers/worker.ts'
 
 const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
@@ -315,6 +317,33 @@ describe('avviso al titolare quando le email si fermano', () => {
     // Ora il tetto globale è finito: parte il suo avviso, l'unica email oltre il tetto
     for (const minutes of [2, 3, 30]) expect(await send(minutes)).toMatchObject(UNAVAILABLE)
     expect(alerts()).toEqual([CLASS_ALERT, GLOBAL_ALERT])
+  })
+
+  it('se intanto finisce il tetto globale parte il suo avviso, non quello della classe', async () => {
+    setCaps(2, 1)
+    // Tra il rifiuto della notifica e il suo avviso un'altra email, es. di sicurezza, prende l'ultimo
+    // posto: qui lo fa il contatore stesso, subito prima che l'avviso chieda il suo
+    let cap: QuotaObject | undefined
+    const open: OpenQuotaObject = async (name) => {
+      const quotas = await openDevQuotas(name)
+      return {
+        ...quotas,
+        consume: async (bucket, windows, now) => {
+          if (bucket === 'emails') cap = quotas
+          if (bucket === 'class:notification') {
+            await cap!.consume('emails', [{ limit: 2, seconds: DAY / 1000 }], now)
+          }
+          return quotas.consume(bucket, windows, now)
+        },
+      }
+    }
+    const { submit } = contactClient(handler, { LIMITER: fakeNamespace(open).namespace })
+    expect(await submit({ contact: { email: 'a@posta.test' } })).toMatchObject(OK)
+    expect(await submit({ contact: { email: 'b@posta.test' } })).toMatchObject(UNAVAILABLE)
+    // Quello della classe sarebbe la seconda email oltre il tetto
+    expect(alerts()).toEqual([GLOBAL_ALERT])
+    expect(await submit({ contact: { email: 'c@posta.test' } })).toMatchObject(UNAVAILABLE)
+    expect(alerts()).toEqual([GLOBAL_ALERT])
   })
 
   it.each([
