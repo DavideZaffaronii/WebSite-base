@@ -43,6 +43,7 @@ export default defineNuxtModule({
     for (const { path, rules } of PAGES) {
       for (const locale of site.locales) extendRouteRules(`/${locale}/${path}`, rules)
     }
-    extendRouteRules(FIXTURE_CACHED, { swr: 60 })
+    // `robots: false` la tiene fuori dalla sitemap, che altrimenti elencherebbe un indirizzo inesistente
+    extendRouteRules(FIXTURE_CACHED, { swr: 60, robots: false })
   },
 })
