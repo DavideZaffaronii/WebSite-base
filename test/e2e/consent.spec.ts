@@ -374,6 +374,32 @@ test.describe('con cookie non tecnici', () => {
     })
   }
 
+  test('la finestra delle preferenze trattiene il focus e con Esc lo restituisce', async ({
+    page,
+  }) => {
+    await page.goto('/it/contatti')
+    await waitForBanner(page)
+    await bannerButton(page, 'manage').focus()
+    await page.keyboard.press('Enter')
+    const dialog = preferences(page)
+    await expect(dialog).toBeVisible()
+    // La libreria ci porta il focus poco dopo averla mostrata
+    await expect(dialog.locator(':focus')).toHaveCount(1)
+    const stops = await dialog.locator('a[href], button, input').count()
+    expect(stops).toBeGreaterThan(3)
+    for (const key of ['Tab', 'Shift+Tab']) {
+      // Più di un giro completo: è una finestra modale, il focus non deve uscirne
+      for (let index = 0; index < stops + 2; index++) {
+        await page.keyboard.press(key)
+        await expect(dialog.locator(':focus'), `${key} ${index}`).toHaveCount(1)
+      }
+    }
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(bannerButton(page, 'manage')).toBeFocused()
+    await expect(banner(page)).toBeVisible()
+  })
+
   test('le preferenze si aprono anche se il banner non si era caricato', async ({ page }) => {
     let isBlocked = true
     let failures = 0
