@@ -51,8 +51,12 @@ git merge --no-commit base/main
 3. **`docs/legal-templates/`.** Riporta alla versione della base anche `README.md` e `{it,en}/cookie-policy.md`, con gli stessi due comandi. I template del progetto si elencano in fondo al README, sotto "Template del progetto"; i cookie vanno in `{it,en}/cookie-policy/`, un file per gruppo ([come](legal-templates/README.md#aggiungere-cookie-alla-cookie-policy)).
 4. **`nuxt.config.ts`.** Se il progetto aveva già una chiave `router`, uniscila a quella della base: git non segnala due chiavi uguali, ma `yarn typecheck` sì.
 5. **`wrangler.jsonc`, `namespace_id`.** Se il progetto ha ancora 1000, 1001 o 1002 in produzione o in anteprima, `yarn lint` ora si ferma: [scegline altri](DEPLOY.md#scegliere-i-namespace_id). Vale la pena cambiare anche 2000–2002 e 3000–3002, che questa guida proponeva come esempio: due progetti possono averli presi entrambi.
+6. **`site/security.ts` e `thirdPartyServices` in `site/site.ts`.** Dove la CSP lascia eseguire codice, `yarn lint` e il build ora accettano solo `'self'`, `'none'` e domini `https://` scritti per intero. Se il progetto aveva un jolly o `blob:` in `script-src` o `worker-src`: [cosa fare](COOKIE.md#un-servizio-che-chiede-un-jolly).
+7. **Test e2e del progetto che provocano apposta un errore del server.** `test/e2e/logs.spec.ts` ora fallisce per ogni riga `server_error` nei log dei Worker di prova. Quelle volute si dichiarano in `provokedServerErrors` di `test/e2e/project-setup.ts`, con Worker, percorso, tipo e numero, che il test fallito riporta. Le altre sono difetti da correggere.
 
 Poi `yarn install`, i controlli di sempre e `git commit`.
+
+Non serve altro, ma due doppioni si possono togliere: una copia di `withinOneWindow` nei test del progetto si importa ora da `test/e2e/support/limits.ts`, e un test proprio sulle richieste malformate alle route `/api/` lo sostituisce `test/e2e/api/malformed.spec.ts`, che con [`apiProbe`](#punti-di-estensione) arriva anche dietro un accesso.
 
 ## A chi appartiene ogni file
 
