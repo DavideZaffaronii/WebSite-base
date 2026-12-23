@@ -1,6 +1,9 @@
 import { defineConfig, devices } from '@playwright/test'
 import { localUrl, ports } from './scripts/lib/e2e-ports.ts'
 
+const VARIANT_TESTS =
+  /pages\.spec|campi non validi|adatta a tastiera|rete assente|rete caduta|il form non invia nulla/
+
 // Si esegue con `yarn test:e2e`, che avvia anche i server
 export default defineConfig({
   testDir: 'test/e2e',
@@ -30,7 +33,20 @@ export default defineConfig({
       testIgnore: /\/api\/|logs\.spec/,
       use: { ...devices['Pixel 7'], locale: 'it-IT' },
     },
+    // Gli stessi test sul build alternativo, che somiglia a un progetto vero (banner aperto, menu e un
+    // altro form su ogni pagina, pagine senza SSR): qui fallisce un test che presume lo stato della
+    // base. Del form solo quelli che non inviano: il tetto di email di quel Worker è basso
+    {
+      name: 'variant',
+      testMatch: /\/(?:pages|contact)\.spec\.ts/,
+      grep: VARIANT_TESTS,
+      use: { ...devices['Desktop Chrome'], locale: 'it-IT', baseURL: localUrl(ports.variant) },
+    },
     // Per ultimo: controlla i log prodotti da tutti gli altri test
-    { name: 'logs', testMatch: /logs\.spec\.ts/, dependencies: ['api', 'desktop', 'mobile'] },
+    {
+      name: 'logs',
+      testMatch: /logs\.spec\.ts/,
+      dependencies: ['api', 'desktop', 'mobile', 'variant'],
+    },
   ],
 })

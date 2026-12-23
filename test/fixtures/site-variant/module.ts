@@ -1,6 +1,6 @@
 /**
- * Pagine del build alternativo, con ciò che la base permette e le sue pagine non usano (es.
- * `ssr: false`). Lo carica modules/site/ come farebbe un progetto con le proprie aggiunte.
+ * Ciò che la base permette e le sue pagine non usano: pagine senza SSR, menu e piè di pagina ovunque.
+ * Lo carica modules/site/ nel build alternativo, come farebbe un progetto con le proprie aggiunte.
  */
 import { fileURLToPath } from 'node:url'
 import { defineNuxtModule, extendPages, extendRouteRules } from '@nuxt/kit'
@@ -10,13 +10,28 @@ import { FIXTURE_PAGES } from './names.ts'
 const PAGES = [
   { path: FIXTURE_PAGES.spa, file: 'SpaPage', rules: { ssr: false } },
   { path: FIXTURE_PAGES.spaStatic, file: 'SpaPage', rules: { ssr: false, prerender: true } },
-  { path: FIXTURE_PAGES.injected, file: 'InjectedPage', rules: {} },
-  { path: FIXTURE_PAGES.injectedStatic, file: 'InjectedPage', rules: { prerender: true } },
+  // Fuori dalla sitemap: violano la CSP di proposito, e pages.spec.ts la controlla su ogni pagina
+  { path: FIXTURE_PAGES.injected, file: 'InjectedPage', rules: { robots: false } },
+  {
+    path: FIXTURE_PAGES.injectedStatic,
+    file: 'InjectedPage',
+    rules: { prerender: true, robots: false },
+  },
 ]
+
+const component = (name: string) =>
+  fileURLToPath(new URL(`./components/${name}.vue`, import.meta.url))
 
 export default defineNuxtModule({
   meta: { name: 'site-variant' },
-  setup() {
+  setup(_options, nuxt) {
+    // Dopo che Nuxt ha trovato i componenti del progetto: quelli di prova li contengono
+    nuxt.hook('app:resolve', (app) => {
+      nuxt.options.alias['#e2e-fixture-app'] = app.mainComponent!
+      nuxt.options.alias['#e2e-fixture-error'] = app.errorComponent!
+      app.mainComponent = component('FramedApp')
+      app.errorComponent = component('FramedError')
+    })
     extendPages((pages) => {
       for (const { path, file } of PAGES) {
         const source = fileURLToPath(new URL(`./pages/${file}.vue`, import.meta.url))
