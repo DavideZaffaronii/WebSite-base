@@ -117,6 +117,7 @@ describe('template', () => {
     }),
     contactAutoReplyEmail(locale, { companyName: 'Azienda', email: 'info@a.test', phone: '02' }),
     capAlertEmail(locale, { projectName: 'Azienda', cap: 250 }),
+    capAlertEmail(locale, { projectName: 'Azienda', cap: 150, priority: 'autoReply' }),
   ]
 
   it('esistono in entrambe le lingue, con HTML e testo', () => {

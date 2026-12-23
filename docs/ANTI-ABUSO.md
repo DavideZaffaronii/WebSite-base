@@ -50,7 +50,7 @@ Non c'è una transazione unica: **se un passo blocca la richiesta, quelli prima 
 | Apertura del form (richiesta della verifica)     | 2                          |
 | Invio riuscito                                   | 4                          |
 | Risposta automatica, se accesa                   | +2                         |
-| Ogni invio tentato a tetto raggiunto             | +1                         |
+| Ogni invio tentato a tetto raggiunto             | +1, fino a +4 con l'avviso |
 | Pulizia dei dati scaduti, per ogni oggetto usato | +1 a ogni scadenza         |
 
 La pulizia è una sveglia dell'oggetto: suona quando scade il dato più vecchio e, se ne restano altri, si riprogramma. L'oggetto di un IP che ha aperto il form e inviato un messaggio ne ha quindi due (dopo 10 minuti e dopo 24 ore).
@@ -211,7 +211,14 @@ Tutto in `site/limits.ts`, dove accanto a ogni valore c'è il motivo. Le modific
 
 ### Tetto giornaliero di email
 
-`dailyCap` (250) sta sotto la quota gratuita di Brevo (300). Le classi hanno soglie diverse sullo **stesso** contatore: la risposta automatica si ferma a 150, la notifica del form e le email di sicurezza a 250. Raggiunto il tetto, il titolare riceve **un** avviso al giorno e chi scrive vede email e telefono.
+`dailyCap` (250) sta sotto la quota gratuita di Brevo (300). Le classi hanno soglie diverse sullo **stesso** contatore: la risposta automatica si ferma a 150, la notifica del form e le email di sicurezza a 250. Raggiunto il tetto, chi scrive vede email e telefono.
+
+**Il titolare riceve un avviso**, al massimo uno al giorno per ogni caso:
+
+- quando finisce il tetto globale. È l'unica email oltre `dailyCap`: per questo il tetto sta sotto la quota del provider;
+- quando una classe si ferma alla propria soglia e le altre no: per esempio la notifica del form, se l'hai abbassata per riservare spazio alle email di sicurezza. Parte alla prima email che non è partita e conta nel tetto globale come le altre. Con soglia `0` la classe è spenta di proposito e non parte nulla.
+
+Se il provider rifiuta l'avviso si riprova alla prossima email bloccata, non prima di 10 minuti e per 3 volte al giorno in tutto. Se invece non risponde non si riprova, perché l'avviso potrebbe essere arrivato: resta la riga `email_error` nei log, accanto a `email_cap_reached`.
 
 ## Risposta automatica
 

@@ -261,6 +261,125 @@ describe('limiti', () => {
   })
 })
 
+describe('avviso al titolare quando le email si fermano', () => {
+  const original = { ...limits.email, ceilings: { ...limits.email.ceilings } }
+  afterEach(() => void Object.assign(limits.email, structuredClone(original)))
+  const setCaps = (dailyCap: number, notification: number) =>
+    Object.assign(limits.email, {
+      dailyCap,
+      ceilings: { ...original.ceilings, notification, autoReply: 0 },
+    })
+
+  const MINUTES = 60_000
+  const NOTIFICATION = 'Nuovo messaggio dal sito'
+  const CLASS_ALERT = 'Limite giornaliero raggiunto: email "notification"'
+  const GLOBAL_ALERT = 'Tetto giornaliero di email raggiunto'
+  const alerts = () =>
+    network.sent.map(({ Subject }) => Subject).filter((subject) => subject !== NOTIFICATION)
+  /** Un invio a quella distanza dall'inizio del test, ogni volta da una persona diversa */
+  const sender = () => {
+    const { submit } = contactClient(handler)
+    const start = Date.now()
+    let index = 0
+    return async (minutes: number) => {
+      vi.setSystemTime(start + minutes * MINUTES)
+      return submit({ contact: { email: `a${index++}@posta.test` } })
+    }
+  }
+
+  it('arriva anche quando si ferma una sola classe, una volta al giorno', async () => {
+    // Un progetto che riserva spazio alle email di sicurezza abbassa la classe del form
+    setCaps(10, 1)
+    const send = sender()
+    expect(await send(0)).toMatchObject(OK)
+    expect(alerts()).toEqual([])
+    expect(await send(1)).toMatchObject(UNAVAILABLE)
+    expect(alerts()).toEqual([CLASS_ALERT])
+    expect(network.sent.at(-1)!.To).toEqual([{ Email: company.email }])
+    expect(await send(2)).toMatchObject(UNAVAILABLE)
+    expect(await send(60)).toMatchObject(UNAVAILABLE)
+    expect(alerts()).toEqual([CLASS_ALERT])
+    // Trascorse 24 ore da entrambe le email, un nuovo stop è una notizia nuova
+    expect(await send(25 * 60)).toMatchObject(OK)
+    expect(await send(25 * 60 + 1)).toMatchObject(UNAVAILABLE)
+    expect(alerts()).toEqual([CLASS_ALERT, CLASS_ALERT])
+  })
+
+  it('quello di una classe conta nel tetto globale e non lo supera', async () => {
+    setCaps(2, 1)
+    const send = sender()
+    expect(await send(0)).toMatchObject(OK)
+    // Il secondo e ultimo posto lo prende l'avviso della classe
+    expect(await send(1)).toMatchObject(UNAVAILABLE)
+    expect(alerts()).toEqual([CLASS_ALERT])
+    // Ora il tetto globale è finito: parte il suo avviso, l'unica email oltre il tetto
+    for (const minutes of [2, 3, 30]) expect(await send(minutes)).toMatchObject(UNAVAILABLE)
+    expect(alerts()).toEqual([CLASS_ALERT, GLOBAL_ALERT])
+  })
+
+  it.each([
+    ['una classe', 10, CLASS_ALERT],
+    ['il tetto globale', 1, GLOBAL_ALERT],
+  ])('se il provider lo rifiuta si riprova, senza insistere: %s', async (_, dailyCap, alert) => {
+    setCaps(dailyCap, 1)
+    const send = sender()
+    const answer = globalThis.fetch
+    let isRefusing = true
+    let attempts = 0
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      const isAlert = String(init?.body).includes('"cap-alert"')
+      if (isAlert) attempts++
+      if (isAlert && isRefusing) return Promise.resolve(Response.json({}, { status: 500 }))
+      return answer(input, init)
+    })
+    expect(await send(0)).toMatchObject(OK)
+    expect(await send(1)).toMatchObject(UNAVAILABLE)
+    expect(await send(2)).toMatchObject(UNAVAILABLE)
+    expect(attempts).toBe(1)
+    expect(await send(15)).toMatchObject(UNAVAILABLE)
+    expect(attempts).toBe(2)
+    isRefusing = false
+    expect(await send(20)).toMatchObject(UNAVAILABLE)
+    expect(alerts()).toEqual([])
+    expect(await send(30)).toMatchObject(UNAVAILABLE)
+    expect(alerts()).toEqual([alert])
+    // Partito: per oggi basta
+    expect(await send(45)).toMatchObject(UNAVAILABLE)
+    expect([alerts(), attempts]).toEqual([[alert], 3])
+  })
+
+  it('un avviso sempre rifiutato non consuma il tetto lasciato alle altre email', async () => {
+    setCaps(10, 1)
+    const send = sender()
+    const answer = globalThis.fetch
+    let attempts = 0
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      if (!String(init?.body).includes('"cap-alert"')) return answer(input, init)
+      attempts++
+      return Promise.resolve(Response.json({}, { status: 400 }))
+    })
+    expect(await send(0)).toMatchObject(OK)
+    for (let hour = 1; hour <= 6; hour++) expect(await send(hour * 60)).toMatchObject(UNAVAILABLE)
+    expect(attempts).toBe(3)
+  })
+
+  it('se non si sa se è arrivato non si riprova: meglio nessun doppione', async () => {
+    setCaps(10, 1)
+    const send = sender()
+    const answer = globalThis.fetch
+    let attempts = 0
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      if (!String(init?.body).includes('"cap-alert"')) return answer(input, init)
+      attempts++
+      return Promise.reject(new TypeError('connessione caduta'))
+    })
+    expect(await send(0)).toMatchObject(OK)
+    for (const minutes of [1, 15, 30]) expect(await send(minutes)).toMatchObject(UNAVAILABLE)
+    expect(attempts).toBe(1)
+    expect(reasons()).toContain('email_error:network')
+  })
+})
+
 describe('risposta automatica', () => {
   it('disattivata: a chi scrive non arriva nulla', async () => {
     expect(site.email.autoReply).toBe(false)

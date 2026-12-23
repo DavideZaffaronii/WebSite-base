@@ -95,6 +95,12 @@ export class AbuseGuard {
     if (!allowed) throw new AbuseRejection(`quota:${quota}`, response, retryAfter)
   }
 
+  /** Azzera un contatore di `consumeWindows`. */
+  async resetWindows(bucket: string, subject: Subject): Promise<void> {
+    const name = await subjectName(this.#options.env.LOG_HMAC_KEY, subject)
+    await this.#store.run(name, (quotas) => quotas.reset(bucket))
+  }
+
   /** Vero solo per la prima chiamata con questo id entro la scadenza. */
   async claimOnce(scope: string, id: string, ttlSeconds: number): Promise<boolean> {
     const name = await subjectName(this.#options.env.LOG_HMAC_KEY, { key: scope })
