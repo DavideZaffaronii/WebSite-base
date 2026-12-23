@@ -210,9 +210,19 @@ describe('intestazioni finali del Worker', () => {
     for (const status of [301, 302, 303, 307, 308]) {
       expect(cacheControl('/', html({ Location: '/it' }, status)), String(status)).toBe('no-store')
     }
+    // Anche senza corpo: `Response.redirect()` e `new Response(null, …)` non hanno un Content-Type
+    for (const status of [301, 302, 303, 307, 308]) {
+      const bare = new Response(null, { status, headers: { Location: '/it/account' } })
+      expect(cacheControl('/entra', bare), `${status} senza corpo`).toBe('no-store')
+    }
     for (const own of ['public, max-age=60', 's-maxage=60, stale-while-revalidate', 'private']) {
       expect(cacheControl('/it/prezzi', html({ 'Cache-Control': own }))).toBe(own)
       expect(cacheControl('/', html({ 'Cache-Control': own, Location: '/it' }, 301))).toBe(own)
+      const bare = new Response(null, {
+        status: 301,
+        headers: { Location: '/it', 'Cache-Control': own },
+      })
+      expect(cacheControl('/vecchia', bare)).toBe(own)
     }
     // Ciò che non è una pagina resta com'è: decide chi lo genera
     const file = new Response('x', { headers: { 'Content-Type': 'text/plain' } })

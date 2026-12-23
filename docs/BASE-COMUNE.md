@@ -177,13 +177,13 @@ Uno script inline scritto con `useHead()` o in `render:html` viene autorizzato p
 
 Una pagina resa dal Worker può contenere i dati di chi la chiede, quindi esce con `Cache-Control: no-store`: non la conservano né il browser né una cache in mezzo. Il valore predefinito vale solo se la route non ne dichiara un altro.
 
-| Risposta                                                | `Cache-Control` se la route non dice nulla          |
-| ------------------------------------------------------- | --------------------------------------------------- |
-| Pagina HTML del Worker, redirect compresi (anche `301`) | `no-store`                                          |
-| `/api/…`                                                | `no-store`                                          |
-| Errori                                                  | `no-store`, sempre: qui una dichiarazione non conta |
-| Altri contenuti del Worker (testo, immagini, PDF)       | Nessuno: lo decide chi li genera                    |
-| Pagine prerenderizzate e file statici                   | Le regole di `_headers`, che non cambiano           |
+| Risposta                                                  | `Cache-Control` se la route non dice nulla          |
+| --------------------------------------------------------- | --------------------------------------------------- |
+| Pagina HTML del Worker, e ogni suo redirect (anche `301`) | `no-store`                                          |
+| `/api/…`                                                  | `no-store`                                          |
+| Errori                                                    | `no-store`, sempre: qui una dichiarazione non conta |
+| Altri contenuti del Worker (testo, immagini, PDF)         | Nessuno: lo decide chi li genera                    |
+| Pagine prerenderizzate e file statici                     | Le regole di `_headers`, che non cambiano           |
 
 Con `no-store` il tasto Indietro può richiedere di nuovo la pagina, invece di mostrare quella già vista. Per una pagina pubblica, **uguale per tutti**, basta una riga in `nuxt.config.ts`:
 

@@ -59,9 +59,13 @@ function finalizeContent(pathname: string, response: Response): Response {
   // quando il file non c'è, e chi lo riceve non vedrebbe più quello vero
   const isApi = pathname.startsWith('/api/')
   // Una pagina resa qui può contenere i dati di chi la chiede: senza un'indicazione non la conservano né
-  // il browser né una cache in mezzo. Vale anche per i redirect, che portano dove decide la richiesta.
+  // il browser né una cache in mezzo. Vale anche per i redirect, che portano dove decide la richiesta:
+  // si riconoscono da `Location`, perché `Response.redirect()` non ha un corpo né un Content-Type, e
+  // un 301 senza indicazioni il browser lo ricorda per sempre.
   // Una route può scegliere altro, con `routeRules` o `setResponseHeader`
-  const isPage = HTML.test(result.headers.get('Content-Type') ?? '')
+  const isRedirect =
+    response.status >= 300 && response.status < 400 && result.headers.has('Location')
+  const isPage = isRedirect || HTML.test(result.headers.get('Content-Type') ?? '')
   const isUndeclared = (isApi || isPage) && !result.headers.has('Cache-Control')
   if (isError || isUndeclared || (isApi && !response.ok)) {
     result.headers.set('Cache-Control', 'no-store')
