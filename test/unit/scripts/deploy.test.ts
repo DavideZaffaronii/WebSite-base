@@ -451,9 +451,9 @@ describe('vie documentate per pubblicare', () => {
 
   it('nessun comando pubblica senza passare da yarn deploy', () => {
     const commands = files.flatMap((file) =>
-      [...readFileSync(file, 'utf8').matchAll(/(?:npx|yarn) wrangler [^\n`]*/g)].flatMap(([line]) =>
-        findSiteDeploys(line).map((command) => `${file}: ${command}`),
-      ),
+      [
+        ...readFileSync(file, 'utf8').matchAll(/(?:npx|yarn) (?:dlx )?wrangler(?:@\S+)? [^\n`]*/g),
+      ].flatMap(([line]) => findSiteDeploys(line).map((command) => `${file}: ${command}`)),
     )
     expect(commands).toEqual([])
     expect(readFileSync('docs/DEPLOY.md', 'utf8')).toContain('yarn deploy --env preview')
