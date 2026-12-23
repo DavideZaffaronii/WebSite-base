@@ -13,7 +13,12 @@ import {
   runDeploy,
   type Step,
 } from '../../../scripts/lib/deploy.ts'
-import { listEnvironments, readPublishedPaths } from '../../../scripts/lib/read-wrangler.ts'
+import {
+  listEnvironments,
+  readPublishedPaths,
+  readWranglerConfigs,
+} from '../../../scripts/lib/read-wrangler.ts'
+import { findSiteDeploys } from '../../helpers/site-deploys.ts'
 
 const environments = ['production', 'preview']
 const plan = (args: string[] = [], env: Record<string, string | undefined> = {}) =>
@@ -171,8 +176,70 @@ describe('yarn deploy', () => {
     }
     // Un progetto può aggiungere passi propri (es. le migrazioni) prima o dopo, ma passa di qui
     expect(scripts.deploy).toMatch(/(?:^|&& )node scripts\/deploy\.ts(?: |$)/)
-    const direct = Object.entries(scripts).filter(([, command]) => /wrangler deploy/.test(command))
+    const direct = Object.entries(scripts).filter(
+      ([, command]) => findSiteDeploys(command).length > 0,
+    )
     expect(direct).toEqual([])
+  })
+
+  it('un progetto può pubblicare un altro Worker con Wrangler, il sito mai', () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'deploy-'))
+    const [siteName] = Object.values(readWranglerConfigs()).map(({ name }) => name)
+    const config = (file: string, content: object) => {
+      mkdirSync(join(rootDir, file, '..'), { recursive: true })
+      writeFileSync(join(rootDir, file), JSON.stringify(content))
+    }
+    const tool = { name: 'prova-strumento', main: 'index.ts' }
+    config('wrangler.jsonc', tool)
+    config('scripts/strumento/wrangler.jsonc', { ...tool, env: { production: {} } })
+    config('scripts/omonimo.jsonc', { ...tool, name: siteName })
+    config('scripts/ambiente.jsonc', { ...tool, env: { production: { name: siteName } } })
+    config('scripts/copia.jsonc', { ...tool, main: '../.output/server/index.mjs' })
+    config('scripts/file.jsonc', { ...tool, assets: { directory: '../.output/public' } })
+    config('scripts/senza-nome.jsonc', { main: 'index.ts' })
+    const other = 'scripts/strumento/wrangler.jsonc'
+    try {
+      for (const command of [
+        `wrangler deploy --config ${other}`,
+        `npx wrangler deploy -c "./${other}" --env production`,
+        `yarn lint && yarn wrangler --config=${other} deploy`,
+        `node node_modules/wrangler/bin/wrangler.js deploy --config ${other}`,
+        'wrangler deploy --env production --dry-run',
+        'wrangler dev --env= --port 8787',
+        'node scripts/deploy.ts --env preview',
+        'wrangler tail --env production',
+      ]) {
+        expect(findSiteDeploys(command, rootDir), command).toEqual([])
+      }
+      for (const command of [
+        'wrangler deploy',
+        'npx  wrangler   deploy --env production',
+        'yarn wrangler --env production deploy',
+        'node node_modules/wrangler/bin/wrangler.js deploy',
+        'wrangler versions upload --env production',
+        'wrangler versions deploy --env production',
+        // La configurazione del sito, scritta in altri modi
+        'wrangler deploy --config wrangler.jsonc',
+        'wrangler deploy --config=./scripts/../wrangler.jsonc',
+        // Un'altra configurazione che pubblica il sito, o che non si sa cosa pubblica
+        ...['omonimo', 'ambiente', 'copia', 'file', 'senza-nome', 'inesistente'].map(
+          (name) => `wrangler deploy --config scripts/${name}.jsonc`,
+        ),
+        'wrangler deploy --config $CONFIG',
+        'wrangler deploy --config',
+        `wrangler deploy --config ${other} --name ${siteName}`,
+        `wrangler deploy --config ${other} --cwd ..`,
+        `wrangler deploy --config ${other} --config wrangler.jsonc`,
+        `cd scripts/strumento && wrangler deploy`,
+        // Il permesso vale per un comando, non per quelli accanto
+        `wrangler deploy --config ${other} && wrangler deploy`,
+        'wrangler deploy --env production; wrangler deploy --dry-run',
+      ]) {
+        expect(findSiteDeploys(command, rootDir), command).toHaveLength(1)
+      }
+    } finally {
+      rmSync(rootDir, { recursive: true, force: true })
+    }
   })
 
   it('pubblica solo ciò che ha appena costruito, mai un output precedente', () => {
@@ -382,11 +449,11 @@ describe('vie documentate per pubblicare', () => {
 
   it('nessun comando pubblica senza passare da yarn deploy', () => {
     const commands = files.flatMap((file) =>
-      [...readFileSync(file, 'utf8').matchAll(/(?:npx|yarn) wrangler deploy[^\n`]*/g)].map(
-        ([command]) => `${file}: ${command}`,
+      [...readFileSync(file, 'utf8').matchAll(/(?:npx|yarn) wrangler [^\n`]*/g)].flatMap(([line]) =>
+        findSiteDeploys(line).map((command) => `${file}: ${command}`),
       ),
     )
-    expect(commands.filter((command) => !command.includes('--dry-run'))).toEqual([])
+    expect(commands).toEqual([])
     expect(readFileSync('docs/DEPLOY.md', 'utf8')).toContain('yarn deploy --env preview')
   })
 })
