@@ -50,6 +50,7 @@ git merge --no-commit base/main
 
 3. **`docs/legal-templates/`.** Riporta alla versione della base anche `README.md` e `{it,en}/cookie-policy.md`, con gli stessi due comandi. I template del progetto si elencano in fondo al README, sotto "Template del progetto"; i cookie vanno in `{it,en}/cookie-policy/`, un file per gruppo ([come](legal-templates/README.md#aggiungere-cookie-alla-cookie-policy)).
 4. **`nuxt.config.ts`.** Se il progetto aveva già una chiave `router`, uniscila a quella della base: git non segnala due chiavi uguali, ma `yarn typecheck` sì.
+5. **`wrangler.jsonc`, `namespace_id`.** Se il progetto ha ancora 1000, 1001 o 1002 in produzione o in anteprima, `yarn lint` ora si ferma: [scegline altri](DEPLOY.md#scegliere-i-namespace_id). Vale la pena cambiare anche 2000–2002 e 3000–3002, che questa guida proponeva come esempio: due progetti possono averli presi entrambi.
 
 Poi `yarn install`, i controlli di sempre e `git commit`.
 

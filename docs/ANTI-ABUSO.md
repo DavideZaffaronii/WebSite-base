@@ -135,7 +135,7 @@ Le letture (`GET` e `HEAD`) di norma non hanno limiti: in un sito vetrina non co
 },
 ```
 
-e il binding in `ratelimits` di `wrangler.jsonc`, **in ogni ambiente**, con gli stessi valori e un `namespace_id` diverso per ognuno; poi `yarn cf:types`. `yarn lint` controlla che ci sia e che coincida.
+e il binding in `ratelimits` di `wrangler.jsonc`, **in ogni ambiente**, con gli stessi valori e un `namespace_id` diverso per ognuno ([come sceglierlo](DEPLOY.md#scegliere-i-namespace_id)); poi `yarn cf:types`. `yarn lint` controlla che ci sia e che coincida.
 
 - **Il conto è separato da quello delle scritture**: chi ha letto troppo può ancora inviare. Tutti i percorsi della stessa regola condividono un contatore per IP.
 - **`/api/account/**` non comprende `/api/account`**: se esiste, dichiaralo a parte. Una regola più specifica senza `readBurst`, per esempio quella di un upload, non toglie il limite di quella più larga.

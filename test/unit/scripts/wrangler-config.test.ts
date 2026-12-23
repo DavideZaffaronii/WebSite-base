@@ -181,6 +181,33 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     expect(problems).toContain(r2_buckets[0]!.bucket_name)
     expect(problems).toContain(ratelimits[0]!.namespace_id)
   })
+
+  it('segnala i namespace_id della base rimasti in un progetto che ha cambiato nome', () => {
+    const problems = (workerName: string, env: string, namespace_id: string) =>
+      problemsAfter(
+        (all) => {
+          all[env]!.ratelimits.push({
+            name: 'PROVA_LIMITE',
+            namespace_id,
+            simple: { limit: 1, period: 60 },
+          })
+        },
+        { workerName },
+      )
+    const message = (env: string, id: string) =>
+      `${env} → ratelimits.PROVA_LIMITE ha ancora il namespace_id della base (${id})`
+
+    for (const id of ['1000', '1001', '1002']) {
+      expect(problems('nuovo-nome', 'production', id)).toContain(message('production', id))
+      expect(problems('nuovo-nome', 'preview', id)).toContain(message('preview', id))
+      // Nella base quei numeri sono i suoi, e il blocco locale non arriva mai sull'account
+      expect(problems('web-base', 'production', id)).not.toContain('namespace_id della base')
+      expect(problems('nuovo-nome', '', id)).not.toContain('(locale) → ratelimits.PROVA_LIMITE')
+    }
+    expect(problems('nuovo-nome', 'production', '481516234')).not.toContain(
+      'ratelimits.PROVA_LIMITE',
+    )
+  })
 })
 
 it('legge la dimensione compressa dall’output di Wrangler', () => {

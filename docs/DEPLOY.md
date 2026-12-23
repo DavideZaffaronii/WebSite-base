@@ -37,8 +37,35 @@ L'ordine conta: **il deploy si rifiuta di partire se mancano i segreti** (`secre
 | `wrangler.jsonc`  | `name` nei tre blocchi, `routes` di produzione, nomi dei bucket, `namespace_id`          |
 | Pagine legali     | Tutte quelle dichiarate in `site/site.ts` ([legal-templates](legal-templates/README.md)) |
 
-- **`namespace_id`** (blocco `ratelimits`) è un numero scelto da te, che deve essere **unico in tutto l'account**: con lo stesso numero, due siti condividerebbero i contatori delle raffiche. Ogni contatore ne vuole uno diverso in ogni blocco (locale, produzione, anteprima): la base usa 1000, 1001 e 1002, quindi ad esempio 2000, 2001 e 2002 per il secondo progetto, 3000, 3001 e 3002 per il terzo. Lo stesso vale per ogni contatore delle raffiche che il progetto aggiunge.
+- **`namespace_id`** va cambiato in ogni progetto: [come sceglierlo](#scegliere-i-namespace_id).
 - `yarn lint` controlla che `wrangler.jsonc` e `site/` coincidano.
+
+### Scegliere i `namespace_id`
+
+Ogni elemento di `ratelimits` in `wrangler.jsonc` ha un `namespace_id`: un numero intero positivo, scritto tra virgolette, che scegli tu. Deve essere **unico in tutto l'account**: due Worker con lo stesso numero condividono i contatori delle raffiche ([fonte](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)), quindi le richieste a un sito consumano il limite dell'altro. Per Cloudflare è una configurazione ammessa: non contare su un errore al deploy.
+
+Prima del primo deploy sostituisci tutti i numeri che trovi nel file, perché chi è partito dallo stesso template ha gli stessi. Ne serve uno diverso per ogni contatore e per ogni blocco, compresi i contatori aggiunti dal progetto.
+
+1. **Generane uno a caso** per ogni punto in cui serve. Con nove cifre una coincidenza è molto improbabile, mentre le serie ordinate (1000, 2000…) vengono in mente a tutti:
+
+   ```sh
+   node -p "crypto.randomInt(1e8, 1e9)"
+   ```
+
+2. **Controlla quelli già usati nell'account.** Se hai sul computer tutti i progetti, basta cercarli nei loro `wrangler.jsonc`:
+
+   ```sh
+   grep -n namespace_id ../*/wrangler.jsonc
+   ```
+
+   Altrimenti l'elenco dei Worker è nella dashboard, in **Workers & Pages**. Per ognuno il primo comando dà il `version_id` online, il secondo i suoi binding: cerca le voci con `"type": "ratelimit"`. Serve `--json`: senza, Wrangler non mostra il numero.
+
+   ```sh
+   npx wrangler deployments status --name <worker> --json
+   npx wrangler versions view <version_id> --name <worker> --json
+   ```
+
+`yarn lint` rifiuta i numeri ripetuti in blocchi diversi dello stesso progetto e, se `workerName` non è più quello della base, i numeri della base in produzione e in anteprima. Non può sapere quali usano gli altri progetti. Cambiare un numero dopo il deploy è sicuro: quel contatore riparte da zero.
 
 ## 3. Accesso dal computer
 

@@ -18,6 +18,10 @@ export type WranglerEnvConfig = Pick<
   | 'workers_dev'
 >
 
+/** Nome e `namespace_id` scritti nella base: un progetto con un altro nome non deve tenere quei numeri */
+const BASE_WORKER_NAME = 'web-base'
+const BASE_NAMESPACE_IDS = ['1000', '1001', '1002']
+
 const BASE_SECRETS = ['ALTCHA_HMAC_KEY', 'LOG_HMAC_KEY']
 const SECRET_LIKE_NAME = /KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL/i
 /** Riservate ai test (TEST_HOOKS, TEST_*_URL): si passano solo da riga di comando */
@@ -35,7 +39,7 @@ interface ProjectConfig {
 function environmentProblems(
   env: string,
   config: WranglerEnvConfig,
-  { limits, publicVars, projectEnv }: ProjectConfig,
+  { site, limits, publicVars, projectEnv }: ProjectConfig,
 ) {
   const problems: string[] = []
   const vars = Object.keys(config.vars)
@@ -88,6 +92,15 @@ function environmentProblems(
     if (found?.limit !== readBurst.limit || found.period !== readBurst.periodSeconds) {
       problems.push(
         `ratelimits.${readBurst.binding} deve esistere e coincidere con readBurst di ${endpoint} in site/limits.ts (${readBurst.limit} ogni ${readBurst.periodSeconds} secondi)`,
+      )
+    }
+  }
+  // Il primo livello non si pubblica: lì i numeri della base non toccano altri progetti
+  if (env !== LOCAL_ENV && site.workerName !== BASE_WORKER_NAME) {
+    for (const { name, namespace_id } of config.ratelimits) {
+      if (!BASE_NAMESPACE_IDS.includes(namespace_id)) continue
+      problems.push(
+        `ratelimits.${name} ha ancora il namespace_id della base (${namespace_id}): scegline uno che nessun altro progetto dell'account usa (docs/DEPLOY.md, passo 2)`,
       )
     }
   }
