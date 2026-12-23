@@ -67,6 +67,8 @@ Prima del primo deploy sostituisci tutti i numeri che trovi nel file, perché ch
 
 `yarn lint` rifiuta i numeri ripetuti in blocchi diversi dello stesso progetto e, se `workerName` non è più quello della base, i numeri della base in produzione e in anteprima. Non può sapere quali usano gli altri progetti. Cambiare un numero dopo il deploy è sicuro: quel contatore riparte da zero.
 
+Dopo aver sostituito i numeri esegui `yarn format`: con un numero più lungo la riga può dover andare a capo, e altrimenti `yarn lint` si ferma sulla formattazione di `wrangler.jsonc`.
+
 ## 3. Accesso dal computer
 
 Il primo comando apre il browser, dove autorizzare; il secondo mostra l'account e il suo Account ID:
