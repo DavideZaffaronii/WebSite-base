@@ -66,8 +66,9 @@ async function checkBurst(
 
 /**
  * Le sitemap sono file creati al build (`sitemap.zeroRuntime` in nuxt.config.ts) e Cloudflare li
- * serve senza passare di qui: al Worker arriva solo chi ne chiede una che non esiste. Il modulo
- * risponderebbe 500 con un messaggio interno, cioè un errore del server provocabile da chiunque.
+ * serve senza passare di qui: al Worker arriva solo chi ne chiede una che non esiste. Si risponde
+ * subito, senza far preparare a Nuxt una pagina di errore. Le altre route del modulo non ci sono
+ * proprio: vedi modules/worker/index.ts.
  */
 const SITEMAP_PREFIX = '/__sitemap__/'
 
