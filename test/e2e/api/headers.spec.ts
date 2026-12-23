@@ -4,6 +4,8 @@ import { LOCAL_MEDIA_BASE, mediaKeys, type MediaManifest } from '../../../shared
 import { security } from '../../../site/security.ts'
 import { site } from '../../../site/site.ts'
 import { FIXTURE_SERVICE } from '../../fixtures/site-variant/names.ts'
+import { site as variantSite } from '../../fixtures/site-variant/site.ts'
+import { CSP, expectDeclaredCsp, parseCsp } from '../support/csp.ts'
 import { expect, test } from '../support/fixtures.ts'
 import { postJson } from '../support/contact.ts'
 import { readSitemaps } from '../support/sitemap.ts'
@@ -41,19 +43,8 @@ const EXPECTED_DIFFERENCES = [
   'vary',
 ]
 
-const CSP = 'content-security-policy'
 const media = JSON.parse(readFileSync('site/media.json', 'utf8')) as MediaManifest
 const names = Object.keys(security.headers).map((name) => name.toLowerCase())
-
-/** Toglie gli hash, l'unica parte che può cambiare da una pagina all'altra. */
-function parseCsp(csp = ''): Record<string, string[]> {
-  return Object.fromEntries(
-    csp.split('; ').map((directive) => {
-      const [name = '', ...values] = directive.split(' ')
-      return [name, values.filter((value) => !value.startsWith("'sha256-"))]
-    }),
-  )
-}
 
 const comparable = (headers: Record<string, string>) => ({
   ...Object.fromEntries(
@@ -87,12 +78,7 @@ test('le intestazioni sono quelle di site/security.ts', async ({ request }) => {
   for (const [name, value] of Object.entries(security.headers)) {
     expect(headers[name.toLowerCase()]).toBe(value)
   }
-  const csp = parseCsp(headers[CSP])
-  expect(csp['script-src']).toEqual(["'self'"])
-  expect(csp['object-src']).toEqual(["'none'"])
-  expect(csp['frame-ancestors']).toEqual(["'none'"])
-  expect(headers[CSP]).not.toContain('unsafe-eval')
-  expect(headers[CSP]?.match(/unsafe-inline/g)).toHaveLength(1)
+  expectDeclaredCsp(headers[CSP], site)
 })
 
 for (const [label, path, status] of [
@@ -113,7 +99,7 @@ for (const [label, path, status] of [
     for (const [name, value] of Object.entries(security.headers)) {
       expect(headers[name.toLowerCase()], name).toBe(value)
     }
-    expect(headers[CSP]).toContain("default-src 'self'")
+    expectDeclaredCsp(headers[CSP], site)
     // Nessuna intestazione CORS di default
     expect(headers).not.toHaveProperty('access-control-allow-origin')
   })
@@ -156,11 +142,10 @@ test('sitemap multilingua e robots', async ({ request }) => {
   expect(content).toContain('hreflang="x-default"')
 })
 
-test.describe('origine e CSP con servizi esterni dichiarati', () => {
-  test('la CSP si estende da sola con i domini in site/site.ts', async ({ request }) => {
-    for (const path of [STATIC_PAGE, WORKER_PAGE]) {
-      const headers = (await request.get(`${localUrl(ports.variant)}${path}`)).headers()
-      expect(parseCsp(headers[CSP])['script-src']).toEqual(["'self'", FIXTURE_SERVICE.origin])
-    }
-  })
+test('la CSP si estende da sola con i domini dei servizi in site/site.ts', async ({ request }) => {
+  for (const path of [STATIC_PAGE, WORKER_PAGE]) {
+    const headers = (await request.get(`${localUrl(ports.variant)}${path}`)).headers()
+    expect(parseCsp(headers[CSP])['script-src'], path).toContain(FIXTURE_SERVICE.origin)
+    expectDeclaredCsp(headers[CSP], variantSite)
+  }
 })
