@@ -43,9 +43,7 @@ thirdPartyServices: [
 ],
 ```
 
-In `script-src` serve **ogni dominio scritto per intero** (`https://www.googletagmanager.com`): `yarn lint` e il build rifiutano `https://*.dominio`, `*`, `https:`, `blob:`, `data:`, `'strict-dynamic'` e le altre parole chiave. Un `*.dominio` comprende anche file caricati da altri: `*.googleapis.com` contiene `storage.googleapis.com`, dove chiunque può pubblicare uno script. Se la documentazione del servizio propone un jolly, guarda nella scheda Rete del browser da quali domini arrivano davvero gli script ed elencali uno per uno. Nelle altre direttive, dove non arriva codice (`connect-src`, `img-src`, `frame-src`…), il jolly è ammesso: le statistiche di Google, per esempio, scrivono su `https://*.google-analytics.com`.
-
-Per una mappa usa quella incorporata in un `<iframe>` (`frame-src`) oppure MapLibre, con il suo file worker copiato nel sito. L'API JavaScript di Google Maps chiede `'unsafe-eval'` e `blob:` ([fonte](https://developers.google.com/maps/documentation/javascript/content-security-policy)): non è compatibile con questa base.
+In `script-src` serve **ogni dominio scritto per intero** (`https://www.googletagmanager.com`): `yarn lint` e il build rifiutano `https://*.dominio`, `*`, `https:`, `blob:`, `data:`, `'strict-dynamic'` e le altre parole chiave. Nelle direttive dove non arriva codice (`connect-src`, `img-src`, `frame-src`…) il jolly è ammesso: le statistiche di Google, per esempio, scrivono su `https://*.google-analytics.com`. Se il servizio chiede un jolly anche per gli script: [Un servizio che chiede un jolly](#un-servizio-che-chiede-un-jolly).
 
 **2. Aggiungi i suoi cookie** in `site/cookies.ts`, con testi IT/EN. L'elenco ufficiale è nella documentazione del servizio; i nomi variabili finiscono con `*` (es. `_ga_*`). Il banner propone solo le categorie presenti nel registro: se manca quella del servizio, il build si blocca.
 
@@ -79,6 +77,30 @@ const { isNeeded, showPreferences } = useConsent()
 **6. Prova** con `yarn build` e `yarn preview`: nessuna richiesta esterna prima del consenso, nessun errore CSP dopo.
 
 Se il servizio pretende script inline o `'unsafe-inline'`, non è adatto: cercane un altro.
+
+### Un servizio che chiede un jolly
+
+Un `*.dominio` in `script-src` comprende anche file caricati da altri: `*.googleapis.com` contiene `storage.googleapis.com`, dove chiunque può pubblicare uno script. Per questo non c'è un'eccezione da accendere. In ordine, dalla soluzione più semplice:
+
+1. **Elenca i domini veri.** La documentazione propone spesso un jolly per comodità. Con `yarn preview` apri la scheda Rete del browser, filtra per JS e scrivi uno per uno i domini da cui arrivano gli script, che di solito sono uno o due. Quelli ancora mancanti compaiono come bloccati, e la Console ne dice il nome: ripeti finché non ce ne sono più. Il jolly può restare in `connect-src` e `img-src`.
+2. **Incorporalo in un `<iframe>`.** Il suo codice gira nella pagina del fornitore, non nel sito, e qui basta `frame-src`.
+3. **Porta lo script nel sito**, come pacchetto npm, se la licenza lo permette: vale `'self'`.
+4. **Altrimenti cambia servizio.** Non allargare il controllo in `modules/site/checks.ts`: varrebbe per tutto il sito.
+
+**Esempio: una mappa.** L'API JavaScript di Google Maps chiede `*.googleapis.com`, `'unsafe-eval'` e `blob:` ([fonte](https://developers.google.com/maps/documentation/javascript/content-security-policy)), quindi non è compatibile. Funziona la mappa incorporata, che ha un indirizzo solo:
+
+```ts
+thirdPartyServices: [
+  {
+    id: 'mappa',
+    name: 'Google Maps',
+    category: 'marketing',
+    csp: { 'frame-src': ['https://www.google.com'] },
+  },
+],
+```
+
+Nella pagina l'`<iframe>` compare solo con `hasConsent('marketing')`, come nel punto 3 qui sopra, con un link alla mappa per chi rifiuta. Se serve una mappa interattiva con la grafica del sito, usa MapLibre, con il suo file worker copiato nel sito e il dominio delle mappe in `connect-src`. Se basta mostrare dove siete, un link apre la mappa del telefono senza cookie né consenso.
 
 ## Aspetto del banner
 
