@@ -26,3 +26,6 @@ export const FIXTURE_PAGES = {
   injected: 'e2e-fixture-injected',
   injectedStatic: 'e2e-fixture-injected-static',
 } as const
+
+/** Percorso con un limite di raffiche sulle letture. Non esiste: finché il limite non scatta è un 404 */
+export const FIXTURE_READS = '/api/e2e-fixture-reads'

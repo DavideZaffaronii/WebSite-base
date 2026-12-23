@@ -3,6 +3,7 @@ import {
   UNDECLARED_ENDPOINT,
   checkRequestHead,
   findEndpoint,
+  findReadBurst,
   isAllowedOrigin,
   readBodyWithin,
 } from '../../../server/utils/abuse/request-guard.ts'
@@ -192,6 +193,42 @@ describe('regole per endpoint', () => {
     ['/', 1, UNDECLARED_ENDPOINT],
   ])('%s → regola da %i byte, raffiche contate su %s', (pathname, maxBodyBytes, endpoint) => {
     expect(findEndpoint(pathname, request)).toMatchObject({ endpoint, policy: { maxBodyBytes } })
+  })
+
+  it('sulle letture vale la regola più specifica che dichiara un limite', () => {
+    const readBurst = (limit: number) => ({ binding: 'PROVA', limit, periodSeconds: 60 as const })
+    const endpoints = {
+      '/api/a': policy(2),
+      '/api/a/**': { ...policy(3), readBurst: readBurst(100) },
+      '/api/a/b/**': { ...policy(4), readBurst: readBurst(300) },
+      // Una regola per i soli contenuti non toglie il limite di quella più larga
+      '/api/a/file': policy(5),
+    }
+    const found = (pathname: string) => {
+      const rule = findReadBurst(pathname, { ...request, endpoints })
+      return rule && [rule.endpoint, rule.readBurst.limit]
+    }
+    expect(found('/api/a/x')).toEqual(['/api/a/**', 100])
+    expect(found('//api/%61/x/')).toEqual(['/api/a/**', 100])
+    expect(found('/api/a/file')).toEqual(['/api/a/**', 100])
+    expect(found('/api/a/b/c')).toEqual(['/api/a/b/**', 300])
+    for (const pathname of ['/api/a', '/api/abc', '/it', '/']) expect(found(pathname)).toBe(null)
+  })
+
+  it('un limite sulle letture non si dichiara per tutto il sito', () => {
+    const readBurst = { binding: 'PROVA', limit: 100, periodSeconds: 60 }
+    const parse = (own: object, common: object) =>
+      limitsSchema.safeParse({
+        ...projectLimits,
+        request: {
+          defaults: { ...policy(1), ...common },
+          endpoints: { '/api/a/**': { ...policy(1), ...own } },
+        },
+      }).success
+    expect(parse({ readBurst }, {})).toBe(true)
+    expect(parse({}, { readBurst })).toBe(false)
+    // Gli unici periodi che Cloudflare accetta
+    expect(parse({ readBurst: { ...readBurst, periodSeconds: 30 } }, {})).toBe(false)
   })
 
   it('il contatore comune non coincide con nessun endpoint dichiarabile', () => {

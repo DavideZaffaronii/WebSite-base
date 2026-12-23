@@ -126,6 +126,29 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     expect(problems).not.toContain('production →')
   })
 
+  it('un limite sulle letture deve esserci in ogni ambiente, con gli stessi valori', () => {
+    const readBurst = { binding: 'PROVA_LETTURE', limit: 100, periodSeconds: 60 as const }
+    const endpoint = { contentTypes: ['application/json' as const], maxBodyBytes: 1024, readBurst }
+    const request = { ...limits.request, endpoints: { '/api/prova-letture/**': endpoint } }
+    const after = (values: Record<string, number>) =>
+      problemsAfter(
+        (all) => {
+          for (const [env, limit] of Object.entries(values)) {
+            const simple = { limit, period: 60 as const }
+            const namespace_id = `prova-letture-${env}`
+            all[env]!.ratelimits.push({ name: 'PROVA_LETTURE', simple, namespace_id })
+          }
+        },
+        {},
+        { ...limits, request },
+      )
+    expect(after({ '': 100, production: 100, preview: 100 })).toBe('')
+    const problems = after({ '': 100, production: 20 })
+    expect(problems).toContain('production → ratelimits.PROVA_LETTURE deve esistere')
+    expect(problems).toContain('preview → ratelimits.PROVA_LETTURE deve esistere')
+    expect(problems).not.toContain('locale')
+  })
+
   it('segnala ciò che manca o non coincide in un ambiente', () => {
     const problems = problemsAfter((all) => {
       const production = all.production!

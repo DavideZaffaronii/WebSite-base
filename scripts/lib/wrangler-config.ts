@@ -82,6 +82,15 @@ function environmentProblems(
       problems.push(`manca ratelimits.${name}, usato in site/limits.ts`)
     }
   }
+  for (const [endpoint, { readBurst }] of Object.entries(limits.request.endpoints)) {
+    if (!readBurst) continue
+    const found = config.ratelimits.find(({ name }) => name === readBurst.binding)?.simple
+    if (found?.limit !== readBurst.limit || found.period !== readBurst.periodSeconds) {
+      problems.push(
+        `ratelimits.${readBurst.binding} deve esistere e coincidere con readBurst di ${endpoint} in site/limits.ts (${readBurst.limit} ogni ${readBurst.periodSeconds} secondi)`,
+      )
+    }
+  }
   if (!config.durable_objects.bindings.some(({ name }) => name === 'LIMITER')) {
     problems.push('manca il binding Durable Object LIMITER')
   }

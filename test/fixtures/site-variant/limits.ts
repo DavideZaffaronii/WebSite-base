@@ -1,12 +1,24 @@
 import { limits as base } from '../../../site/limits.ts'
 import { defineLimits } from '../../../shared/site/limits-schema.ts'
 import { withinCap } from '../within-cap.ts'
+import { FIXTURE_READS } from './names.ts'
 
 const DAY = 86_400
 const DAILY_CAP = 5
 
 export const limits = defineLimits({
   ...base,
+  request: {
+    ...base.request,
+    endpoints: {
+      ...base.request.endpoints,
+      // Il binding della base, l'unico che c'è di sicuro in wrangler.jsonc: per provare basta
+      [`${FIXTURE_READS}/**`]: {
+        ...base.request.defaults,
+        readBurst: { binding: 'BURST_LIMITER', ...base.burst },
+      },
+    },
+  },
   quotas: {
     ...base.quotas,
     // Nel test della risposta automatica lo stesso indirizzo scrive due volte: con i valori del

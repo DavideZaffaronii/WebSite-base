@@ -45,6 +45,17 @@ export function normalizePathname(pathname: string): string {
  */
 export const UNDECLARED_ENDPOINT = '*'
 
+/** Regole che valgono per un percorso: quella esatta, poi quelle `/**` dalla più specifica. */
+function matchingRules(pathname: string, endpoints: Limits['request']['endpoints']) {
+  const path = normalizePathname(pathname)
+  return Object.entries(endpoints)
+    .filter(
+      ([pattern]) =>
+        pattern === path || (pattern.endsWith('/**') && path.startsWith(pattern.slice(0, -2))),
+    )
+    .sort(([a], [b]) => Number(b === path) - Number(a === path) || b.length - a.length)
+}
+
 /**
  * Regola del percorso esatto, poi quella `/**` più specifica, poi i valori predefiniti. `endpoint` è
  * il nome con cui contare le raffiche: la regola trovata, così `/api/ordini/1` e `/api/ordini/2`
@@ -55,15 +66,25 @@ export function findEndpoint(
   pathname: string,
   { defaults, endpoints }: Limits['request'],
 ): { endpoint: string; policy: EndpointPolicy } {
-  const path = normalizePathname(pathname)
-  const exact = endpoints[path]
-  if (exact) return { endpoint: path, policy: exact }
-  const [match] = Object.entries(endpoints)
-    .filter(([pattern]) => pattern.endsWith('/**') && path.startsWith(pattern.slice(0, -2)))
-    .sort(([a], [b]) => b.length - a.length)
+  const [match] = matchingRules(pathname, endpoints)
   return match
     ? { endpoint: match[0], policy: match[1] }
     : { endpoint: UNDECLARED_ENDPOINT, policy: defaults }
+}
+
+/**
+ * Limite di raffiche per le letture di un percorso, o `null` se nessuna regola ne dichiara uno. Vale
+ * la più specifica tra quelle che lo dichiarano: una regola scritta solo per i suoi contenuti (es.
+ * `/api/account/foto`) non toglie il limite che `/api/account/**` ha messo.
+ */
+export function findReadBurst(
+  pathname: string,
+  { endpoints }: Limits['request'],
+): { endpoint: string; readBurst: NonNullable<EndpointPolicy['readBurst']> } | null {
+  for (const [endpoint, { readBurst }] of matchingRules(pathname, endpoints)) {
+    if (readBurst) return { endpoint, readBurst }
+  }
+  return null
 }
 
 export function isAllowedOrigin(origin: string, site: Site, appEnv: AppEnv): boolean {

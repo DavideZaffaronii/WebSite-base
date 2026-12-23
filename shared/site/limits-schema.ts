@@ -44,7 +44,13 @@ const otherContentType = z
   })
   .transform(({ type }) => type)
 
-const endpointSchema = z.strictObject({
+/** Nome di un binding di `ratelimits` in wrangler.jsonc */
+const bindingName = z.string().regex(/^[A-Z][A-Z0-9_]*$/)
+/** Gli unici periodi che Cloudflare accetta per `ratelimits` */
+const burstPeriod = z.union([z.literal(10), z.literal(60)])
+
+/** Regole per chi non ne ha di proprie, e parte comune di quelle di un endpoint */
+const policySchema = z.strictObject({
   contentTypes: z.array(z.union([z.enum(CONTENT_TYPES), otherContentType])).min(1),
   /** Byte massimi del body, contati mentre viene letto */
   maxBodyBytes: z.int().min(0),
@@ -62,23 +68,36 @@ const endpointSchema = z.strictObject({
    * Binding di wrangler.jsonc che conta le raffiche. Per un limite diverso (es. un webhook, che
    * arriva sempre da pochi IP) si aggiunge un binding a `ratelimits`, in ogni ambiente.
    */
-  burstBinding: z
-    .string()
-    .regex(/^[A-Z][A-Z0-9_]*$/)
-    .default('BURST_LIMITER'),
+  burstBinding: bindingName.default('BURST_LIMITER'),
+})
+
+const endpointSchema = policySchema.extend({
+  /**
+   * Conta le raffiche anche sulle letture (GET e HEAD), che di norma passano senza limiti. Vuole un
+   * binding suo in `ratelimits`, in ogni ambiente, con questi stessi valori (lo controlla yarn lint):
+   * una pagina fa più letture a visita, quindi serve un limite più largo di quello delle scritture.
+   * Non si può dichiarare in `defaults`, dove varrebbe per ogni pagina del sito.
+   */
+  readBurst: z
+    .strictObject({
+      binding: bindingName,
+      limit: z.int().min(1),
+      periodSeconds: burstPeriod,
+    })
+    .optional(),
 })
 
 export const limitsSchema = z
   .strictObject({
     request: z.strictObject({
       /** Regole per gli endpoint non elencati: le più strette */
-      defaults: endpointSchema,
+      defaults: policySchema,
       /** Percorso esatto, oppure con `/**` finale */
       endpoints: z.record(z.string().regex(/^\/[\w/.-]*(?:\/\*\*)?$/), endpointSchema),
     }),
     burst: z.strictObject({
       limit: z.int().min(1),
-      periodSeconds: z.union([z.literal(10), z.literal(60)]),
+      periodSeconds: burstPeriod,
     }),
     quotaStore: z.strictObject({
       timeoutMs: z.int().min(100).max(5000),

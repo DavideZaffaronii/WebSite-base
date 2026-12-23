@@ -3,6 +3,7 @@ import type { APIResponse } from '@playwright/test'
 import { limits } from '../../../site/limits.ts'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { SUCCESS, TYPING_MS, getProof, postJson, submitContact } from '../support/contact.ts'
+import { FIXTURE_READS } from '../../fixtures/site-variant/names.ts'
 import { expect, randomEmail, randomIp, test } from '../support/fixtures.ts'
 import { tightestWindow, withinOneWindow } from '../support/limits.ts'
 import { mailpitHeaders, mailpitMessagesFrom } from '../support/mail.ts'
@@ -253,6 +254,34 @@ test.describe('limiti', () => {
     const statuses = replies.map((reply) => reply.status())
     expect(statuses).not.toContain(404)
     expect(statuses.filter((status) => status === 429)).toHaveLength(22)
+  })
+
+  test('raffiche: anche le letture si contano, ma solo dove il progetto lo dichiara', async ({
+    request,
+  }) => {
+    const { limit } = limits.burst
+    const read = (origin: string, path: string, ip: string) =>
+      request.get(`${origin}${path}`, { headers: { 'CF-Connecting-IP': ip } })
+    const [declared, other, undeclared, write] = await withinOneWindow(async () => {
+      const ip = randomIp()
+      const variant = localUrl(ports.variant)
+      const send = (origin: string, path: string) =>
+        Promise.all(
+          Array.from({ length: limit + 5 }, (_, index) => read(origin, `${path}/${index}`, ip)),
+        )
+      return [
+        await send(variant, FIXTURE_READS),
+        await send(variant, '/api/e2e-fixture-altro'),
+        await send(localUrl(ports.main), FIXTURE_READS),
+        await postJson(request, `${FIXTURE_READS}/1`, {}, { ip, base: variant }),
+      ] as const
+    })
+    const limited = declared.filter((reply) => reply.status() === 429)
+    expect(limited).toHaveLength(5)
+    await expectLimited(limited[0]!)
+    for (const reply of [...other, ...undeclared]) expect(reply.status()).toBe(404)
+    // Chi ha letto troppo può ancora inviare: le scritture hanno un contatore loro
+    expect(write.status()).not.toBe(429)
   })
 
   // `quota-timeout` tiene fermo l'archivio per 60 secondi e poi lo lascia rispondere: senza il limite di

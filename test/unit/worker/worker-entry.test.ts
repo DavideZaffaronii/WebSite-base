@@ -160,6 +160,68 @@ describe('richieste che modificano dati', () => {
   })
 })
 
+describe('raffiche sulle letture (readBurst)', () => {
+  const PATTERN = '/api/prova-letture/**'
+  const policy = {
+    contentTypes: ['application/json' as const],
+    maxBodyBytes: 1024,
+    origin: 'same-site' as const,
+    burstBinding: 'BURST_LIMITER',
+  }
+  const readBurst = { binding: 'PROVA_LETTURE', limit: 100, periodSeconds: 10 as const }
+  const { endpoints } = limits.request
+  beforeEach(() => {
+    endpoints[PATTERN] = { ...policy, readBurst }
+    return () => Reflect.deleteProperty(endpoints, PATTERN)
+  })
+
+  const read = (env: Record<string, unknown>, path = '/api/prova-letture/1', headers = {}) =>
+    call(env, { method: 'GET', path, headers })
+
+  it('conta GET e HEAD di chi lo dichiara, e nessun’altra lettura', async () => {
+    const reads = burstLimiter()
+    const env = createEnv({ PROVA_LETTURE: reads })
+    for (const path of ['/api/prova-letture/1', '//api/prova%2Dletture/2/', '/api/altro', '/it']) {
+      expect((await read(env, path)).status, path).toBe(200)
+    }
+    await call(env, { method: 'HEAD', path: '/api/prova-letture/3', body: null as never })
+    const keys = reads.limit.mock.calls.map(([{ key }]) => key)
+    expect(keys).toEqual(Array.from({ length: 3 }, () => `${IP}|GET ${PATTERN}`))
+    expect(env.BURST_LIMITER.limit).not.toHaveBeenCalled()
+    expect(forwarded).toHaveLength(5)
+  })
+
+  it('le scritture dello stesso percorso restano sul loro contatore', async () => {
+    const reads = burstLimiter(false)
+    const env = createEnv({ PROVA_LETTURE: reads })
+    expect((await call(env, { path: '/api/prova-letture/1' })).status).toBe(200)
+    expect(reads.limit).not.toHaveBeenCalled()
+    expect(env.BURST_LIMITER.limit).toHaveBeenCalledExactlyOnceWith({ key: `${IP}|${PATTERN}` })
+  })
+
+  it('oltre il limite risponde 429 con la sua attesa, senza arrivare a Nuxt', async () => {
+    const response = await read(createEnv({ PROVA_LETTURE: burstLimiter(false) }))
+    expect(await errorOf(response)).toEqual([429, { error: 'rate_limited' }])
+    expect(response.headers.get('Retry-After')).toBe('10')
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(forwarded).toEqual([])
+    expect(logs()).toEqual([
+      expect.objectContaining({ event: 'abuse_block', reason: 'burst', purpose: PATTERN }),
+    ])
+    expect(JSON.stringify(logs())).not.toContain(IP)
+  })
+
+  it('senza un contatore che risponde, o senza IP, la lettura si ferma', async () => {
+    expect(await errorOf(await read(createEnv()))).toEqual([503, { error: 'unavailable' }])
+    const reads = burstLimiter()
+    const env = createEnv({ PROVA_LETTURE: reads })
+    const anonymous = await read(env, undefined, { 'CF-Connecting-IP': '' })
+    expect(anonymous.status).toBe(429)
+    expect(reads.limit).not.toHaveBeenCalled()
+    expect(forwarded).toEqual([])
+  })
+})
+
 describe('ogni risposta', () => {
   it('le letture passano senza contare le raffiche', async () => {
     const env = createEnv()
