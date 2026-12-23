@@ -25,7 +25,7 @@ Il livello 1 sta fisicamente davanti a tutti gli altri. Le quote per IP si conta
 
 **Indirizzo IP.** Si legge solo da `CF-Connecting-IP`, che imposta Cloudflare; `X-Forwarded-For` e simili si ignorano perché li può scrivere chiunque. Per IPv6 conta il blocco `/64`, cioè di solito un'intera casa o ufficio.
 
-**Email.** Maiuscole e alias contano come lo stesso indirizzo: `A@x.it`, `a@x.it` e `a+1@x.it` condividono il limite. Il rovescio della medaglia: chi invia tre messaggi usando l'indirizzo di un altro gli impedisce di usare il form fino al giorno dopo. Restano visibili email e telefono.
+**Email.** Maiuscole e alias contano come lo stesso indirizzo: `A@x.it`, `a@x.it` e `a+1@x.it` condividono il limite. Per `gmail.com` e `googlemail.com`, e solo per loro, non contano nemmeno i punti: `anna.rossi@gmail.com` e `annarossi@googlemail.com` sono la stessa casella ([fonte](https://support.google.com/mail/answer/7436150)), e senza questa regola basterebbe spostare un punto per moltiplicare il limite. Riguarda solo il conteggio: le email partono sempre verso l'indirizzo com'è stato scritto. Il rovescio della medaglia: chi invia tre messaggi usando l'indirizzo di un altro gli impedisce di usare il form fino al giorno dopo. Restano visibili email e telefono.
 
 ## Un invio, passo per passo
 
