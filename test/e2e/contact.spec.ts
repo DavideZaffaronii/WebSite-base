@@ -5,6 +5,7 @@ import { site } from '../../site/site.ts'
 import { localUrl, ports } from '../../scripts/lib/e2e-ports.ts'
 import { siteText } from '../helpers/texts.ts'
 import { expect, randomEmail, randomIp, test } from './support/fixtures.ts'
+import { tightestWindow } from './support/limits.ts'
 import { OWNER_EMAILS, brevoAttempts, mailpitMessagesFrom, resetBrevo } from './support/mail.ts'
 
 const DAY = 86_400_000
@@ -66,15 +67,22 @@ test('dopo un invio riuscito se ne può fare un altro, con una nuova verifica', 
   page,
   extraHTTPHeaders,
 }) => {
+  // La stessa persona due volte, dallo stesso indirizzo e dallo stesso IP: è il caso da provare. Solo se
+  // il progetto ammette un invio solo per ciascuno, il secondo arriva da un altro indirizzo e un altro IP
+  const allowsTwo = [limits.quotas.contactPerIp, limits.quotas.contactPerSender].every(
+    (quota) => tightestWindow(quota).limit >= 2,
+  )
+  const sender = randomEmail()
   await openForm(page)
   for (let index = 1; index <= 2; index++) {
-    // Indirizzo e IP nuovi: un progetto può ammettere un solo invio per ciascuno
-    const email = randomEmail()
-    await page.setExtraHTTPHeaders({ ...extraHTTPHeaders, 'CF-Connecting-IP': randomIp() })
+    const email = allowsTwo ? sender : randomEmail()
+    if (!allowsTwo) {
+      await page.setExtraHTTPHeaders({ ...extraHTTPHeaders, 'CF-Connecting-IP': randomIp() })
+    }
     await fillForm(page, email)
     await send(page)
     await expect(outcome(page)).toHaveText(/Messaggio inviato/)
-    expect(await mailpitMessagesFrom(email)).toHaveLength(1)
+    expect(await mailpitMessagesFrom(email)).toHaveLength(allowsTwo ? index : 1)
   }
 })
 
