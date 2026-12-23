@@ -214,6 +214,8 @@ describe('yarn deploy', () => {
       for (const command of [
         'wrangler deploy',
         'npx  wrangler   deploy --env production',
+        'npx wrangler@4 deploy --env production',
+        'npx wrangler@latest versions deploy --env production',
         'yarn wrangler --env production deploy',
         'node node_modules/wrangler/bin/wrangler.js deploy',
         'wrangler versions upload --env production',

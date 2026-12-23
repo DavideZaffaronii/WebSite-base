@@ -51,7 +51,7 @@ function isOtherWorker(config: string, rootDir: string): boolean {
 
 function publishesSite(command: string, rootDir: string): boolean {
   const words = command.trim().split(/\s+/)
-  const start = words.findIndex((word) => /(?:^|\/)wrangler(?:\.js)?$/.test(word))
+  const start = words.findIndex((word) => /(?:^|\/)wrangler(?:\.js|@[\w.^~-]+)?$/.test(word))
   if (start === -1) return false
   const args = words.slice(start + 1).map((word) => word.replace(/^["']|["']$/g, ''))
   // `deploy`, ma anche `versions upload` e `versions deploy`, che insieme fanno la stessa cosa
