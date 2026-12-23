@@ -204,6 +204,86 @@ test.describe('con cookie non tecnici', () => {
     }
   })
 
+  test('se nessuno sta usando la pagina il banner riceve il focus, ma con Tab se ne esce', async ({
+    page,
+  }) => {
+    await page.goto('/it/contatti')
+    await waitForBanner(page)
+    // Così gli screen reader lo annunciano
+    await expect(banner(page)).toBeFocused()
+    const isInBanner = () => banner(page).evaluate((element) => element.matches(':focus-within'))
+    const stops = await banner(page).locator('a[href], button').count()
+    for (const key of ['Tab', 'Shift+Tab']) {
+      await banner(page).focus()
+      // Uno in più di quanti sono: il primo Tab porta sul primo elemento, l'ultimo fuori
+      for (let index = 0; index <= stops && (await isInBanner()); index++) {
+        await page.keyboard.press(key)
+      }
+      expect(await isInBanner(), key).toBe(false)
+    }
+    await expect(banner(page)).toBeVisible()
+  })
+
+  test('chi sta già scrivendo quando compare il banner non perde né il focus né il testo', async ({
+    page,
+  }) => {
+    let release: () => void = () => undefined
+    const released = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/_nuxt/*.js', async (route) => {
+      const response = await route.fetch()
+      // Solo i file della libreria del banner
+      if ((await response.text()).includes('cc-main')) await released
+      await route.fulfill({ response })
+    })
+    await page.goto('/it/contatti', { waitUntil: 'commit' })
+    const name = page.locator('main').getByLabel('Nome')
+    await name.fill('Anna')
+    await waitForHydration(page)
+    await expect(banner(page)).toHaveCount(0)
+    release()
+    // I file già richiesti arrivano, i prossimi non passano più da qui
+    await page.unrouteAll({ behavior: 'wait' })
+    // Si continua a scrivere finché il banner non è comparso e fermo, e ancora un po' dopo: la libreria
+    // sposta il focus 200 ms dopo averlo mostrato
+    let text = 'Anna'
+    const type = async () => {
+      text += 'a'
+      await page.keyboard.type('a', { delay: 20 })
+    }
+    await expect
+      .poll(
+        async () => {
+          await type()
+          return banner(page).evaluateAll(
+            ([element]) => element && getComputedStyle(element).opacity,
+          )
+        },
+        { intervals: [10] },
+      )
+      .toBe('1')
+    for (let index = 0; index < 20; index++) await type()
+    await expect(name).toBeFocused()
+    await expect(name).toHaveValue(text)
+
+    // Chi va a scegliere torna poi dov'era
+    await banner(page).getByRole('button', { name: 'Rifiuta tutti' }).click()
+    await expect(banner(page)).toBeHidden()
+    await expect(name).toBeFocused()
+  })
+
+  test('chiuso il banner il focus torna dov’era prima di usarlo', async ({ page }) => {
+    await page.goto('/it/contatti')
+    await waitForBanner(page)
+    await expect(banner(page)).toBeFocused()
+    // Il campo si usa dopo la comparsa del banner, che la libreria ricorda come punto a cui tornare
+    const email = page.locator('main').getByLabel('Email')
+    await email.click()
+    await banner(page).getByRole('button', { name: 'Rifiuta tutti' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(banner(page)).toBeHidden()
+    await expect(email).toBeFocused()
+  })
+
   test('le preferenze si aprono anche se il banner non si era caricato', async ({ page }) => {
     let isBlocked = true
     let failures = 0

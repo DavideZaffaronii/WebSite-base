@@ -7,6 +7,7 @@
 - **`site/cookies.ts`** è il registro: ogni cookie che il sito imposta davvero deve essere lì. Da quell'elenco nascono il banner e le tabelle nella finestra delle preferenze. Un test confronta i cookie reali con il registro.
 - **Categorie**: `necessary` (sempre attiva), `preferences`, `analytics`, `marketing`. Tutte tranne la prima sono spente finché la persona non accetta.
 - **Il banner** segue le [Linee guida del Garante del 10 giugno 2021](https://www.garanteprivacy.it/home/docweb/-/docweb-display/docweb/9677876): "Rifiuta" ha la stessa evidenza di "Accetta", chiuderlo con la X equivale a rifiutare, il sito resta usabile, la scelta vale 6 mesi.
+- **Tastiera e screen reader**: il banner non è una finestra che blocca la pagina. Riceve il focus solo se nessuno sta usando la pagina, con Tab se ne esce, e alla chiusura il focus torna dov'era. La libreria da sola farebbe il contrario: `app/utils/consent-focus.ts`.
 - **Se cambiano privacy o cookie policy** in modo sostanziale, aumenta `policyVersion` in `site/site.ts`: la scelta viene chiesta di nuovo.
 - **Quando il consenso viene revocato** i cookie di quella categoria presenti nel registro vengono cancellati e la pagina si ricarica, perché uno script già in memoria non si può togliere in altro modo.
 
