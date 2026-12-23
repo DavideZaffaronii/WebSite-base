@@ -18,7 +18,15 @@ const CODE_DIRECTIVES = [
   'script-src-attr',
   'worker-src',
   'child-src',
+  'object-src',
+  'base-uri',
 ]
+/**
+ * Le sole fonti ammesse lì, qualunque cosa dica la configurazione: scritte qui e non prese da
+ * modules/site/checks.ts, così un controllo di configurazione allentato fa fallire questi test.
+ */
+const SAFE_CODE_SOURCE =
+  /^(?:'self'|'none'|'wasm-unsafe-eval'|https:\/\/(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*)$/
 
 /**
  * Direttive con i valori in ordine alfabetico. Toglie da `script-src` gli hash, l'unica parte che può
@@ -55,11 +63,13 @@ export function expectDeclaredCsp(csp: string | undefined, { thirdPartyServices 
   const served = parseCsp(csp)
   expect(served).toEqual(declaredCsp(thirdPartyServices))
   expect(served['object-src']).toEqual(["'none'"])
+  // Senza una di queste il browser ammette tutto
+  expect(served['script-src'] ?? served['default-src']).toBeDefined()
+  expect(served['base-uri']).toBeDefined()
   for (const [name, values] of Object.entries(served)) {
     expect(values, name).not.toContain("'unsafe-eval'")
     if (name !== 'style-src-attr') expect(values, name).not.toContain("'unsafe-inline'")
     if (!CODE_DIRECTIVES.includes(name)) continue
-    expect(values, name).not.toContain('blob:')
-    expect(values, name).not.toContain('data:')
+    expect(values.filter((value) => !SAFE_CODE_SOURCE.test(value))).toEqual([])
   }
 }

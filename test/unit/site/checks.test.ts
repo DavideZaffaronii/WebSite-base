@@ -53,6 +53,103 @@ describe('findConfigProblems', () => {
     ])
   })
 
+  const UNSAFE_FOR_CODE = [
+    ...['*', 'https:', 'http:', 'data:', 'blob:', 'filesystem:', 'wss:'],
+    ...["'unsafe-hashes'", "'strict-dynamic'", "'unsafe-inline'", "'unsafe-eval'"],
+    ...["'nonce-abc'", "'sha256-abc='", "'report-sample'", "'UNSAFE-INLINE'", 'HTTPS:'],
+    ...['http://cdn.example.com', 'wss://cdn.example.com', 'cdn.example.com', 'https://com'],
+    ...['https://*', 'https://*.com', 'https://*.example.com', 'https://cdn.example.com:*'],
+    ...["'self' *", "'self'; script-src *", "'self',*", ''],
+  ]
+  const CODE_DIRECTIVES = [
+    ...['script-src', 'script-src-elem', 'script-src-attr', 'worker-src', 'child-src'],
+    ...['default-src', 'object-src', 'base-uri'],
+  ]
+  const withCsp = (directive: string, sources: string[]) => ({
+    ...config,
+    security: { ...config.security, csp: { ...config.security.csp, [directive]: sources } },
+  })
+  const withService = (csp: Record<string, string[]>) => ({
+    ...config,
+    site: {
+      ...config.site,
+      thirdPartyServices: [
+        { id: 'stats', name: 'Stats', category: 'necessary' as const, csp: csp as object },
+      ],
+    },
+  })
+
+  it.each(CODE_DIRECTIVES)(
+    'in %s ammette solo il sito e domini scritti per intero',
+    (directive) => {
+      const passed = UNSAFE_FOR_CODE.filter(
+        (source) => findConfigProblems(withCsp(directive, ["'self'", source])).length === 0,
+      )
+      expect(passed).toEqual([])
+      for (const sources of [
+        ["'none'"],
+        ["'self'", 'https://cdn.example.com', 'https://a-b.c.it'],
+      ]) {
+        expect(findConfigProblems(withCsp(directive, sources)), sources.join()).toEqual([])
+      }
+    },
+  )
+
+  it('ammette ’wasm-unsafe-eval’ solo in script-src', () => {
+    const source = "'wasm-unsafe-eval'"
+    expect(findConfigProblems(withCsp('script-src', ["'self'", source]))).toEqual([])
+    for (const directive of CODE_DIRECTIVES.filter((name) => name !== 'script-src')) {
+      expect(findConfigProblems(withCsp(directive, [source])), directive).toHaveLength(1)
+    }
+  })
+
+  it('applica la stessa regola agli script di un servizio, non alle altre risorse', () => {
+    for (const source of UNSAFE_FOR_CODE) {
+      expect(findConfigProblems(withService({ 'script-src': [source] })), source).toContainEqual(
+        expect.stringContaining('script-src'),
+      )
+    }
+    expect(findConfigProblems(withService({ 'script-src': ['https://*.example.com'] }))).toEqual([
+      'site/site.ts → servizio "stats" → script-src: https://*.example.com non è ammesso: ' +
+        'qui serve ogni dominio per intero, es. https://cdn.esempio.it',
+    ])
+    // Le statistiche scrivono da domini che cambiano: lì non arriva codice
+    const real = {
+      'script-src': ['https://www.googletagmanager.com'],
+      'connect-src': ['https://*.google-analytics.com', 'wss://live.example.com'],
+      'img-src': ['https://*.google-analytics.com'],
+    }
+    expect(findConfigProblems(withService(real))).toEqual([])
+  })
+
+  it('non lascia aggirare il controllo con il nome della direttiva o con una fonte composta', () => {
+    for (const name of ['Script-Src', 'script-src *; x', 'img-src ']) {
+      expect(findConfigProblems(withCsp(name, ["'self'"])), name).toHaveLength(1)
+    }
+    for (const source of ["'self'; script-src-elem *", 'https://a.it https://b.it', "'self',x"]) {
+      expect(findConfigProblems(withCsp('img-src', [source])), source).toHaveLength(1)
+    }
+  })
+
+  it('chiede le direttive senza le quali è ammesso tutto', () => {
+    const without = (...names: string[]) => ({
+      ...config,
+      security: {
+        ...config.security,
+        csp: Object.fromEntries(
+          Object.entries(config.security.csp).filter(([name]) => !names.includes(name)),
+        ),
+      },
+    })
+    expect(findConfigProblems(without('base-uri'))).toEqual([
+      'site/security.ts → base-uri: manca, e senza è ammesso tutto',
+    ])
+    expect(findConfigProblems(without('default-src', 'script-src', 'object-src'))).toHaveLength(2)
+    // default-src le sostituisce
+    expect(findConfigProblems(without('script-src', 'object-src', 'worker-src'))).toEqual([])
+    expect(findConfigProblems(without('default-src'))).toEqual([])
+  })
+
   it('ammette unsafe-inline solo per gli attributi style e data: solo dove non si esegue codice', () => {
     expect(config.security.csp['style-src-attr']).toEqual(["'unsafe-inline'"])
     expect(config.security.csp['img-src']).toContain('data:')

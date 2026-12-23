@@ -43,6 +43,10 @@ thirdPartyServices: [
 ],
 ```
 
+In `script-src` serve **ogni dominio scritto per intero** (`https://www.googletagmanager.com`): `yarn lint` e il build rifiutano `https://*.dominio`, `*`, `https:`, `blob:`, `data:`, `'strict-dynamic'` e le altre parole chiave. Un `*.dominio` comprende anche file caricati da altri: `*.googleapis.com` contiene `storage.googleapis.com`, dove chiunque può pubblicare uno script. Se la documentazione del servizio propone un jolly, guarda nella scheda Rete del browser da quali domini arrivano davvero gli script ed elencali uno per uno. Nelle altre direttive, dove non arriva codice (`connect-src`, `img-src`, `frame-src`…), il jolly è ammesso: le statistiche di Google, per esempio, scrivono su `https://*.google-analytics.com`.
+
+Per una mappa usa quella incorporata in un `<iframe>` (`frame-src`) oppure MapLibre, con il suo file worker copiato nel sito. L'API JavaScript di Google Maps chiede `'unsafe-eval'` e `blob:` ([fonte](https://developers.google.com/maps/documentation/javascript/content-security-policy)): non è compatibile con questa base.
+
 **2. Aggiungi i suoi cookie** in `site/cookies.ts`, con testi IT/EN. L'elenco ufficiale è nella documentazione del servizio; i nomi variabili finiscono con `*` (es. `_ga_*`). Il banner propone solo le categorie presenti nel registro: se manca quella del servizio, il build si blocca.
 
 **3. Caricalo solo dopo il consenso**:
