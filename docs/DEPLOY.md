@@ -279,8 +279,18 @@ for p in /it /it/ /it/prova-404 /favicon.ico /sitemap.xml; do    # 3 per ogni ri
 done
 ```
 
+Un indirizzo con due barre o una barra rovesciata non deve portare a un altro sito. In locale Wrangler risponde `307` con `location: /example.org/`; su Cloudflare può cambiare lo stato, ma una `location` non deve mai iniziare con `//`, con `/\` o con `https://example.org`:
+
+```sh
+prova --path-as-is -H 'Sec-Fetch-Mode: navigate' "$SITO//example.org/"
+prova --path-as-is -H 'Sec-Fetch-Mode: navigate' "$SITO/\\example.org/"
+# Se il sito ha un redirect con una parte variabile (`/blog/* /it/notizie/:splat`), anche:
+prova --path-as-is "$SITO/blog//example.org"      # location: /it/notizie/…
+```
+
 Se un risultato è diverso:
 
+- **una `location` che porta a `example.org`**: chiunque può preparare un link con il dominio del sito che apre un altro sito. Segnalalo subito e, finché non è risolto, togli i redirect con una parte variabile.
 - **6 senza `etag`**: Cloudflare non sta usando il 404 statico. Il sito funziona lo stesso, ma ogni pagina inesistente conta nella quota.
 - **7 con `etag`**: le richieste dei bot non arrivano al Worker. Per la quota è meglio.
 - **10 con `immutable`**: il `404` di un file mancante resterebbe un anno nella cache dei browser. Segnalalo: [perché è un problema](PAGINE-STATICHE.md#lalternativa-run_worker_first).
