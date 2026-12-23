@@ -82,7 +82,10 @@ test('nessun errore del server, a parte quelli provocati da un test', () => {
       if (index !== -1) missing.splice(index, 1)
       return index === -1
     })
-    expect(unexpected, name).toEqual([])
+    expect(
+      unexpected,
+      `${name}: errori del server non dichiarati. Se un test li provoca apposta: provokedServerErrors in test/e2e/project-setup.ts`,
+    ).toEqual([])
     expect(missing, `${name}: provocati, ma senza la loro riga`).toEqual([])
     // Un errore fuori da Nitro (es. in server/worker-entry.ts) non passa dal gestore: lo scrive Wrangler
     expect(log.split('\n').filter((line) => line.includes('wrangler:error'))).toEqual([])
