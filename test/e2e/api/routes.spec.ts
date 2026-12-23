@@ -5,6 +5,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
+import { site } from '../../../site/site.ts'
 import { expect, test } from '../support/fixtures.ts'
 
 const WORKERS = [
@@ -85,6 +86,30 @@ for (const [name, output] of WORKERS) {
       await Promise.all(group.map(([method, path]) => check(method, path)))
     }
     expect(failures).toEqual([])
+  })
+
+  test(`ogni pagina ha un solo indirizzo: ${name}`, async ({ request }) => {
+    const get = (path: string) =>
+      request.get(`${localUrl(ports[name])}${path}`, { maxRedirects: 0 })
+    for (const path of ['/it', '/en', '/it/contatti', '/en/contact']) {
+      expect((await get(path)).status(), path).toBe(200)
+      // Con le maiuscole è un altro indirizzo, anche se la pagina è statica e la richiesta arriva al Worker
+      const upper = path.toUpperCase()
+      const forms = [upper, `${upper}/`, `${path.slice(0, -1)}${upper.at(-1)}`]
+      for (const form of [...forms, `/${upper[1]}${path.slice(2)}`]) {
+        expect((await get(form)).status(), form).toBe(404)
+      }
+      // La barra finale resta ammessa: una pagina statica rimanda all'indirizzo senza, una del Worker
+      // lo dichiara come canonico
+      const withSlash = await get(`${path}/`)
+      if (withSlash.status() === 200) {
+        const canonical = /<link[^>]*rel="canonical"[^>]*>/.exec(await withSlash.text())?.[0]
+        expect(canonical, path).toContain(`href="https://${site.domain}${path}"`)
+      } else {
+        expect(withSlash.status(), path).toBe(307)
+        expect(withSlash.headers().location, path).toBe(path)
+      }
+    }
   })
 
   test(`il nome del sito non lo decide chi chiama: ${name}`, async ({ request }) => {
