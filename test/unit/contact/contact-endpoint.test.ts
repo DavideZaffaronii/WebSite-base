@@ -348,7 +348,7 @@ describe('avviso al titolare quando le email si fermano', () => {
     expect([alerts(), attempts]).toEqual([[alert], 3])
   })
 
-  it('un avviso sempre rifiutato non consuma il tetto lasciato alle altre email', async () => {
+  it('un avviso sempre rifiutato si ferma a tre tentativi, senza occupare altri posti del tetto', async () => {
     setCaps(10, 1)
     const send = sender()
     const answer = globalThis.fetch
