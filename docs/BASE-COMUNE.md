@@ -32,6 +32,27 @@ Se ci sono conflitti:
 
 Lo stesso schema vale tra un template e un sito creato da quel template, se il sito è nato come **clone** (con il template tenuto come remote). "Use this template" di GitHub crea invece una repo senza storia, che non può ricevere aggiornamenti in questo modo.
 
+### Una volta sola: se la derivata è ferma a `base-v1.0.3` o prima
+
+Alcune aggiunte del progetto hanno ora un file loro. Vanno spostate durante il primo merge, prima del commit, **anche dove git non segnala conflitti**: altrimenti resterebbero in un file della base e darebbero un conflitto a uno degli aggiornamenti successivi. Per avere il tempo di farlo, avvia il merge così:
+
+```sh
+git merge --no-commit base/main
+```
+
+1. **`package.json`, script `preview`.** Tieni la riga della base, `"preview": "node scripts/preview.ts"`. Le variabili che avevi aggiunto con `--var` vanno in `scripts/preview-setup.ts`, per esempio `vars: ({ url }) => ({ PUBLIC_APP_URL: url })`. Nome e dipendenze del progetto restano dove sono.
+2. **`docs/BASE-COMUNE.md`, dipendenze.** Le righe da spostare in [DIPENDENZE-PROGETTO.md](DIPENDENZE-PROGETTO.md) sono quelle che mostra il primo comando; il secondo riporta il file a quello della base.
+
+   ```sh
+   git diff MERGE_HEAD -- docs/BASE-COMUNE.md
+   git checkout MERGE_HEAD -- docs/BASE-COMUNE.md
+   ```
+
+3. **`docs/legal-templates/`.** Riporta alla versione della base anche `README.md` e `{it,en}/cookie-policy.md`, con gli stessi due comandi. I template del progetto si elencano in fondo al README, sotto "Template del progetto"; i cookie vanno in `{it,en}/cookie-policy/`, un file per gruppo ([come](legal-templates/README.md#aggiungere-cookie-alla-cookie-policy)).
+4. **`nuxt.config.ts`.** Se il progetto aveva già una chiave `router`, uniscila a quella della base: git non segnala due chiavi uguali, ma `yarn typecheck` sì.
+
+Poi `yarn install`, i controlli di sempre e `git commit`.
+
 ## A chi appartiene ogni file
 
 ### (a) File della base: nelle derivate non si toccano
