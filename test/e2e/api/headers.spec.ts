@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { navigationsReachWorker } from '../../../scripts/lib/read-wrangler.ts'
 import { LOCAL_MEDIA_BASE, mediaKeys, type MediaManifest } from '../../../shared/site/media.ts'
@@ -137,9 +137,13 @@ test('cache: lunga per i file con hash, mai per API ed errori', async ({ request
 
 // Le pagine di prova sono della base, quelle della sitemap del progetto: può dichiarare per loro un
 // Cache-Control diverso, ma una pagina resa dal Worker non deve mai uscirne senza
-for (const [name, fixtures] of [
-  ['main', []],
-  ['variant', [FIXTURE_PAGES.spa, FIXTURE_PAGES.injected].map((path) => `/it/${path}`)],
+for (const [name, output, fixtures] of [
+  ['main', '.output', []],
+  [
+    'variant',
+    '.output-variant',
+    [FIXTURE_PAGES.spa, FIXTURE_PAGES.injected].map((path) => `/it/${path}`),
+  ],
 ] as const) {
   test(`cache: le pagine rese dal Worker non si conservano, quelle statiche non cambiano: ${name}`, async ({
     request,
@@ -150,8 +154,10 @@ for (const [name, fixtures] of [
     const cacheOf = async (path: string, status = 200) => {
       const response = await request.get(`${server}${path}`, { maxRedirects: 0 })
       expect(response.status(), path).toBe(status)
-      const { etag, 'cache-control': cache } = response.headers()
-      return { isStatic: etag !== undefined, cache }
+      // Si guarda se il file c'è: l'etag può averlo anche una pagina del Worker, es. con `swr`
+      const files = path === '/' ? ['/index'] : [path, `${path}/index`]
+      const isStatic = files.some((file) => existsSync(`${output}/public${file}.html`))
+      return { isStatic, cache: response.headers()['cache-control'] }
     }
     const statik = { isStatic: true, cache: 'public, max-age=0, must-revalidate' }
     const rendered = { isStatic: false, cache: 'no-store' }
