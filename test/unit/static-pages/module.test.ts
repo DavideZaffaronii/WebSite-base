@@ -275,4 +275,11 @@ describe('_redirects', () => {
     await compiled()
     expect(() => readFileSync(join(publicDir, '_redirects'))).toThrow('ENOENT')
   })
+
+  // `/vai/altro.example` porterebbe a `https://altro.example`, con il dominio del cliente nel link
+  it('ferma il build se una riga di public/_redirects lascia scegliere il sito di arrivo', async () => {
+    const { publicDir, compiled } = await build({ routeRules })
+    writeFileSync(join(publicDir, '_redirects'), '/vai/* https://:splat 302\n')
+    await expect(compiled()).rejects.toThrow('dominio')
+  })
 })

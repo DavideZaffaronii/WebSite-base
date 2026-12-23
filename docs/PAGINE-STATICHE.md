@@ -127,6 +127,14 @@ Un'intera sezione si sposta con una riga sola: `'/blog/**': { redirect: { to: '/
 
 Oppure, per elenchi lunghi, un file `public/_redirects` con una riga per indirizzo (`/chi-siamo.html /it/chi-siamo 301`). Il build unisce le due fonti in `_redirects`, che Cloudflare esegue senza il Worker. A parità di indirizzo vale la riga di `public/_redirects`.
 
+Il build controlla i redirect di tutte e due le fonti e si ferma se uno è scritto male (Cloudflare lo salterebbe con un solo avviso) o se lascia scegliere il sito di arrivo a chi prepara il link:
+
+- la destinazione inizia con `/` seguita da una parte fissa (`/it/notizie/:splat`), oppure con `https://` e un dominio scritto per intero (`https://shop.example/:splat`);
+- sono rifiutati `/:splat`, `/**`, `//altro.example`, `https://:splat`, `https://shop.example:splat` e le barre rovesciate: con `/vecchio/* /:splat` l'indirizzo `/vecchio//altro.example` porterebbe a `//altro.example`, cioè a un altro sito, con il dominio del cliente nel link;
+- lo stato è `301`, `302`, `303`, `307` o `308`. In `public/_redirects` si può omettere (vale `302`) o scrivere `200`, che mostra un'altra pagina del sito senza cambiare indirizzo.
+
+Un redirect verso un altro sito con il dominio scritto per intero è accettato: lo decide chi scrive la regola, non chi visita. Il controllo è nel build: usa sempre `yarn deploy`, perché dopo un build fallito in `.output/` resta il file non controllato.
+
 Per un indirizzo con un redirect di `routeRules` il build non crea nessun file, e un link interno che lo usa non ferma il build: funziona, con un passaggio in più. Meglio correggere il link. Un vecchio indirizzo scritto solo in `public/_redirects` il build invece non lo conosce: un link interno che lo usa lo ferma, come ogni link rotto.
 
 ## Come sono fatti i test

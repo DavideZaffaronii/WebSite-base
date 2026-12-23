@@ -121,18 +121,68 @@ export function isRedirected(rules: Record<string, RedirectRule>) {
   }
 }
 
-/** Una riga di `_redirects` è testo separato da spazi: un valore sbagliato ne cambierebbe il senso. */
-function assertRedirect(from: string, { to, statusCode }: NonNullable<RedirectRule['redirect']>) {
-  const fail = (problem: string) => {
-    throw new Error(`Redirect da ${JSON.stringify(from)}: ${problem}`)
+/** Gli stati che Cloudflare accetta: con `200` mostra un'altra pagina del sito allo stesso indirizzo. */
+const LINE_STATUSES = ['200', '301', '302', '303', '307', '308']
+const REDIRECT_STATUSES = LINE_STATUSES.filter((status) => status !== '200')
+
+/**
+ * Controlla un redirect prima che arrivi in `_redirects`, da `routeRules` o da una riga scritta a mano.
+ *
+ * Una riga è testo separato da spazi: un valore sbagliato ne cambierebbe il senso, e una riga che
+ * Cloudflare non capisce viene saltata con un solo avviso. La destinazione poi la deve decidere chi
+ * scrive la regola. Se una parte variabile (`**`, `:splat`, `:nome`) fa da dominio, o da prima parte
+ * del percorso, il sito di arrivo lo sceglie chi prepara il link: con `/vecchio/* /:splat`
+ * l'indirizzo `/vecchio//altro.example` porta a `//altro.example`, che per un browser è un altro sito.
+ */
+function assertRedirect(
+  origin: string,
+  from: string,
+  to: string | undefined,
+  status: string | undefined,
+  statuses: string[],
+) {
+  const fail = (problem: string): never => {
+    throw new Error(`${origin}: ${problem}`)
   }
-  if (!to) fail('manca la destinazione')
+  if (!to) return fail('manca la destinazione')
   if (/\s/.test(from + to)) fail('gli indirizzi non possono contenere spazi (usa %20)')
-  if (![301, 302, 303, 307, 308].includes(statusCode)) {
-    fail(`stato ${statusCode} non valido: usa 301 o 302`)
+  if (/\p{Cc}/u.test(from + to)) fail('gli indirizzi contengono caratteri di controllo')
+  if (!from.startsWith('/')) fail('l\'indirizzo di partenza deve iniziare con "/"')
+  if (status !== undefined && !statuses.includes(status)) {
+    fail(`stato ${status} non valido: usa 301 o 302`)
   }
-  // `/vecchio//altro.example` diventerebbe `//altro.example`
-  if (to === '/**') fail('verso "/**" si potrebbe finire fuori dal sito: usa per esempio "/it/**"')
+  const target = JSON.stringify(to)
+  if (to.includes('\\')) {
+    fail(`${target} contiene una barra rovesciata, che i browser leggono come "/"`)
+  }
+  if (to.startsWith('/')) {
+    const first = to.slice(1).split(/[/?#]/, 1)[0]!
+    if (to.startsWith('//') || /[:*]/.test(first)) {
+      fail(
+        `${target} può portare fuori dal sito: dopo la prima "/" serve una parte fissa, per esempio "/it/…". Un altro sito si scrive con "https://"`,
+      )
+    }
+    return
+  }
+  const host = /^https:\/\/([^/?#]*)/.exec(to)?.[1]
+  if (host === undefined) return fail(`${target} deve iniziare con "/" oppure con "https://"`)
+  if (!/^[a-z0-9.-]+(?::\d+)?$/i.test(host)) {
+    fail(
+      `in ${target} il dominio deve essere fisso: scrivilo per intero e chiudilo con "/" prima di ogni parte variabile`,
+    )
+  }
+}
+
+/** Le righe di `public/_redirects`, senza i commenti, controllate come i redirect di `routeRules`. */
+function assertOwnLines(lines: string[]) {
+  for (const line of lines.filter((line) => !line.startsWith('#'))) {
+    const origin = `_redirects, riga ${JSON.stringify(line)}`
+    const [from, to, status, ...rest] = line.split(/\s+/)
+    if (rest.length > 0) {
+      throw new Error(`${origin}: troppe parti, bastano indirizzo, destinazione e stato`)
+    }
+    assertRedirect(origin, from!, to, status, LINE_STATUSES)
+  }
 }
 
 /**
@@ -140,18 +190,23 @@ function assertRedirect(from: string, { to, statusCode }: NonNullable<RedirectRu
  * modulo della sitemap. Da soli li eseguirebbe il Worker: una richiesta contata a ogni visita, e con
  * `404-page` chi naviga riceverebbe il 404 statico. Nitro lo fa solo per Cloudflare Pages.
  *
- * Le righe scritte a mano in `public/_redirects` restano e hanno la precedenza.
+ * Le righe scritte a mano in `public/_redirects` restano e hanno la precedenza. Cloudflare le esegue
+ * così come sono: passano dagli stessi controlli.
  */
 export function mergeRedirects(current: string, rules: Record<string, RedirectRule>): string {
-  const own = current.split('\n').filter((line) => line.trim())
-  const declared = new Set(own.map((line) => line.trim().split(/\s+/)[0]))
+  const own = current
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  assertOwnLines(own)
+  const declared = new Set(own.map((line) => line.split(/\s+/)[0]))
   const added = redirectSources(rules)
     // Doppioni interni di Nuxt, uno per ogni redirect
     .filter((path) => !path.endsWith('/_payload.json'))
     .flatMap((path) => {
-      const redirect = rules[path]!.redirect!
-      assertRedirect(path, redirect)
-      const { to, statusCode } = redirect
+      const { to, statusCode } = rules[path]!.redirect!
+      const origin = `Redirect da ${JSON.stringify(path)}`
+      assertRedirect(origin, path, to, String(statusCode), REDIRECT_STATUSES)
       const row = (from: string, target: string) => ({
         from,
         line: `${from} ${target} ${statusCode}`,

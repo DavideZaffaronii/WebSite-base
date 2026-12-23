@@ -126,6 +126,73 @@ describe('_redirects', () => {
     expect(() => mergeRedirects('', { [from]: rule })).toThrow(reason)
   })
 
+  // Se il sito di arrivo si sceglie nell'indirizzo, un link con il dominio del cliente porta dove vuole
+  // chi lo ha scritto: `/vai/altro.example` finirebbe su `https://altro.example`
+  it.each([
+    ['/vai/**', to('https://**', 301), 'dominio'],
+    ['/vai/**', to('https://shop.example**', 301), 'dominio'],
+    ['/vai/**', to('//**', 301), 'fuori dal sito'],
+    ['/vai/**', to('/**/pagina', 301), 'fuori dal sito'],
+    ['/a', to('/:splat', 301), 'fuori dal sito'],
+    ['/a', to('//altro.example/x', 301), 'fuori dal sito'],
+    ['/a', to('/\\altro.example', 301), 'barra rovesciata'],
+    ['/a', to('http://altro.example/', 301), 'https://'],
+    ['/a', to('javascript:alert(1)', 301), 'https://'],
+    ['/a', to('it/pagina', 301), 'https://'],
+  ])(
+    'rifiuta %j → %j: la destinazione non è fissa o non è un indirizzo (%s)',
+    (from, rule, reason) => {
+      expect(() => mergeRedirects('', { [from]: rule })).toThrow(reason)
+    },
+  )
+
+  // Le righe di `public/_redirects` arrivano a Cloudflare così come sono: valgono le stesse regole
+  it.each([
+    ['/old/* /:splat 301', 'fuori dal sito'],
+    ['/p/:nome /:nome 301', 'fuori dal sito'],
+    ['/vai/* https://:splat 301', 'dominio'],
+    ['/vai/:dove https://:dove/ 302', 'dominio'],
+    ['/shop/* https://shop.example:splat 301', 'dominio'],
+    ['/a https://sito.example@altro.example/ 301', 'dominio'],
+    ['/a //altro.example/x 301', 'fuori dal sito'],
+    ['/a /\\altro.example 301', 'barra rovesciata'],
+    ['/a https:\\\\altro.example 301', 'barra rovesciata'],
+    ['/a http://altro.example/ 301', 'https://'],
+    ['/a javascript:alert(1)', 'https://'],
+    ['/a it/pagina 301', 'https://'],
+    // Cloudflare salta una riga che non capisce e avvisa soltanto: il redirect non esisterebbe
+    ['/a /it 404', 'stato 404'],
+    ['/a /it permanent', 'stato permanent'],
+    ['/a', 'destinazione'],
+    ['/a /it 301 extra', 'troppe parti'],
+    ['a /it 301', 'deve iniziare con "/"'],
+    ['https://sito.example/a /it 301', 'deve iniziare con "/"'],
+    ['/a\u0000 /it 301', 'caratteri di controllo'],
+  ])('rifiuta la riga scritta a mano %j (%s)', (line, reason) => {
+    expect(() => mergeRedirects(`/prima /it 301\n${line}\n`, {})).toThrow(reason)
+    expect(() => mergeRedirects(`${line}\r\n`, {})).toThrow(`riga ${JSON.stringify(line)}`)
+  })
+
+  it('accetta le forme che restano nel sito o vanno a un dominio scritto per intero', () => {
+    const lines = [
+      '# vecchio sito',
+      '/chi-siamo.html /it/chi-siamo 301',
+      '/senza-stato /it',
+      '/home / 301',
+      '/cerca /it?da=vecchio#risultati 302',
+      '/stessa-pagina /it 200',
+      '/prenota https://prenotazioni.example/cliente?lang=it 302',
+      '/blog/* /it/notizie/:splat 301',
+      '/p/:nome /it/prodotti/:nome 302',
+      '/shop/* https://shop.example:8443/:splat 301',
+    ]
+    expect(mergeRedirects(`${lines.join('\n')}\n`, {})).toBe(`${lines.join('\n')}\n`)
+    const rules = { '/shop/**': to('https://shop.example/**', 301), '/x': to('/', 302) }
+    expect(mergeRedirects('', rules)).toBe(
+      '/shop https://shop.example 301\n/x / 302\n/shop/* https://shop.example/:splat 301\n',
+    )
+  })
+
   it('conserva le righe scritte dal progetto, che hanno la precedenza', () => {
     const current =
       '/chi-siamo.html /it/chi-siamo 301\n/sitemap.xml /altra.xml 301\n/old/* /it 302\n'
