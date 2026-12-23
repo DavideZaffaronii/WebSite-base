@@ -25,6 +25,19 @@ const BUILD_PREFIXES = /^(?:NUXT_|NITRO_|WRANGLER_BUILD_)/
 /** Hanno uno di quei prefissi ma non riguardano il risultato */
 const HARMLESS = ['NUXT_TELEMETRY_DISABLED', 'NUXT_IGNORE_UPDATE_CHECK']
 
+/**
+ * Vercel e Netlify le impostano nei loro build di anteprima, e nuxt-site-config le crede anche qui: il
+ * sito andrebbe online con un robots.txt che vieta tutto e `noindex` su ogni pagina statica. Contano
+ * solo con questi valori; le altre variabili di quei servizi (URL, SITE_NAME…) perdono contro site/.
+ */
+const PREVIEW_EFFECT = 'costruisce un’anteprima, che i motori di ricerca non possono leggere'
+const NETLIFY_PREVIEWS = ['deploy-preview', 'branch-deploy']
+
+function marksPreview(name: string, value: string, env: Env): boolean {
+  if (name === 'VERCEL_ENV') return value === 'preview'
+  return name === 'CONTEXT' && env.NETLIFY === 'true' && NETLIFY_PREVIEWS.includes(value)
+}
+
 /** Variabili presenti che impediscono di pubblicare, con il motivo. */
 function findBuildVariables(env: Env): [name: string, effect: string][] {
   return Object.entries(env).flatMap(([name, value]): [string, string][] => {
@@ -32,6 +45,7 @@ function findBuildVariables(env: Env): [name: string, effect: string][] {
     // Anche vuota: Nuxt la userebbe al posto del valore in nuxt.config.ts
     if (BUILD_PREFIXES.test(name)) return [[name, 'sostituisce una parte della configurazione']]
     if (name === 'NODE_ENV' && value === 'test') return [[name, 'costruisce in modalità di prova']]
+    if (marksPreview(name, value, env)) return [[name, PREVIEW_EFFECT]]
     const effect = BUILD_VARIABLES[name]
     return value && effect ? [[name, effect]] : []
   })

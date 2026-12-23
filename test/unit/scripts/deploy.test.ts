@@ -33,6 +33,16 @@ describe('yarn deploy', () => {
     expect(JSON.stringify(result)).toContain(`unset ${name}`)
   })
 
+  it.each([
+    ['VERCEL_ENV', { VERCEL_ENV: 'preview' }],
+    ['CONTEXT', { NETLIFY: 'true', CONTEXT: 'deploy-preview' }],
+    ['CONTEXT', { NETLIFY: 'true', CONTEXT: 'branch-deploy' }],
+  ])('si rifiuta con %s di un’anteprima: il sito vieterebbe i motori di ricerca', (name, env) => {
+    const result = plan([], env)
+    expect(result).toMatchObject({ ok: false })
+    expect(JSON.stringify(result)).toContain(`unset ${name}`)
+  })
+
   it('elenca insieme tutte le variabili da togliere', () => {
     const result = plan([], { BUILD_VARIANT: 'variant', NODE_ENV: 'test', SITE_DIR: 'x', CI: '1' })
     const names = [...JSON.stringify(result).matchAll(/unset (\w+)/g)].map(([, name]) => name)
@@ -46,8 +56,12 @@ describe('yarn deploy', () => {
       ...{ TEST_HOOKS: 'true', TEST_DOH_URL: 'http://x', TEST_BREVO_URL: 'http://x' },
       ...{ WRANGLER_PORT: '8787', DEV_PORT: '3000', MAILPIT_HTTP_PORT: '8025', PORT: '1' },
       ...{ CLOUDFLARE_ACCOUNT_ID: 'x', CLOUDFLARE_API_TOKEN: 'x', R2_ACCOUNT_ID: 'x' },
+      // Di altri servizi: cambiano il build solo con i valori di un'anteprima
+      ...{ VERCEL_ENV: 'production', CONTEXT: 'deploy-preview', URL: 'https://x', SITE_NAME: 'x' },
+      ...{ HTTPS_PROXY: 'http://x', COMPATIBILITY_DATE: '2024-01-01', CF_PAGES: '1', VERCEL: '1' },
     }
     expect(plan([], harmless)).toMatchObject({ ok: true })
+    expect(plan([], { NETLIFY: 'true', CONTEXT: 'production' })).toMatchObject({ ok: true })
   })
 
   it('conosce ogni variabile che la base legge durante il build', () => {
