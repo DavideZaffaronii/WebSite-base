@@ -24,7 +24,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 
   async function load() {
     // Tutto ciò che riguarda il banner si scarica qui: un sito con soli cookie tecnici non lo paga
-    const [consent, { releaseBannerFocus }] = await Promise.all([
+    const [consent, { keepConsentFocusUsable }] = await Promise.all([
       import('vanilla-cookieconsent'),
       import('~/utils/consent-focus'),
       import('~/assets/css/consent.css'),
@@ -35,8 +35,6 @@ export default defineNuxtPlugin((nuxtApp) => {
       void nuxtApp.callHook('consent:change', granted.value)
     }
     const save = () => void persist(consent.getCookie())
-
-    let restoreFocus = () => {}
 
     watch(locale, (language) => void consent.setLanguage(language))
 
@@ -50,12 +48,7 @@ export default defineNuxtPlugin((nuxtApp) => {
         isHttps: location.protocol === 'https:',
         translate: (key, language) => t(key, {}, { locale: language }),
       }),
-      onModalReady: ({ modalName, modal }) => {
-        if (modalName === 'consentModal') restoreFocus = releaseBannerFocus(modal)
-      },
-      onModalHide: ({ modalName }) => {
-        if (modalName === 'consentModal') restoreFocus()
-      },
+      ...keepConsentFocusUsable(),
       onFirstConsent: save,
       // Anche a ogni nuova visita, con la scelta già salvata
       onConsent: update,

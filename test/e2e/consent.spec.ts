@@ -327,6 +327,53 @@ test.describe('con cookie non tecnici', () => {
     await expect(email).toBeFocused()
   })
 
+  /** Dov'è il focus, o `null` se non è su nessun elemento della pagina */
+  const focused = (page: Page) =>
+    page.evaluate(() => {
+      const active = document.activeElement
+      if (!active || active === document.body) return null
+      return `${active.closest('#cc-main') ? 'banner' : 'pagina'}: ${active.outerHTML.slice(0, 120)}`
+    })
+
+  for (const choice of ['accept', 'reject', 'close', 'preferences'] as const) {
+    test(`chi sceglie da tastiera a pagina appena aperta riparte dall’inizio: ${choice}`, async ({
+      page,
+    }) => {
+      await page.goto('/it/contatti')
+      await waitForBanner(page)
+      await expect(banner(page)).toBeFocused()
+      if (choice === 'preferences') {
+        await bannerButton(page, 'manage').focus()
+        await page.keyboard.press('Enter')
+        // La libreria porta il focus nella finestra poco dopo averla mostrata: si sceglie da lì
+        await expect(preferences(page).locator(':focus')).toHaveCount(1)
+        await preferences(page)
+          .getByRole('button', { name: text('banner.rejectAll') })
+          .focus()
+      } else {
+        await bannerButton(page, choice).focus()
+      }
+      await page.keyboard.press('Enter')
+      await expect(banner(page)).toBeHidden()
+      await expect(preferences(page)).toBeHidden()
+      // Il banner è l'ultima cosa della pagina: senza un posto a cui tornare, il primo Tab uscirebbe
+      // dal documento, verso la barra del browser
+      await page.keyboard.press('Tab')
+      const afterChoice = await focused(page)
+      expect(afterChoice).toMatch(/^pagina: /)
+
+      // Come su una pagina in cui il banner non è mai comparso
+      await page.reload()
+      await expectNoBanner(page)
+      await page.keyboard.press('Escape')
+      await expect(preferences(page)).toBeHidden()
+      await page.reload()
+      await waitForHydration(page)
+      await page.keyboard.press('Tab')
+      expect(await focused(page)).toBe(afterChoice)
+    })
+  }
+
   test('le preferenze si aprono anche se il banner non si era caricato', async ({ page }) => {
     let isBlocked = true
     let failures = 0
