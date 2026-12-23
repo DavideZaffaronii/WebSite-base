@@ -363,6 +363,26 @@ describe('avviso al titolare quando le email si fermano', () => {
     expect(attempts).toBe(3)
   })
 
+  // Chi sta in mezzo ha perso la risposta del provider, che può aver accettato l'email
+  it.each([502, 504])(
+    'una risposta %i di un intermediario non dice che è stato rifiutato: non si riprova',
+    async (status) => {
+      setCaps(10, 1)
+      const send = sender()
+      const answer = globalThis.fetch
+      let attempts = 0
+      vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+        if (!String(init?.body).includes('"cap-alert"')) return answer(input, init)
+        attempts++
+        return Promise.resolve(Response.json({}, { status }))
+      })
+      expect(await send(0)).toMatchObject(OK)
+      for (const minutes of [1, 15, 30]) expect(await send(minutes)).toMatchObject(UNAVAILABLE)
+      expect(attempts).toBe(1)
+      expect(reasons()).toContain(`email_error:http_${status}`)
+    },
+  )
+
   it('se non si sa se è arrivato non si riprova: meglio nessun doppione', async () => {
     setCaps(10, 1)
     const send = sender()
