@@ -243,8 +243,8 @@ Le immagini si pubblicano comunque dal computer: le credenziali R2 non vanno in 
 
 Si pubblica in due modi: **dal terminale** con `yarn deploy`, oppure da [GitHub Actions](#deploy-da-github-actions-facoltativo), che esegue lo stesso comando. Le altre vie no:
 
-- **Workers Builds** (dashboard → il Worker → Settings → Builds), il servizio di Cloudflare che costruisce e pubblica a ogni push. Imposta da sé `WRANGLER_CI_OVERRIDE_NAME`, una delle variabili che `yarn deploy` rifiuta: con quella variabile il nome del Worker non è più quello di `wrangler.jsonc`, e da qui non si può distinguere il valore giusto da uno sbagliato. Il deploy si ferma quindi sempre, senza pubblicare nulla. Non aggirarlo mettendo `npx wrangler deploy` come comando: salterebbe tutti i controlli del [passo 8](#8-primo-deploy), e senza `--env` non userebbe la configurazione di produzione. Per pubblicare da un push usa GitHub Actions.
-- **`wrangler deploy` a mano** sul Worker del sito, per gli stessi motivi.
+- **Workers Builds** (dashboard → il Worker → Settings → Builds), il servizio di Cloudflare che costruisce e pubblica a ogni push. Imposta da sé `WRANGLER_CI_OVERRIDE_NAME`, una delle variabili che `yarn deploy` rifiuta: con quella variabile il nome del Worker non è più quello di `wrangler.jsonc`, e da qui non si può distinguere il valore giusto da uno sbagliato. Il deploy si ferma quindi sempre, senza pubblicare nulla. Non aggirarlo lasciando il comando proposto da Cloudflare, che chiama Wrangler direttamente: salterebbe tutti i controlli del [passo 8](#8-primo-deploy), e senza `--env` non userebbe la configurazione di produzione. Per pubblicare da un push usa GitHub Actions.
+- **Wrangler chiamato a mano** per pubblicare il Worker del sito, per gli stessi motivi.
 - **L'editor nella dashboard** di Cloudflare: la modifica sparisce al deploy successivo.
 
 ## Limiti del piano gratuito
