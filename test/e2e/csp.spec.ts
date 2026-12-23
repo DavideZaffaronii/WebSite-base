@@ -4,12 +4,20 @@
  */
 import { createHash } from 'node:crypto'
 import { localUrl, ports } from '../../scripts/lib/e2e-ports.ts'
+import { navigationsReachWorker } from '../../scripts/lib/read-wrangler.ts'
 import { FIXTURE_PAGES, INJECTED_CODE } from '../fixtures/site-variant/names.ts'
 import { CSP } from './support/csp.ts'
 import { expect, test } from './support/fixtures.ts'
 import { waitForHydration } from './support/page.ts'
 
 test.use({ baseURL: localUrl(ports.variant) })
+
+/** In un sito tutto statico il browser non può aprire una pagina resa dal Worker: c'è solo la statica */
+const skipWorkerPage = (isStatic: boolean) =>
+  test.skip(
+    !isStatic && !navigationsReachWorker(),
+    'il progetto non fa arrivare le navigazioni al Worker (not_found_handling in wrangler.jsonc)',
+  )
 
 const hashOf = (code: string) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`
 
@@ -21,6 +29,7 @@ for (const [label, path, isStatic] of [
     page,
     pageProblems,
   }) => {
+    skipWorkerPage(isStatic)
     const response = await page.goto(`/it/${path}`)
     expect(response?.status()).toBe(200)
     expect('etag' in response!.headers()).toBe(isStatic)
@@ -33,13 +42,14 @@ for (const [label, path, isStatic] of [
   })
 }
 
-for (const [label, path] of [
-  ['resa dal Worker', FIXTURE_PAGES.injected],
-  ['statica', FIXTURE_PAGES.injectedStatic],
+for (const [label, path, isStatic] of [
+  ['resa dal Worker', FIXTURE_PAGES.injected, false],
+  ['statica', FIXTURE_PAGES.injectedStatic, true],
 ] as const) {
   test(`script iniettato in una pagina ${label}: resta bloccato ovunque si trovi`, async ({
     page,
   }) => {
+    skipWorkerPage(isStatic)
     const violations: string[] = []
     page.on('console', (message) => {
       if (message.text().startsWith('CSP: script-src-elem inline')) violations.push(message.text())

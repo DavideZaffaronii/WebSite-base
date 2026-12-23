@@ -42,8 +42,12 @@ const forms = (path: string) => [
 ]
 const encode = (char: string) => `%${char.charCodeAt(0).toString(16)}`
 
-/** Testi scritti per chi sviluppa: messaggi dei moduli, percorsi dei file, punti del codice */
-const INTERNALS = /prerendered|zeroRuntime|node_modules|\.mjs|"stack"/
+/**
+ * Testi scritti per chi sviluppa: messaggi dei moduli, percorsi dei file, punti del codice.
+ * `prerenderedAt` è invece un dato di ogni pagina statica di Nuxt, e in un sito con una pagina 404
+ * statica è nel corpo di alcune risposte 404.
+ */
+const INTERNALS = /prerendered(?!At")|zeroRuntime|node_modules|\.mjs|"stack"/
 
 for (const [name, output] of WORKERS) {
   test(`nessun indirizzo provoca un errore del server: ${name}`, async ({ request }) => {

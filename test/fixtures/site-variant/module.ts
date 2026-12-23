@@ -8,7 +8,9 @@ import { site } from './site.ts'
 import { FIXTURE_PAGES } from './names.ts'
 
 const PAGES = [
-  { path: FIXTURE_PAGES.spa, file: 'SpaPage', rules: { ssr: false } },
+  // Fuori dalla sitemap: pages.spec.ts le apre tutte, e in un sito tutto statico il browser non può
+  // aprire una pagina resa dal Worker. La prova csp.spec.ts, dove si può
+  { path: FIXTURE_PAGES.spa, file: 'SpaPage', rules: { ssr: false, robots: false } },
   { path: FIXTURE_PAGES.spaStatic, file: 'SpaPage', rules: { ssr: false, prerender: true } },
   // Fuori dalla sitemap: violano la CSP di proposito, e pages.spec.ts la controlla su ogni pagina
   { path: FIXTURE_PAGES.injected, file: 'InjectedPage', rules: { robots: false } },

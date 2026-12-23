@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
+import { navigationsReachWorker } from '../../../scripts/lib/read-wrangler.ts'
 import { LOCAL_MEDIA_BASE, mediaKeys, type MediaManifest } from '../../../shared/site/media.ts'
 import { security } from '../../../site/security.ts'
 import { site } from '../../../site/site.ts'
@@ -146,8 +147,11 @@ test('un errore non resta mai in cache, in qualunque forma sia scritto l’indir
     ...['/_nuxt/%ff', '/_nuxt/a%2Fb.js', '/%5Fnuxt/a.js', '/_nuxt%2Fa.js', `${asset}/`],
     ...['/it/inesistente', '/_i18n/x/zz/messages.json', '/_media/inesistente'],
   ]
+  // In un sito tutto statico alle navigazioni risponde Cloudflare, con il file della pagina 404 e le
+  // intestazioni che `_headers` dà a quel percorso: non passano dal Worker, che non può cambiarle
+  const modes = navigationsReachWorker() ? ['no-cors', 'navigate'] : ['no-cors']
   for (const path of missing) {
-    for (const mode of ['no-cors', 'navigate']) {
+    for (const mode of modes) {
       // L'indirizzo intero: senza, Playwright leggerebbe "//_nuxt/" come un altro server
       const response = await request.get(`${localUrl(ports.main)}${path}`, {
         headers: { 'Sec-Fetch-Mode': mode },
