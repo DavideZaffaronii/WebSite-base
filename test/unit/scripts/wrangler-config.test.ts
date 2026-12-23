@@ -106,21 +106,23 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
   })
 
   it('segnala un limite di raffiche proprio di un endpoint che manca in un ambiente', () => {
-    const webhook = {
+    // Nomi che un progetto non usa: con quelli consigliati in docs/ANTI-ABUSO.md il limite potrebbe
+    // esserci già in ogni ambiente, e qui non mancherebbe più nulla
+    const endpoint = {
       contentTypes: ['application/json' as const],
       maxBodyBytes: 1024,
-      burstBinding: 'WEBHOOK_LIMITER',
+      burstBinding: 'PROVA_LIMITER',
     }
-    const request = { ...limits.request, endpoints: { '/api/webhook': webhook } }
+    const request = { ...limits.request, endpoints: { '/api/prova-raffiche': endpoint } }
     const problems = problemsAfter(
       (all) => {
-        const limiter = { name: 'WEBHOOK_LIMITER', simple: { limit: 200, period: 60 as const } }
-        all.production!.ratelimits.push({ ...limiter, namespace_id: '9001' })
+        const limiter = { name: 'PROVA_LIMITER', simple: { limit: 200, period: 60 as const } }
+        all.production!.ratelimits.push({ ...limiter, namespace_id: 'prova-raffiche' })
       },
       {},
       { ...limits, request },
     )
-    expect(problems).toContain('preview → manca ratelimits.WEBHOOK_LIMITER')
+    expect(problems).toContain('preview → manca ratelimits.PROVA_LIMITER')
     expect(problems).not.toContain('production →')
   })
 
