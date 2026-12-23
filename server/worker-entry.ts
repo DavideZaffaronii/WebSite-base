@@ -72,6 +72,20 @@ async function checkBurst(
  */
 const SITEMAP_PREFIX = '/__sitemap__/'
 
+/**
+ * Cloudflare la inoltra com'è arrivata, quindi la scrive chi chiama. Nuxt e i suoi moduli le credono:
+ * userebbero quel dominio negli indirizzi, e con un valore non valido risponderebbero 500. Il dominio
+ * vero è in `request.url`.
+ */
+const FORWARDED_HOST = 'X-Forwarded-Host'
+
+function withoutForwardedHost(request: Request): Request {
+  if (!request.headers.has(FORWARDED_HOST)) return request
+  const headers = new Headers(request.headers)
+  headers.delete(FORWARDED_HOST)
+  return new Request(request, { headers })
+}
+
 async function handle(
   request: Request,
   pathname: string,
@@ -120,7 +134,7 @@ export default {
   ...nitroHandler,
   async fetch(request: Request, env: Env, context: WorkerContext): Promise<Response> {
     const pathname = normalizePathname(new URL(request.url).pathname)
-    const response = await handle(request, pathname, env, context)
+    const response = await handle(withoutForwardedHost(request), pathname, env, context)
     return finalizeResponse(pathname, response, resolveAppEnv(env.APP_ENV))
   },
 }

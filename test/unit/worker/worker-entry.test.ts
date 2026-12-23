@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { UNDECLARED_ENDPOINT } from '../../../server/utils/abuse/request-guard.ts'
 import worker from '../../../server/worker-entry.ts'
-import { forwarded } from '../../helpers/preset-entry.ts'
+import nitro, { forwarded } from '../../helpers/preset-entry.ts'
 import { limits, securityHeaders } from '../../helpers/site-server.ts'
 import { TEST_SECRETS } from '../../helpers/worker.ts'
 
@@ -178,6 +178,19 @@ describe('ogni risposta', () => {
     }
     expect(forwarded).toEqual([])
   })
+
+  it.each(['GET', 'POST'])(
+    '%s: Nuxt non riceve il dominio scritto da chi chiama',
+    async (method) => {
+      const fetch = vi.spyOn(nitro, 'fetch')
+      const headers = { 'X-Forwarded-Host': 'altro.example', 'Accept-Language': 'en' }
+      expect((await call(createEnv(), { method, headers })).status).toBe(200)
+      const [request] = fetch.mock.calls[0]!
+      fetch.mockRestore()
+      expect(request.headers.has('X-Forwarded-Host')).toBe(false)
+      expect(request.headers.get('Accept-Language')).toBe('en')
+    },
+  )
 
   it('ha le intestazioni di sicurezza, anche quando la richiesta è rifiutata', async () => {
     const accepted = await call(createEnv())

@@ -80,4 +80,18 @@ for (const [name, output] of WORKERS) {
     }
     expect(failures).toEqual([])
   })
+
+  test(`il nome del sito non lo decide chi chiama: ${name}`, async ({ request }) => {
+    for (const host of ['altro.example', 'a b', '[', '%', 'altro.example, b']) {
+      for (const path of ['/', '/it/inesistente', '/it/contatti', '/sitemap_index.xml/']) {
+        const response = await request.get(`${localUrl(ports[name])}${path}`, {
+          headers: { 'X-Forwarded-Host': host },
+          maxRedirects: 0,
+        })
+        expect(response.status(), `${path} con "${host}"`).toBeLessThan(500)
+        const text = JSON.stringify(response.headers()) + (await response.text())
+        expect(text, path).not.toContain('altro.example')
+      }
+    }
+  })
 }
