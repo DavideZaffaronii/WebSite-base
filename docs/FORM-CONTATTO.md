@@ -6,6 +6,7 @@ La base contiene tutta la logica: controllo dei campi, protezione dallo spam, in
 | ------------------------------------------- | ------------------------------------- |
 | Logica nel browser                          | `app/composables/useContactForm.ts`   |
 | Verifica anti-bot invisibile                | `app/composables/useAltcha.ts`        |
+| Messaggi d'errore, per ogni form            | `app/composables/useFormError.ts`     |
 | Campi e regole, uguali per browser e server | `shared/schemas/contact.ts`           |
 | Endpoint                                    | `server/api/contact.post.ts`          |
 | Email al titolare e risposta automatica     | `server/emails/contact-*.ts`          |
@@ -80,6 +81,35 @@ I campi della base sono quelli comuni a quasi tutti i siti. Prima di aggiungerne
 7. Test in `test/unit/contact/`.
 
 I file dei punti 1, 2 e 4 appartengono alla base: in una derivata la modifica va segnalata. Se il campo serve a tutti, va aggiunto qui.
+
+## Un altro form
+
+Un form del progetto (accesso, registrazione, newsletter) ha la sua logica, ma non deve riscrivere come si passa da una richiesta fallita al messaggio per chi legge: rete assente, limite superato con l'attesa in minuti o in ore, servizio non disponibile, dati rifiutati.
+
+```ts
+const { prepare, getProof, reset } = useAltcha('register')
+const { formError, errorMessage } = useFormError('register.errors')
+
+async function submit() {
+  formError.value = null
+  try {
+    const proof = await getProof()
+    await $fetch('/api/register', {
+      method: 'POST',
+      body: { ...proof, email: email.value },
+      retry: 0,
+    })
+  } catch (error) {
+    formError.value = toFormError(error)
+  } finally {
+    reset()
+  }
+}
+```
+
+`errorMessage` va mostrato in un elemento con `aria-live="polite"`. Per i campi sbagliati trovati prima di inviare: `formError.value = { type: 'summary', count: 2 }`.
+
+I testi della base parlano di un messaggio da inviare. Per averne altri scrivi in `project.json` un gruppo con le stesse chiavi di `contact.errors` (`invalid`, `unavailable`, `network`, `summary`, `rateLimited.minutes`, `rateLimited.hours`) e passane il nome a `useFormError()`: quelle che mancano si prendono dalla base.
 
 ## Requisiti legali
 
