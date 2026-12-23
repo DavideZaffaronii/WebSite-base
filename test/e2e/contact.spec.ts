@@ -240,6 +240,31 @@ test('rete caduta prima di scaricare il calcolo della verifica: stesso errore, n
   await expect(form(page).getByLabel('Messaggio')).not.toHaveValue('')
 })
 
+// La verifica comincia da sola quando si entra nel form: se la rete manca in quel momento nessuno lo
+// vede, e quando torna il primo invio deve riuscire
+for (const [missing, pattern] of [
+  ['la richiesta della verifica', '**/api/challenge'],
+  ['i file scaricati quando si usa il form', '**/_nuxt/*.js'],
+  ['il calcolo della verifica', '**/_nuxt/pbkdf2-*.js'],
+] as const) {
+  test(`rete tornata dopo aver perso ${missing}: il primo invio riesce`, async ({ page }) => {
+    await openForm(page)
+    await page.route(pattern, (route) => route.abort('internetdisconnected'))
+    const failed = page.waitForEvent('requestfailed')
+    await form(page).getByLabel('Nome').focus()
+    await failed
+    // Anche gli altri file chiesti insieme sono già falliti
+    await page.waitForLoadState('networkidle')
+    await page.unroute(pattern)
+
+    const email = randomEmail()
+    await fillForm(page, email)
+    await send(page)
+    await expect(outcome(page)).toHaveText(/Messaggio inviato/)
+    expect(await mailpitMessagesFrom(email)).toHaveLength(1)
+  })
+}
+
 test('calcolo della verifica bloccato dalla CSP: è un guasto del sito, non della rete', async ({
   page,
 }) => {
