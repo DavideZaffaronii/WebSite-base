@@ -36,6 +36,17 @@ export interface ApiProbe {
   body?: Record<string, unknown>
 }
 
+/** Un errore del server che un test del progetto provoca apposta */
+export interface ProvokedServerError {
+  worker: E2eInstance['name']
+  /** Come nella riga `server_error` del log: `:x` al posto delle parti variabili */
+  path: string
+  /** Nome dell'errore, es. `TypeError` */
+  type: string
+  /** Quante righe ne escono in un'esecuzione completa */
+  count: number
+}
+
 export interface E2eSetup {
   /** Variabili in più per ogni Worker. `fakeServices` è l'indirizzo dei finti servizi */
   vars?: (instance: E2eInstance, urls: { fakeServices: string }) => Partial<Record<string, string>>
@@ -51,6 +62,11 @@ export interface E2eSetup {
     route: { path: string; method: string },
     instance: Pick<E2eInstance, 'name'> & { url: string },
   ) => ApiProbe | null | Promise<ApiProbe | null>
+  /**
+   * Gli errori del server non fanno mai parte del funzionamento normale: test/e2e/logs.spec.ts fallisce
+   * se nei log ce n'è uno. Fanno eccezione quelli elencati qui, nel numero esatto.
+   */
+  provokedServerErrors?: readonly ProvokedServerError[]
   /**
    * Eseguita per ogni Worker dopo la creazione dei dati di prova e prima dell'avvio, es. per applicare
    * le migrazioni D1: `wrangler d1 migrations apply … --local --persist-to <persistTo>`
