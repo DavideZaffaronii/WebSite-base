@@ -17,12 +17,32 @@ export function buildSecurityHeaders(scriptHashes: readonly string[] = []): Reco
 }
 
 /**
+ * Un 304 non è un errore: dice al browser che la copia che ha va ancora bene, e le intestazioni che
+ * porta sostituiscono quelle della copia. Cache-Control resta quindi quello della route, e le due che
+ * cambiano da una risposta all'altra si tolgono: chi risponde 304 non rifà la pagina, perciò qui la CSP
+ * sarebbe quella senza gli hash degli script, che nella copia smetterebbero di funzionare.
+ */
+function finalizeNotModified(response: Response): Response {
+  const result = new Response(null, response)
+  for (const [name, value] of Object.entries(securityHeaders)) result.headers.set(name, value)
+  for (const name of [...ROUTE_HEADERS, 'X-Powered-By']) result.headers.delete(name)
+  return result
+}
+
+/**
  * Ultimo passaggio su ogni risposta del Worker, comprese quelle che non passano da Nuxt (richieste
  * rifiutate, file mancanti) e gli errori JSON, ai quali Nitro mette intestazioni proprie.
  */
 export function finalizeResponse(pathname: string, response: Response, appEnv: AppEnv): Response {
   // 101: passaggio a WebSocket, la risposta non si può ricreare
   if (response.status === 101) return response
+  const result =
+    response.status === 304 ? finalizeNotModified(response) : finalizeContent(pathname, response)
+  if (appEnv === 'preview') result.headers.set('X-Robots-Tag', 'noindex')
+  return result
+}
+
+function finalizeContent(pathname: string, response: Response): Response {
   const result = new Response(response.body, response)
   const isError = response.status >= 400
   // Negli errori i valori presenti sono quelli generici di Nitro, non una scelta della route. Fa
@@ -46,6 +66,5 @@ export function finalizeResponse(pathname: string, response: Response, appEnv: A
   if (isError || isUndeclared || (isApi && !response.ok)) {
     result.headers.set('Cache-Control', 'no-store')
   }
-  if (appEnv === 'preview') result.headers.set('X-Robots-Tag', 'noindex')
   return result
 }
