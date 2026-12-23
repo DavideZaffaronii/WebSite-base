@@ -9,6 +9,7 @@ export const CSP_HEADER = 'Content-Security-Policy'
  * token nell'indirizzo, o `default-src 'none'; sandbox` su un file caricato da un utente.
  */
 const ROUTE_HEADERS = [CSP_HEADER, 'Referrer-Policy']
+const HTML = /^(?:text\/html|application\/xhtml\+xml)\b/i
 
 /** Intestazioni di ogni risposta del Worker. Gli hash servono solo alle pagine HTML. */
 export function buildSecurityHeaders(scriptHashes: readonly string[] = []): Record<string, string> {
@@ -37,7 +38,12 @@ export function finalizeResponse(pathname: string, response: Response, appEnv: A
   // Un errore non resta in cache: Nitro mette le regole del percorso (es. un anno per `/_nuxt/`) anche
   // quando il file non c'è, e chi lo riceve non vedrebbe più quello vero
   const isApi = pathname.startsWith('/api/')
-  if (isError || (isApi && (!response.ok || !result.headers.has('Cache-Control')))) {
+  // Una pagina resa qui può contenere i dati di chi la chiede: senza un'indicazione non la conservano né
+  // il browser né una cache in mezzo. Vale anche per i redirect, che portano dove decide la richiesta.
+  // Una route può scegliere altro, con `routeRules` o `setResponseHeader`
+  const isPage = HTML.test(result.headers.get('Content-Type') ?? '')
+  const isUndeclared = (isApi || isPage) && !result.headers.has('Cache-Control')
+  if (isError || isUndeclared || (isApi && !response.ok)) {
     result.headers.set('Cache-Control', 'no-store')
   }
   if (appEnv === 'preview') result.headers.set('X-Robots-Tag', 'noindex')

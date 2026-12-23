@@ -200,6 +200,25 @@ describe('intestazioni finali del Worker', () => {
     expect(found.headers.get('Cache-Control')).toBe(cached['Cache-Control'])
   })
 
+  it('una pagina resa dal Worker non si conserva, se la route non dice altro', () => {
+    const cacheControl = (path: string, response: Response) =>
+      finalizeResponse(path, response, 'production').headers.get('Cache-Control')
+    for (const type of ['text/html', 'text/html;charset=utf-8', 'Text/HTML; charset=utf-8']) {
+      expect(cacheControl('/it/account', html({ 'Content-Type': type })), type).toBe('no-store')
+    }
+    // Anche i redirect: quello di "/" dipende dalla lingua, quello di un accesso da chi è entrato
+    for (const status of [301, 302, 303, 307, 308]) {
+      expect(cacheControl('/', html({ Location: '/it' }, status)), String(status)).toBe('no-store')
+    }
+    for (const own of ['public, max-age=60', 's-maxage=60, stale-while-revalidate', 'private']) {
+      expect(cacheControl('/it/prezzi', html({ 'Cache-Control': own }))).toBe(own)
+      expect(cacheControl('/', html({ 'Cache-Control': own, Location: '/it' }, 301))).toBe(own)
+    }
+    // Ciò che non è una pagina resta com'è: decide chi lo genera
+    const file = new Response('x', { headers: { 'Content-Type': 'text/plain' } })
+    expect(cacheControl('/robots.txt', file)).toBeNull()
+  })
+
   it('tiene fuori dai motori di ricerca solo l’anteprima', () => {
     expect(finalizeResponse('/', html(), 'preview').headers.get('X-Robots-Tag')).toBe('noindex')
     expect(finalizeResponse('/', html(), 'production').headers.has('X-Robots-Tag')).toBe(false)

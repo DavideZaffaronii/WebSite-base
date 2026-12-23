@@ -26,7 +26,8 @@ const EXPECTED_DIFFERENCES = [
   // Identificano il file: una pagina creata al momento non li ha
   'etag',
   'cf-cache-status',
-  // Le pagine statiche si riconvalidano a ogni visita, quelle del Worker non si conservano
+  // Le pagine statiche, uguali per tutti, si riconvalidano a ogni visita. Quelle del Worker possono
+  // contenere i dati di chi le chiede e non si conservano: i due valori si controllano più sotto
   'cache-control',
   // Stesso tipo, scritto con o senza uno spazio
   'content-type',
@@ -133,6 +134,40 @@ test('cache: lunga per i file con hash, mai per API ed errori', async ({ request
   const api = await postJson(request, '/api/challenge', { purpose: 'contact' })
   expect(api.headers()['cache-control']).toBe('no-store')
 })
+
+// Le pagine di prova sono della base, quelle della sitemap del progetto: può dichiarare per loro un
+// Cache-Control diverso, ma una pagina resa dal Worker non deve mai uscirne senza
+for (const [name, fixtures] of [
+  ['main', []],
+  ['variant', [FIXTURE_PAGES.spa, FIXTURE_PAGES.injected].map((path) => `/it/${path}`)],
+] as const) {
+  test(`cache: le pagine rese dal Worker non si conservano, quelle statiche non cambiano: ${name}`, async ({
+    request,
+  }) => {
+    const server = localUrl(ports[name])
+    const paths = await sitemapPaths(request, server)
+    test.setTimeout(180_000 + paths.length * 1_000)
+    const cacheOf = async (path: string, status = 200) => {
+      const response = await request.get(`${server}${path}`, { maxRedirects: 0 })
+      expect(response.status(), path).toBe(status)
+      const { etag, 'cache-control': cache } = response.headers()
+      return { isStatic: etag !== undefined, cache }
+    }
+    const statik = { isStatic: true, cache: 'public, max-age=0, must-revalidate' }
+    const rendered = { isStatic: false, cache: 'no-store' }
+    expect(await cacheOf(STATIC_PAGE)).toEqual(statik)
+    for (const path of paths) {
+      const { isStatic, cache } = await cacheOf(path)
+      if (isStatic) expect(cache, path).toBe(statik.cache)
+      else expect(cache, path).toBeTruthy()
+    }
+    for (const path of fixtures) expect(await cacheOf(path), path).toEqual(rendered)
+    expect(await cacheOf(WORKER_PAGE, 404)).toEqual(rendered)
+    // "/" è un redirect del Worker o un file, secondo rootPage
+    const isWorkerRoot = (name === 'main' ? site : variantSite).rootPage === 'worker'
+    expect(await cacheOf('/', isWorkerRoot ? 302 : 200)).toEqual(isWorkerRoot ? rendered : statik)
+  })
+}
 
 test('un errore non resta mai in cache, in qualunque forma sia scritto l’indirizzo', async ({
   request,
