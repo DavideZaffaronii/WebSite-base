@@ -1,30 +1,37 @@
 /**
  * `yarn deploy`: costruisce il sito e lo pubblica, in produzione o con `--env preview` in anteprima.
- * Si rifiuta se nella shell è rimasta ALLOW_EXAMPLE_DATA: il build salterebbe i suoi controlli e
- * andrebbe online un sito con dati di esempio o senza pagine legali. Guida: docs/DEPLOY.md.
+ * Si rifiuta se nella shell o in `.env` c'è una variabile che cambia il build (es. ALLOW_EXAMPLE_DATA):
+ * andrebbe online un sito con dati di esempio, senza pagine legali o costruito in un altro momento.
+ * Guida: docs/DEPLOY.md.
  */
 import { spawnSync } from 'node:child_process'
-import { failureMessage, planDeploy } from './lib/deploy.ts'
+import { existsSync, readFileSync } from 'node:fs'
+import { planDeploy, readDotenv, runDeploy, type Step } from './lib/deploy.ts'
 
 function fail(message: string): never {
   console.error(message)
   process.exit(1)
 }
 
-// Prima di leggere qualunque altra cosa: con la variabile impostata non parte nemmeno il build
-const refusal = planDeploy([], process.env, ['production'])
+// `nuxt build` legge anche .env, e la shell ha la precedenza
+const env = { ...(existsSync('.env') && readDotenv(readFileSync('.env', 'utf8'))), ...process.env }
+
+// Prima di leggere qualunque altra cosa: con una di quelle variabili non parte nemmeno il build
+const refusal = planDeploy([], env, ['production'])
 if (!refusal.ok) fail(refusal.message)
 
-const { listEnvironments } = await import('./lib/read-wrangler.ts')
-const plan = planDeploy(process.argv.slice(2), process.env, listEnvironments())
+const { listEnvironments, readPublishedPaths } = await import('./lib/read-wrangler.ts')
+const plan = planDeploy(process.argv.slice(2), env, listEnvironments())
 if (!plan.ok) fail(plan.message)
 
-for (const step of plan.steps) {
-  const [command, ...args] = step
+function run([command, ...args]: Step): boolean {
   const [program, programArgs] =
     command === 'wrangler'
       ? [process.execPath, ['node_modules/wrangler/bin/wrangler.js', ...args]]
       : [command, args]
-  const { status } = spawnSync(program, programArgs, { stdio: 'inherit' })
-  if (status !== 0) fail(failureMessage(step))
+  return spawnSync(program, programArgs, { stdio: 'inherit' }).status === 0
 }
+
+const published = readPublishedPaths(plan.target)
+const failure = runDeploy(plan.steps, { rootDir: process.cwd(), published, run })
+if (failure) fail(failure)

@@ -1,11 +1,15 @@
 import { readFileSync } from 'node:fs'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
+import { navigationsReachWorker } from '../../../scripts/lib/read-wrangler.ts'
 import { LOCAL_MEDIA_BASE, mediaKeys, type MediaManifest } from '../../../shared/site/media.ts'
 import { security } from '../../../site/security.ts'
 import { site } from '../../../site/site.ts'
+import { FIXTURE_PAGES, FIXTURE_SERVICE, INJECTED_CODE } from '../../fixtures/site-variant/names.ts'
+import { site as variantSite } from '../../fixtures/site-variant/site.ts'
+import { CSP, expectDeclaredCsp, hashOf, parseCsp } from '../support/csp.ts'
 import { expect, test } from '../support/fixtures.ts'
 import { postJson } from '../support/contact.ts'
-import { readSitemaps } from '../support/sitemap.ts'
+import { readSitemaps, sitemapPaths } from '../support/sitemap.ts'
 
 /** Servita come file, con le intestazioni di `_headers` */
 const STATIC_PAGE = '/it'
@@ -40,19 +44,8 @@ const EXPECTED_DIFFERENCES = [
   'vary',
 ]
 
-const CSP = 'content-security-policy'
 const media = JSON.parse(readFileSync('site/media.json', 'utf8')) as MediaManifest
 const names = Object.keys(security.headers).map((name) => name.toLowerCase())
-
-/** Toglie gli hash, l'unica parte che può cambiare da una pagina all'altra. */
-function parseCsp(csp = ''): Record<string, string[]> {
-  return Object.fromEntries(
-    csp.split('; ').map((directive) => {
-      const [name = '', ...values] = directive.split(' ')
-      return [name, values.filter((value) => !value.startsWith("'sha256-"))]
-    }),
-  )
-}
 
 const comparable = (headers: Record<string, string>) => ({
   ...Object.fromEntries(
@@ -86,12 +79,7 @@ test('le intestazioni sono quelle di site/security.ts', async ({ request }) => {
   for (const [name, value] of Object.entries(security.headers)) {
     expect(headers[name.toLowerCase()]).toBe(value)
   }
-  const csp = parseCsp(headers[CSP])
-  expect(csp['script-src']).toEqual(["'self'"])
-  expect(csp['object-src']).toEqual(["'none'"])
-  expect(csp['frame-ancestors']).toEqual(["'none'"])
-  expect(headers[CSP]).not.toContain('unsafe-eval')
-  expect(headers[CSP]?.match(/unsafe-inline/g)).toHaveLength(1)
+  expectDeclaredCsp(headers[CSP], site)
 })
 
 for (const [label, path, status] of [
@@ -112,7 +100,7 @@ for (const [label, path, status] of [
     for (const [name, value] of Object.entries(security.headers)) {
       expect(headers[name.toLowerCase()], name).toBe(value)
     }
-    expect(headers[CSP]).toContain("default-src 'self'")
+    expectDeclaredCsp(headers[CSP], site)
     // Nessuna intestazione CORS di default
     expect(headers).not.toHaveProperty('access-control-allow-origin')
   })
@@ -141,10 +129,37 @@ test('cache: lunga per i file con hash, mai per API ed errori', async ({ request
     expect(response.status()).toBe(200)
     expect(response.headers()['cache-control']).toMatch(/immutable/)
   }
-  expect((await request.get('/_nuxt/inesistente.js')).headers()['cache-control']).toBe('no-store')
   expect((await request.get('/api/inesistente')).headers()['cache-control']).toBe('no-store')
   const api = await postJson(request, '/api/challenge', { purpose: 'contact' })
   expect(api.headers()['cache-control']).toBe('no-store')
+})
+
+test('un errore non resta mai in cache, in qualunque forma sia scritto l’indirizzo', async ({
+  request,
+}) => {
+  const html = await (await request.get(STATIC_PAGE)).text()
+  const asset = /\/_nuxt\/[\w-]+\.js/.exec(html)![0]
+  const missing = [
+    ...['/_nuxt', '/_nuxt/', '/_nuxt//', '//_nuxt/', '/%5Fnuxt/', '/_NUXT/a.js'],
+    ...['/_nuxt/builds', '/_nuxt/builds/', '/_nuxt/builds/meta/', '/_nuxt/fonts/'],
+    ...['js', 'css', 'json', 'woff2', 'html'].map((type) => `/_nuxt/inesistente.${type}`),
+    ...['/_nuxt/inesistente', '/_nuxt/inesistente.js/', '/_nuxt/inesistente.js?a=1'],
+    ...['/_nuxt/%ff', '/_nuxt/a%2Fb.js', '/%5Fnuxt/a.js', '/_nuxt%2Fa.js', `${asset}/`],
+    ...['/it/inesistente', '/_i18n/x/zz/messages.json', '/_media/inesistente'],
+  ]
+  // In un sito tutto statico alle navigazioni risponde Cloudflare, con il file della pagina 404 e le
+  // intestazioni che `_headers` dà a quel percorso: non passano dal Worker, che non può cambiarle
+  const modes = navigationsReachWorker() ? ['no-cors', 'navigate'] : ['no-cors']
+  for (const path of missing) {
+    for (const mode of modes) {
+      // L'indirizzo intero: senza, Playwright leggerebbe "//_nuxt/" come un altro server
+      const response = await request.get(`${localUrl(ports.main)}${path}`, {
+        headers: { 'Sec-Fetch-Mode': mode },
+      })
+      expect(response.status(), path).toBe(404)
+      expect(response.headers()['cache-control'], `${path} (${mode})`).toBe('no-store')
+    }
+  }
 })
 
 test('sitemap multilingua e robots', async ({ request }) => {
@@ -155,11 +170,40 @@ test('sitemap multilingua e robots', async ({ request }) => {
   expect(content).toContain('hreflang="x-default"')
 })
 
-test.describe('origine e CSP con servizi esterni dichiarati', () => {
-  test('la CSP si estende da sola con i domini in site/site.ts', async ({ request }) => {
-    for (const path of [STATIC_PAGE, WORKER_PAGE]) {
-      const headers = (await request.get(`${localUrl(ports.variant)}${path}`)).headers()
-      expect(parseCsp(headers[CSP])['script-src']).toEqual(["'self'", 'https://stats.example'])
+// Le pagine rese dal Worker con successo sono un terzo percorso: la CSP la mette il rendering di
+// Nuxt e il Worker la conserva, mentre negli errori e nelle API la riscrive. Le pagine di prova, fuori
+// dalla sitemap, sono quelle senza SSR e quelle con uno script iniettato
+for (const [name, declared, fixtures] of [
+  ['main', site, []],
+  ['variant', variantSite, Object.values(FIXTURE_PAGES).map((path) => `/it/${path}`)],
+] as const) {
+  test(`ogni pagina ha la CSP dichiarata, statica o resa dal Worker: ${name}`, async ({
+    request,
+  }) => {
+    const server = localUrl(ports[name])
+    const paths = [...(await sitemapPaths(request, server)), ...fixtures]
+    expect(paths.length).toBeGreaterThan(fixtures.length)
+    test.setTimeout(180_000 + paths.length * 1_000)
+    for (const path of paths) {
+      const response = await request.get(`${server}${path}`)
+      expect(response.status(), path).toBe(200)
+      expect(response.headers()['content-type'], path).toContain('text/html')
+      const csp = response.headers()[CSP]
+      expectDeclaredCsp(csp, declared)
+      // Gli hash cambiano da una pagina all'altra e il confronto li salta. Quello dello script
+      // iniettato non deve esserci mai: qui si controlla anche dove il browser non arriva al Worker
+      expect(csp, path).not.toContain(hashOf(INJECTED_CODE))
+      if (path.includes(FIXTURE_PAGES.injected)) {
+        expect(await response.text(), path).toContain(INJECTED_CODE)
+      }
     }
   })
+}
+
+test('la CSP si estende da sola con i domini dei servizi in site/site.ts', async ({ request }) => {
+  for (const path of [STATIC_PAGE, WORKER_PAGE]) {
+    const headers = (await request.get(`${localUrl(ports.variant)}${path}`)).headers()
+    expect(parseCsp(headers[CSP])['script-src'], path).toContain(FIXTURE_SERVICE.origin)
+    expectDeclaredCsp(headers[CSP], variantSite)
+  }
 })

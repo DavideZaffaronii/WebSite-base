@@ -1,0 +1,28 @@
+/**
+ * Nomi riservati ai test. La configurazione di prova si somma a quella del progetto: con un nome
+ * verosimile (es. `_stats_*`) un progetto che usa lo stesso fermerebbe il build dei test.
+ * `.test` è un dominio che non può esistere (RFC 2606).
+ */
+export const FIXTURE_COOKIE = {
+  name: '__e2e_fixture_*',
+  /** Uno dei cookie veri che il nome qui sopra comprende */
+  example: '__e2e_fixture_visita',
+  purpose: { it: 'Serve ai test e2e.', en: 'Used by the e2e tests.' },
+} as const
+
+export const FIXTURE_SERVICE = {
+  id: 'e2e-fixture',
+  origin: 'https://e2e-fixture.test',
+} as const
+
+/** Ciò che scriverebbe chi riesce a mettere HTML in una pagina: se parte, `window.e2eInjected` esiste */
+export const INJECTED_CODE = 'window.e2eInjected = true'
+export const INJECTED_SCRIPT = `<script>${INJECTED_CODE}</script>`
+
+/** Pagine di prova, uguali in ogni lingua a parte il prefisso (`/it/e2e-fixture-spa`) */
+export const FIXTURE_PAGES = {
+  spa: 'e2e-fixture-spa',
+  spaStatic: 'e2e-fixture-spa-static',
+  injected: 'e2e-fixture-injected',
+  injectedStatic: 'e2e-fixture-injected-static',
+} as const

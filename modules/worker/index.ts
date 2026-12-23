@@ -38,6 +38,17 @@ function replaceEntry(nitro: Nitro, rootDir: string) {
   ]
 }
 
+/**
+ * Con `sitemap.zeroRuntime` le sitemap sono file creati al build, ma il modulo lascia nel Worker le sue
+ * route, che a runtime sanno solo rispondere 500 con un messaggio interno. Ci arriva chi chiede il file
+ * in un'altra forma (`/sitemap_index.xml/`, `%73itemap…`): senza quelle route è un indirizzo che non
+ * esiste, comunque sia scritto. Il prerender ha un elenco suo e le usa come sempre.
+ */
+const BUILD_ONLY_HANDLER = /[\\/]__zero-runtime[\\/]/
+
+export const runtimeHandlers = <T extends { handler?: string }>(handlers: readonly T[]): T[] =>
+  handlers.filter(({ handler }) => !BUILD_ONLY_HANDLER.test(handler ?? ''))
+
 interface OutputFile {
   type: string
   isEntry?: boolean
@@ -71,6 +82,7 @@ export default defineNuxtModule({
       // In sviluppo e durante il prerender Nitro usa altri preset
       if (nitro.options.preset !== 'cloudflare-module') return
       replaceEntry(nitro, rootDir)
+      nitro.options.handlers = runtimeHandlers(nitro.options.handlers)
       nitro.hooks.hook('rollup:before', (_nitro, config) => {
         const classNames = findDurableClasses(rootDir).map(({ className }) => className)
         config.plugins = [config.plugins, assertDurableExports(classNames)]

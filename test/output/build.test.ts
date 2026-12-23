@@ -76,8 +76,17 @@ describe('file pubblici', () => {
         String(file).endsWith('.map'),
       ),
     ).toEqual([])
-    const external = /fonts\.(?:googleapis|gstatic)|cdn\.jsdelivr|unpkg\.com|cdnjs\./
-    expect(containing(client, external)).toEqual([])
+    expect(containing(client, /fonts\.(?:googleapis|gstatic)/)).toEqual([])
+    // Un servizio dichiarato in site/site.ts può stare su una CDN: solo il suo indirizzo è ammesso
+    const declared = site.thirdPartyServices
+      .flatMap(({ csp }) => Object.values(csp).flat())
+      .map((origin) => origin.replaceAll('.', String.raw`\.`).replace('*', String.raw`[\w.-]+`))
+    const known = new RegExp(`(?:${['(?!)', ...declared].join('|')})(?![\\w.-])`, 'g')
+    const others = client.map(({ file, content }) => ({
+      file,
+      content: content.replace(known, ''),
+    }))
+    expect(containing(others, /cdn\.jsdelivr|unpkg\.com|cdnjs\./)).toEqual([])
   })
 
   it('gli indirizzi *.workers.dev dell’anteprima non sono indicizzabili', () => {

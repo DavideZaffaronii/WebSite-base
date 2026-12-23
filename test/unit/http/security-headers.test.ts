@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { resolveAppEnv } from '../../../server/utils/app-env.ts'
 import { describeError } from '../../../server/utils/http/describe-error.ts'
+import { hashPageScripts } from '../../../server/utils/http/page-scripts.ts'
 import { finalizeResponse } from '../../../server/utils/http/security-headers.ts'
 import {
   hashInlineScripts,
@@ -49,6 +50,74 @@ describe('CSP', () => {
     expect(hashes).toHaveLength(2)
     // printf 'alert(1)' | openssl dgst -sha256 -binary | base64
     expect(hashes).toContain("'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='")
+  })
+
+  it.each([
+    ['un attributo', '<meta name="description" content="<script>alert(1)</script>">'],
+    ['un attributo con apici', "<meta content='a \"> <script>alert(1)</script>'>"],
+    ['un commento', '<!-- <script>alert(1)</script> -->'],
+    // Per il browser il contenuto di questi elementi è solo testo: es. un colore scelto da un utente
+    // e scritto in uno stile con useHead()
+    ['uno stile', '<style>:root{--brand:<script>alert(1)</script>}</style>'],
+    ['uno stile con attributi', '<STYLE media="a>b"><script>alert(1)</script></Style >'],
+    ['un <noscript>', '<noscript><script>alert(1)</script></noscript>'],
+    ['un titolo', '<title><script>alert(1)</script></title>'],
+    ['un’area di testo', '<textarea><script>alert(1)</script></textarea>'],
+    ['un riquadro', '<iframe src="/a"><script>alert(1)</script></iframe>'],
+  ])('non autorizza uno script scritto dentro %s', async (_label, html) => {
+    const hashes = await hashInlineScripts([`${html}<script data-a="x > y">alert(2)</script>`])
+    // Quello vero che segue, con un ">" in un attributo, è l'unico
+    expect(hashes).toEqual(await hashInlineScripts(['<script>alert(2)</script>']))
+    expect(hashes).toHaveLength(1)
+  })
+
+  it.each([
+    ['un commento', '<!-- <script>alert(1)</script>'],
+    ['uno stile', '<style>a{}<script>alert(1)</script>'],
+  ])(
+    'non autorizza nulla dopo %s mai chiuso: per il browser è tutto testo',
+    async (_label, html) => {
+      expect(await hashInlineScripts([html, '<script>alert(2)</script>'])).toEqual([])
+    },
+  )
+
+  it('autorizza lo script dentro un elemento che di uno stile ha solo l’inizio del nome', async () => {
+    const hashes = await hashInlineScripts(['<style-guide><script>alert(2)</script></style-guide>'])
+    expect(hashes).toEqual(await hashInlineScripts(['<script>alert(2)</script>']))
+    expect(hashes).toHaveLength(1)
+  })
+})
+
+describe('script da autorizzare in una pagina', () => {
+  const page = () => ({
+    head: ['<script>head()</script>'],
+    bodyPrepend: ['<script>open()</script>'],
+    body: ['<div><script>injected()</script></div>', '<div id="teleports"></div>'],
+    bodyAppend: ['<script>close()</script>'],
+  })
+  const framework = ['<script>head()</script><script>open()</script><script>close()</script>']
+
+  it('sono quelli di Nuxt, mai quelli nel contenuto', async () => {
+    const html = page()
+    const teleport = '<!--teleport start anchor--><script>injected()</script><!--teleport anchor-->'
+    html.bodyPrepend.push(teleport)
+    expect(await hashPageScripts(html, [...page().body])).toEqual(
+      await hashInlineScripts(framework),
+    )
+  })
+
+  it('comprendono quelli che un modulo aggiunge dopo il contenuto', async () => {
+    const html = page()
+    html.body.push('<script>module()</script>')
+    expect(await hashPageScripts(html, page().body)).toEqual(
+      await hashInlineScripts([...framework, '<script>module()</script>']),
+    )
+  })
+
+  it('se un modulo riscrive il contenuto non ne autorizza nessuno', async () => {
+    const html = page()
+    html.body = [`${html.body.join('')}<script>module()</script>`]
+    expect(await hashPageScripts(html, page().body)).toEqual(await hashInlineScripts(framework))
   })
 })
 
@@ -122,8 +191,11 @@ describe('intestazioni finali del Worker', () => {
 
   it('non lascia in cache un file mancante', () => {
     const cached = { 'Cache-Control': 'public, max-age=31536000, immutable' }
-    const missing = finalizeResponse('/_nuxt/a.js', html(cached, 404), 'production')
-    expect(missing.headers.get('Cache-Control')).toBe('no-store')
+    // Come le scrive normalizePathname: la cartella `/_nuxt/` arriva senza barra finale
+    for (const path of ['/_nuxt/a.js', '/_nuxt', '/it/pagina']) {
+      const missing = finalizeResponse(path, html(cached, 404), 'production')
+      expect(missing.headers.get('Cache-Control'), path).toBe('no-store')
+    }
     const found = finalizeResponse('/_nuxt/a.js', html(cached), 'production')
     expect(found.headers.get('Cache-Control')).toBe(cached['Cache-Control'])
   })

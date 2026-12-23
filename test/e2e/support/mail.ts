@@ -1,5 +1,6 @@
 import type { BrevoEmail, BrevoMode } from '../../../scripts/lib/fake-services.ts'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
+import { site } from '../../../site/site.ts'
 
 interface MailpitAddress {
   Name: string
@@ -14,6 +15,20 @@ export interface MailpitMessage {
   Text: string
   HTML: string
 }
+
+/** Oggetti e testi delle email al titolare: arrivano nella lingua predefinita del sito */
+export const OWNER_EMAILS = {
+  it: {
+    contact: 'Nuovo messaggio dal sito',
+    capReached: 'Tetto giornaliero di email raggiunto',
+    noMarketing: 'non inviare comunicazioni commerciali',
+  },
+  en: {
+    contact: 'New message from the website',
+    capReached: 'Daily email limit reached',
+    noMarketing: 'do not send commercial communications',
+  },
+}[site.defaultLocale]
 
 const mailpit = localUrl(ports.mailpitHttp)
 

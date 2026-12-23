@@ -1,3 +1,4 @@
+import { siteText } from '../helpers/texts.ts'
 import { expect, test } from './support/fixtures.ts'
 import { waitForHydration } from './support/page.ts'
 import { sitemapPaths } from './support/sitemap.ts'
@@ -57,8 +58,9 @@ test.describe('"/" porta alla lingua di chi visita', () => {
 test('una pagina inesistente risponde 404 senza dettagli tecnici', async ({ page }) => {
   const response = await page.goto('/it/pagina-inesistente')
   expect(response?.status()).toBe(404)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pagina non trovata')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(siteText('error.notFoundTitle'))
   expect(await page.content()).not.toMatch(/node_modules|\.mjs:\d|stack/i)
-  await page.getByRole('link').click()
+  // Dal contenuto della pagina e non dal menu: chi ci finisce deve trovare lì la strada per tornare
+  await page.locator('main a[href="/it"]').first().click()
   await expect(page).toHaveURL('/it')
 })

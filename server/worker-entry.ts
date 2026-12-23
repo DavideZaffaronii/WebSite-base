@@ -66,10 +66,25 @@ async function checkBurst(
 
 /**
  * Le sitemap sono file creati al build (`sitemap.zeroRuntime` in nuxt.config.ts) e Cloudflare li
- * serve senza passare di qui: al Worker arriva solo chi ne chiede una che non esiste. Il modulo
- * risponderebbe 500 con un messaggio interno, cioè un errore del server provocabile da chiunque.
+ * serve senza passare di qui: al Worker arriva solo chi ne chiede una che non esiste. Si risponde
+ * subito, senza far preparare a Nuxt una pagina di errore. Le altre route del modulo non ci sono
+ * proprio: vedi modules/worker/index.ts.
  */
 const SITEMAP_PREFIX = '/__sitemap__/'
+
+/**
+ * Cloudflare la inoltra com'è arrivata, quindi la scrive chi chiama. Nuxt e i suoi moduli le credono:
+ * userebbero quel dominio negli indirizzi, e con un valore non valido risponderebbero 500. Il dominio
+ * vero è in `request.url`.
+ */
+const FORWARDED_HOST = 'X-Forwarded-Host'
+
+function withoutForwardedHost(request: Request): Request {
+  if (!request.headers.has(FORWARDED_HOST)) return request
+  const headers = new Headers(request.headers)
+  headers.delete(FORWARDED_HOST)
+  return new Request(request, { headers })
+}
 
 async function handle(
   request: Request,
@@ -119,7 +134,7 @@ export default {
   ...nitroHandler,
   async fetch(request: Request, env: Env, context: WorkerContext): Promise<Response> {
     const pathname = normalizePathname(new URL(request.url).pathname)
-    const response = await handle(request, pathname, env, context)
+    const response = await handle(withoutForwardedHost(request), pathname, env, context)
     return finalizeResponse(pathname, response, resolveAppEnv(env.APP_ENV))
   },
 }

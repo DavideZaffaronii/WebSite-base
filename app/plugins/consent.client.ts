@@ -23,8 +23,10 @@ export default defineNuxtPlugin((nuxtApp) => {
     )
 
   async function load() {
-    const [consent] = await Promise.all([
+    // Tutto ciò che riguarda il banner si scarica qui: un sito con soli cookie tecnici non lo paga
+    const [consent, { keepConsentFocusUsable }] = await Promise.all([
       import('vanilla-cookieconsent'),
+      import('~/utils/consent-focus'),
       import('~/assets/css/consent.css'),
     ])
 
@@ -46,6 +48,7 @@ export default defineNuxtPlugin((nuxtApp) => {
         isHttps: location.protocol === 'https:',
         translate: (key, language) => t(key, {}, { locale: language }),
       }),
+      ...keepConsentFocusUsable(),
       onFirstConsent: save,
       // Anche a ogni nuova visita, con la scelta già salvata
       onConsent: update,

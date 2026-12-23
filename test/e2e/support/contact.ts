@@ -3,10 +3,11 @@ import type { APIRequestContext, APIResponse } from '@playwright/test'
 import type { Challenge } from 'altcha-lib/types'
 import { solveAltcha } from '../../helpers/altcha.ts'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
+import { limits } from '../../../site/limits.ts'
 import { CLOCK_HEADER, TIME_LIMITS, randomEmail, randomIp } from './fixtures.ts'
 
-/** Tempo minimo di compilazione, simulato spostando l'orologio tra challenge e invio */
-export const TYPING_MS = 5000
+/** Poco più del tempo minimo di compilazione, simulato spostando l'orologio tra challenge e invio */
+export const TYPING_MS = (limits.form.minSeconds + 2) * 1000
 
 // `type` e non `interface`: si può passare come Record<string, unknown>
 export type Proof = { altcha: string; formToken: string }

@@ -1,10 +1,18 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { failureMessage, planDeploy } from '../../../scripts/lib/deploy.ts'
-import { listEnvironments } from '../../../scripts/lib/read-wrangler.ts'
+import {
+  failureMessage,
+  planDeploy,
+  readDotenv,
+  runDeploy,
+  type Step,
+} from '../../../scripts/lib/deploy.ts'
+import { listEnvironments, readPublishedPaths } from '../../../scripts/lib/read-wrangler.ts'
 
 const environments = ['production', 'preview']
 const plan = (args: string[] = [], env: Record<string, string | undefined> = {}) =>
@@ -23,13 +31,75 @@ describe('yarn deploy', () => {
     },
   )
 
+  it.each([
+    ...['BUILD_VARIANT', 'SITE_DIR', 'MEDIA_LOCAL', 'TEST', 'VITEST', 'DEBUG', 'SERVER_PRESET'],
+    ...['NITRO_PRESET', 'NUXT_SITE_URL', 'NUXT_PUBLIC_SITE_URL', 'NUXT_APP_BASE_URL'],
+    ...['NUXT_APP_CDN_URL', 'NUXT_SITE_ENV', 'WRANGLER_BUILD_CONDITIONS'],
+  ])('si rifiuta anche con %s, che cambia il build', (name) => {
+    const result = plan([], { [name]: 'variant' })
+    expect(result).toMatchObject({ ok: false })
+    expect(JSON.stringify(result)).toContain(`unset ${name}`)
+  })
+
+  it.each([
+    ['VERCEL_ENV', { VERCEL_ENV: 'preview' }],
+    ['CONTEXT', { NETLIFY: 'true', CONTEXT: 'deploy-preview' }],
+    ['CONTEXT', { NETLIFY: 'true', CONTEXT: 'branch-deploy' }],
+  ])('si rifiuta con %s di un’anteprima: il sito vieterebbe i motori di ricerca', (name, env) => {
+    const result = plan([], env)
+    expect(result).toMatchObject({ ok: false })
+    expect(JSON.stringify(result)).toContain(`unset ${name}`)
+  })
+
+  it('elenca insieme tutte le variabili da togliere', () => {
+    const result = plan([], { BUILD_VARIANT: 'variant', NODE_ENV: 'test', SITE_DIR: 'x', CI: '1' })
+    const names = [...JSON.stringify(result).matchAll(/unset (\w+)/g)].map(([, name]) => name)
+    expect(names).toEqual(['BUILD_VARIANT', 'NODE_ENV', 'SITE_DIR'])
+  })
+
+  it('non si rifiuta per le variabili che non cambiano il build', () => {
+    // Confrontato l'output di ogni build con quello senza variabili: è uguale
+    const harmless = {
+      ...{ CI: '1', NODE_ENV: 'development', NUXT_TELEMETRY_DISABLED: '1', NODE_OPTIONS: '-r x' },
+      ...{ TEST_HOOKS: 'true', TEST_DOH_URL: 'http://x', TEST_BREVO_URL: 'http://x' },
+      ...{ WRANGLER_PORT: '8787', DEV_PORT: '3000', MAILPIT_HTTP_PORT: '8025', PORT: '1' },
+      ...{ CLOUDFLARE_ACCOUNT_ID: 'x', CLOUDFLARE_API_TOKEN: 'x', R2_ACCOUNT_ID: 'x' },
+      // Di altri servizi: cambiano il build solo con i valori di un'anteprima
+      ...{ VERCEL_ENV: 'production', CONTEXT: 'deploy-preview', URL: 'https://x', SITE_NAME: 'x' },
+      ...{ HTTPS_PROXY: 'http://x', COMPATIBILITY_DATE: '2024-01-01', CF_PAGES: '1', VERCEL: '1' },
+    }
+    expect(plan([], harmless)).toMatchObject({ ok: true })
+    expect(plan([], { NETLIFY: 'true', CONTEXT: 'production' })).toMatchObject({ ok: true })
+  })
+
+  it('conosce ogni variabile che la base legge durante il build', () => {
+    // Il resto di nuxt.config.ts è del progetto
+    const [baseConfig] = readFileSync('nuxt.config.ts', 'utf8').split('--- Aggiunte del progetto')
+    // Solo i moduli della base: un progetto può averne di propri
+    const modules = ['modules/site', 'modules/worker'].flatMap((dir) =>
+      readdirSync(dir)
+        .filter((file) => file.endsWith('.ts'))
+        .map((file) => readFileSync(join(dir, file), 'utf8')),
+    )
+    const names = [baseConfig!, ...modules].flatMap((source) =>
+      [...source.matchAll(/\benv\.([A-Z][A-Z_]+)/g)].map(([, name]) => name!),
+    )
+    expect(names).toEqual(expect.arrayContaining(['BUILD_VARIANT', 'SITE_DIR', 'VITEST']))
+    for (const name of new Set(names)) {
+      // Di NODE_ENV conta un solo valore: `nuxt build` sostituisce gli altri con production
+      const value = name === 'NODE_ENV' ? 'test' : 'true'
+      expect(plan([], { [name]: value }), name).toMatchObject({ ok: false })
+    }
+  })
+
   it('senza la variabile, o con la variabile vuota, costruisce e poi pubblica in produzione', () => {
     for (const env of [{}, { ALLOW_EXAMPLE_DATA: '' }, { ALLOW_EXAMPLE_DATA: undefined }]) {
       expect(plan([], env)).toEqual({
         ok: true,
+        target: 'production',
         steps: [
           ['yarn', 'build'],
-          ['wrangler', 'deploy', '--env', 'production'],
+          ['wrangler', 'deploy', '--env', 'production', '--config', 'wrangler.jsonc'],
         ],
       })
     }
@@ -39,9 +109,10 @@ describe('yarn deploy', () => {
     'con %j pubblica l’anteprima, con gli stessi controlli',
     (args) => {
       expect(plan(args)).toMatchObject({
+        target: 'preview',
         steps: [
           ['yarn', 'build'],
-          ['wrangler', 'deploy', '--env', 'preview'],
+          ['wrangler', 'deploy', '--env', 'preview', '--config', 'wrangler.jsonc'],
         ],
       })
     },
@@ -85,6 +156,141 @@ describe('yarn deploy', () => {
     expect(scripts.deploy).toMatch(/(?:^|&& )node scripts\/deploy\.ts(?: |$)/)
     const direct = Object.entries(scripts).filter(([, command]) => /wrangler deploy/.test(command))
     expect(direct).toEqual([])
+  })
+
+  it('pubblica solo ciò che ha appena costruito, mai un output precedente', () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'deploy-'))
+    const published = ['.output/server/index.mjs', '.output/public']
+    const write = (output: string) => {
+      mkdirSync(join(rootDir, output, 'server'), { recursive: true })
+      mkdirSync(join(rootDir, output, 'public'), { recursive: true })
+      writeFileSync(join(rootDir, output, 'server/index.mjs'), '')
+    }
+    const deploy = (build: () => boolean, paths = published) => {
+      write('.output')
+      const result = plan()
+      if (!result.ok) throw new Error(result.message)
+      const commands: string[] = []
+      const run = ([command]: Step) => {
+        commands.push(command)
+        return command === 'wrangler' || build()
+      }
+      return { failure: runDeploy(result.steps, { rootDir, published: paths, run }), commands }
+    }
+    const buildIn = (output: string) => () => (write(output), true)
+    try {
+      expect(deploy(buildIn('.output'))).toEqual({ failure: null, commands: ['yarn', 'wrangler'] })
+      // Il build scrive altrove, non scrive nulla o fallisce: Wrangler non parte mai
+      for (const build of [buildIn('.output-variant'), () => true, () => false]) {
+        const { failure, commands } = deploy(build)
+        expect(commands).toEqual(['yarn'])
+        expect(failure).toContain('nulla è stato pubblicato')
+      }
+      // wrangler.jsonc indica una cartella diversa da quella del build
+      const other = deploy(buildIn('.output'), [
+        '.output/server/index.mjs',
+        '.output-variant/public',
+      ])
+      expect(other.commands).toEqual(['yarn'])
+      expect(other.failure).toContain('.output-variant/public')
+      expect(deploy(buildIn('.output'), []).commands).toEqual(['yarn'])
+    } finally {
+      rmSync(rootDir, { recursive: true, force: true })
+    }
+  })
+
+  it('pubblica i percorsi di wrangler.jsonc', () => {
+    expect(readPublishedPaths('production')).toEqual(['.output/server/index.mjs', '.output/public'])
+  })
+
+  it('trova le variabili anche in .env, che `nuxt build` legge, senza mostrarne i valori', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'deploy-'))
+    try {
+      writeFileSync(join(cwd, '.env'), 'R2_SECRET_ACCESS_KEY=riservato\nBUILD_VARIANT=nascosto\n')
+      const result = spawnSync(process.execPath, [resolve('scripts/deploy.ts')], {
+        cwd,
+        env: { PATH: process.env.PATH },
+        encoding: 'utf8',
+      })
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain('unset BUILD_VARIANT')
+      expect(result.stderr).not.toMatch(/riservato|nascosto|R2_/)
+      expect(readdirSync(cwd)).toEqual(['.env'])
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  // Forme che `nuxt build` legge, perché usa dotenv, e che `parseEnv` di Node salta o legge vuote
+  const DOTENV_ONLY: [form: string, text: string][] = [
+    ['dopo il BOM che alcuni editor di Windows mettono a inizio file', '﻿NAME=true\n'],
+    ['con gli a capo di solo \\r', 'R2_ACCOUNT_ID=x\rNAME=true\r'],
+    ['come `NOME: valore`', 'NAME: true\n'],
+    ['dopo `export` e una tabulazione', 'export\tNAME=true\n'],
+    ['con il valore tra virgolette sulla riga dopo', 'NAME=\n"true"\n'],
+    ['con l’uguale sulla riga dopo', 'NAME\n= true\n'],
+  ]
+  const ORDINARY = [
+    'NAME=true\n',
+    '  export NAME = "true" # commento\r\n',
+    "R2_ACCOUNT_ID='x'\n\nNAME=`true`\n",
+  ]
+  // Qui NAME è una riga di un valore su più righe: `nuxt build` non la legge, il controllo sì
+  const INSIDE_A_VALUE = 'R2_SECRET_ACCESS_KEY="-----BEGIN\nNAME=true\n-----END"\n'
+
+  it.each(DOTENV_ONLY)('in .env trova una variabile scritta %s', (_form, text) => {
+    for (const name of ['ALLOW_EXAMPLE_DATA', 'NUXT_SITE_URL']) {
+      const result = plan([], readDotenv(text.replace('NAME', name)))
+      expect(result.ok).toBe(false)
+      expect(JSON.stringify(result)).toContain(`unset ${name}`)
+    }
+  })
+
+  it('in .env legge ogni nome che legge `nuxt build`', async () => {
+    // Il lettore vero, preso dove lo prende Nuxt: nuxt → @nuxt/kit → c12 (che usa dotenv). Se questa
+    // catena cambia, prima di toccare il test va riverificato come `nuxt build` legge .env
+    const fromNuxt = createRequire(resolve('node_modules/nuxt/package.json'))
+    const c12 = createRequire(fromNuxt.resolve('@nuxt/kit')).resolve('c12')
+    const { loadDotenv } = (await import(pathToFileURL(c12).href)) as {
+      loadDotenv: (options: object) => Promise<Record<string, string>>
+    }
+    const cwd = mkdtempSync(join(tmpdir(), 'deploy-'))
+    try {
+      for (const text of [...DOTENV_ONLY.map(([, text]) => text), ...ORDINARY, INSIDE_A_VALUE]) {
+        writeFileSync(join(cwd, '.env'), text)
+        const build = await loadDotenv({ cwd, fileName: '.env', env: {} })
+        expect(Boolean(build.NAME), JSON.stringify(text)).toBe(text !== INSIDE_A_VALUE)
+        expect(Object.keys(readDotenv(text)), JSON.stringify(text)).toEqual(
+          expect.arrayContaining(Object.keys(build)),
+        )
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('in .env non scambia per variabili i commenti, i valori e le voci di .env.example', () => {
+    expect(plan([], readDotenv(readFileSync('.env.example', 'utf8'))).ok).toBe(true)
+    const text = '# ALLOW_EXAMPLE_DATA=true\nR2_ACCOUNT_ID=x # NUXT_SITE_URL=y\nNOTE="SITE_DIR=z"\n'
+    expect(plan([], readDotenv(text)).ok).toBe(true)
+  })
+
+  it('lo script trova in .env anche una variabile che solo `nuxt build` sa leggere', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'deploy-'))
+    try {
+      writeFileSync(join(cwd, '.env'), '﻿BUILD_VARIANT=nascosto\nR2_SECRET_ACCESS_KEY=riservato\n')
+      const result = spawnSync(process.execPath, [resolve('scripts/deploy.ts')], {
+        cwd,
+        env: { PATH: process.env.PATH },
+        encoding: 'utf8',
+      })
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain('unset BUILD_VARIANT')
+      expect(result.stderr).not.toMatch(/riservato|nascosto|R2_/)
+      expect(readdirSync(cwd)).toEqual(['.env'])
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
   })
 
   it('lo script si ferma prima di costruire: nessun file creato, nessun comando lanciato', () => {

@@ -37,7 +37,7 @@ L'ordine conta: **il deploy si rifiuta di partire se mancano i segreti** (`secre
 | `wrangler.jsonc`  | `name` nei tre blocchi, `routes` di produzione, nomi dei bucket, `namespace_id`          |
 | Pagine legali     | Tutte quelle dichiarate in `site/site.ts` ([legal-templates](legal-templates/README.md)) |
 
-- **`namespace_id`** (blocco `ratelimits`) è un numero scelto da te, che deve essere **unico in tutto l'account**: con lo stesso numero, due siti condividerebbero i contatori delle raffiche. Usa ad esempio 2001 e 2002 per il secondo progetto, 3001 e 3002 per il terzo.
+- **`namespace_id`** (blocco `ratelimits`) è un numero scelto da te, che deve essere **unico in tutto l'account**: con lo stesso numero, due siti condividerebbero i contatori delle raffiche. Ne servono tre per progetto, uno per blocco (locale, produzione, anteprima): la base usa 1000, 1001 e 1002, quindi ad esempio 2000, 2001 e 2002 per il secondo progetto, 3000, 3001 e 3002 per il terzo. Un altro contatore delle raffiche ne richiede altri tre.
 - `yarn lint` controlla che `wrangler.jsonc` e `site/` coincidano.
 
 ## 3. Accesso dal computer
@@ -103,7 +103,16 @@ yarn cf:check
 yarn deploy
 ```
 
-Esegue `yarn build` e `wrangler deploy --env production`. Prima controlla che nella shell non sia rimasta la variabile `ALLOW_EXAMPLE_DATA`, usata per provare il template: con quella il build salterebbe i suoi controlli e andrebbero online dati di esempio o un sito senza pagine legali. Se c'è, si ferma senza costruire e dice come toglierla (`unset ALLOW_EXAMPLE_DATA`). Per questo si pubblica **sempre con `yarn deploy`**, mai chiamando Wrangler a mano dopo un build fatto in altro modo.
+Esegue `yarn build` e `wrangler deploy --env production`. Prima controlla che nella shell, o nel file `.env`, non ci sia una variabile che cambia il build, e se c'è si ferma senza costruire e dice come toglierla (`unset …`):
+
+- `ALLOW_EXAMPLE_DATA`, usata per provare il template, fa saltare i controlli: andrebbero online dati di esempio o un sito senza pagine legali;
+- `BUILD_VARIANT`, `SITE_DIR`, `MEDIA_LOCAL`, `TEST`, `VITEST`, `NODE_ENV=test` e `DEBUG` servono ai test o alla diagnosi;
+- `NUXT_…`, `NITRO_…`, `SERVER_PRESET` e `WRANGLER_BUILD_…` sostituiscono parti della configurazione, per esempio il dominio del sito. La configurazione sta in `site/` e in `wrangler.jsonc`;
+- `VERCEL_ENV=preview`, oppure `CONTEXT=deploy-preview` o `branch-deploy` insieme a `NETLIFY=true`, fanno credere al build di essere un'anteprima di quei servizi: `robots.txt` vieterebbe tutto il sito ai motori di ricerca.
+
+In `.env` le variabili dei primi tre punti fermano la pubblicazione comunque siano scritte, anche con il valore vuoto: cancella la riga.
+
+Poi cancella `.output/`, così può andare online solo ciò che ha appena costruito. Per questo si pubblica **sempre con `yarn deploy`**, mai chiamando Wrangler a mano dopo un build fatto in altro modo.
 
 In un solo passaggio Cloudflare:
 
@@ -199,7 +208,7 @@ Il template **non** pubblica nulla da solo. Per attivarlo:
        runs-on: ubuntu-24.04
        steps:
          # checkout, Node, Corepack, yarn install --immutable: come in ci.yml
-         # Un passo solo: `yarn deploy` si rifiuta se trova ALLOW_EXAMPLE_DATA, che qui non va copiata
+         # Un passo solo: `yarn deploy` si rifiuta se trova ALLOW_EXAMPLE_DATA o altre variabili che cambiano il build
          - run: yarn deploy
            env:
              CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

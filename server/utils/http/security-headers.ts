@@ -23,24 +23,23 @@ export function finalizeResponse(pathname: string, response: Response, appEnv: A
   // 101: passaggio a WebSocket, la risposta non si può ricreare
   if (response.status === 101) return response
   const result = new Response(response.body, response)
+  const isError = response.status >= 400
   // Negli errori i valori presenti sono quelli generici di Nitro, non una scelta della route. Fa
   // eccezione la CSP con gli hash degli script, scritta da Nuxt per la pagina di errore del sito
   const hasScriptHashes = result.headers.get(CSP_HEADER)?.includes("'sha256-") ?? false
   const keepsOwn = (name: string) =>
-    ROUTE_HEADERS.includes(name) &&
-    (response.status < 400 || (name === CSP_HEADER && hasScriptHashes))
+    ROUTE_HEADERS.includes(name) && (!isError || (name === CSP_HEADER && hasScriptHashes))
   for (const [name, value] of Object.entries(buildSecurityHeaders())) {
     if (!keepsOwn(name) || !result.headers.has(name)) result.headers.set(name, value)
   }
   // Nuxt la scrive sulle pagine che renderizza: dire a chi attacca quale software cercare non serve
   result.headers.delete('X-Powered-By')
+  // Un errore non resta in cache: Nitro mette le regole del percorso (es. un anno per `/_nuxt/`) anche
+  // quando il file non c'è, e chi lo riceve non vedrebbe più quello vero
   const isApi = pathname.startsWith('/api/')
-  if (isApi && (!response.ok || !result.headers.has('Cache-Control'))) {
+  if (isError || (isApi && (!response.ok || !result.headers.has('Cache-Control')))) {
     result.headers.set('Cache-Control', 'no-store')
   }
-  // Un file mancante non deve restare in cache un anno come se esistesse
-  if (pathname.startsWith('/_nuxt/') && !response.ok)
-    result.headers.set('Cache-Control', 'no-store')
   if (appEnv === 'preview') result.headers.set('X-Robots-Tag', 'noindex')
   return result
 }

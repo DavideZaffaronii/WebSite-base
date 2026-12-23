@@ -1,7 +1,9 @@
 import { defineLimits } from '../../../shared/site/limits-schema.ts'
 import { limits as project } from '../../../site/limits.ts'
+import { withinCap } from '../within-cap.ts'
 
 const DAY = 86_400
+const DAILY_CAP = 250
 const JSON_ONLY = ['application/json'] as const
 
 /** Valori della base fissi, più ciò che il progetto ha aggiunto con altri nomi. */
@@ -31,8 +33,13 @@ export const limits = defineLimits({
   },
   lockouts: { ...project.lockouts },
   email: {
-    dailyCap: 250,
-    ceilings: { ...project.email.ceilings, security: 250, notification: 250, autoReply: 150 },
+    dailyCap: DAILY_CAP,
+    ceilings: {
+      ...withinCap(project.email.ceilings, DAILY_CAP),
+      security: 250,
+      notification: 250,
+      autoReply: 150,
+    },
     timeoutMs: 8000,
   },
   altcha: {
