@@ -19,6 +19,7 @@ import {
   isReadMethod,
   normalizePathname,
   readBodyWithin,
+  routedPathname,
 } from './utils/abuse/request-guard'
 import { resolveAppEnv } from './utils/app-env'
 import { EnvError, getRuntimeEnv, type RuntimeEnv } from './utils/env'
@@ -87,14 +88,19 @@ function withoutForwardedHost(request: Request): Request {
   return new Request(request, { headers })
 }
 
+/**
+ * `pathname` è quello della richiesta, com'è arrivato: le regole lo leggono come il router. `names` sono
+ * le sue due forme (`routedPathname` e `normalizePathname`), per ciò che deve valere in entrambe.
+ */
 async function handle(
   request: Request,
   pathname: string,
+  names: readonly string[],
   env: Env,
   context: WorkerContext,
 ): Promise<Response> {
   const { method, headers } = request
-  if (pathname.startsWith(SITEMAP_PREFIX)) {
+  if (names.some((name) => name.startsWith(SITEMAP_PREFIX))) {
     return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } })
   }
   const runtimeEnv = checkEnv(env)
@@ -105,8 +111,8 @@ async function handle(
   const ipKey = clientIpKey(headers)
   const block = async (reason: string, response: Response) => {
     // Il percorso lo sceglie chi chiama: nel log va solo se è un endpoint dichiarato
-    const purpose =
-      readRule?.endpoint ?? (pathname in limits.request.endpoints ? pathname : 'altro')
+    const declared = names.find((name) => name in limits.request.endpoints)
+    const purpose = readRule?.endpoint ?? declared ?? 'altro'
     const ip =
       runtimeEnv && ipKey ? await hashForLog(runtimeEnv.LOG_HMAC_KEY, ipKey, Date.now()) : undefined
     logEvent({ event: 'abuse_block', reason, purpose, ip })
@@ -150,8 +156,12 @@ async function handle(
 export default {
   ...nitroHandler,
   async fetch(request: Request, env: Env, context: WorkerContext): Promise<Response> {
-    const pathname = normalizePathname(new URL(request.url).pathname)
-    const response = await handle(withoutForwardedHost(request), pathname, env, context)
-    return finalizeResponse(pathname, response, resolveAppEnv(env.APP_ENV))
+    const { pathname } = new URL(request.url)
+    const names = [routedPathname(pathname), normalizePathname(pathname)] as const
+    const response = await handle(withoutForwardedHost(request), pathname, names, env, context)
+    // Risposta di un'API se lo è in una delle due forme: `/api/%2F` lo è per il router, che decide
+    // quale gestore risponde, `//api/a` per chi unisce le barre
+    const named = names.find((name) => name.startsWith('/api/')) ?? names[0]
+    return finalizeResponse(named, response, resolveAppEnv(env.APP_ENV))
   },
 }

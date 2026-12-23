@@ -239,10 +239,14 @@ test.describe('limiti', () => {
   }) => {
     // /api/%63onsent, /api/c%6Fnsent…: per il sito sono tutti /api/consent
     const encode = (letter: string) => `%${letter.charCodeAt(0).toString(16)}`
-    const paths = [...'consent'].map(
-      (letter, index, all) =>
-        `/api/${all.map((other, i) => (i === index ? encode(letter) : other)).join('')}`,
-    )
+    const paths = [
+      ...[...'consent'].map(
+        (letter, index, all) =>
+          `/api/${all.map((other, i) => (i === index ? encode(letter) : other)).join('')}`,
+      ),
+      // Un `?` codificato: il router lo legge come l'inizio della query
+      ...['/api/consent%3F', '/api/consent%3Fa=1'],
+    ]
     const replies = await withinOneWindow(() => {
       const ip = randomIp()
       return Promise.all(
@@ -282,6 +286,28 @@ test.describe('limiti', () => {
     for (const reply of [...other, ...undeclared]) expect(reply.status()).toBe(404)
     // Chi ha letto troppo può ancora inviare: le scritture hanno un contatore loro
     expect(write.status()).not.toBe(429)
+  })
+
+  test('raffiche sulle letture: scrivere l’indirizzo in altri modi non toglie il limite', async ({
+    request,
+  }) => {
+    const { limit } = limits.burst
+    // Forme con cui il router arriva a un gestore sotto il percorso dichiarato, se c'è: una barra
+    // codificata o in più è il nome di ciò che si legge, un `?` codificato apre la query
+    const forms = ['%2F', '%2f%2F', '%252F', '/', 'a%3Fb=1', 'a%2Fb', '%20']
+    const replies = await withinOneWindow(() => {
+      const ip = randomIp()
+      return Promise.all(
+        Array.from({ length: limit + forms.length }, (_, index) =>
+          request.get(`${localUrl(ports.variant)}${FIXTURE_READS}/${forms[index % forms.length]}`, {
+            headers: { 'CF-Connecting-IP': ip },
+          }),
+        ),
+      )
+    })
+    const statuses = replies.map((reply) => reply.status())
+    expect(statuses.filter((status) => status === 429)).toHaveLength(forms.length)
+    expect(statuses.filter((status) => status === 404)).toHaveLength(limit)
   })
 
   // `quota-timeout` tiene fermo l'archivio per 60 secondi e poi lo lascia rispondere: senza il limite di

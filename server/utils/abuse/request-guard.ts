@@ -26,17 +26,38 @@ const LOCAL_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/
 export const isReadMethod = (method: string) => READ_METHODS.includes(method)
 
 /**
- * `/api/contact/`, `//api/contact` e `/api/%63ontact` sono lo stesso endpoint di `/api/contact`: h3
- * decodifica il percorso prima di scegliere l'endpoint, quindi va fatto anche qui.
+ * Il percorso come lo legge il router di Nitro (h3 e radix3), che sceglie il gestore: le regole vanno
+ * cercate su questo, altrimenti basta scrivere l'indirizzo in un altro modo per arrivare allo stesso
+ * gestore con le regole di un altro percorso, o senza.
+ * - Una decodifica sola, in cui `%2F` e `%25` restano come sono: `/api/ordini/%2F` è un ordine di nome
+ *   `%2F`, non `/api/ordini`.
+ * - La query si cerca dopo aver decodificato: `/api/contact%3Fa` è `/api/contact`.
+ * - Si toglie una sola barra finale: `/api/ordini//` è un ordine con il nome vuoto.
+ */
+export function routedPathname(pathname: string): string {
+  let path = pathname
+  try {
+    path = decodeURIComponent(pathname.replace(/%25/g, '%2525').replace(/%2f/gi, '%252F'))
+  } catch {
+    // Codifica non valida: h3 usa il testo com'è
+  }
+  const [beforeQuery = ''] = path.split('?', 1)
+  return beforeQuery.replace(/(?<=.)\/$/, '')
+}
+
+/**
+ * Forma larga, per gli indirizzi che il router non riconosce: `//api/contact` e `/api%2Fcontact` si
+ * trattano comunque come `/api/contact`, perché Cloudflare può unire le barre prima del Worker.
  */
 export function normalizePathname(pathname: string): string {
   let path = pathname
   try {
     path = decodeURIComponent(pathname)
   } catch {
-    // Codifica non valida: h3 usa il testo com'è
+    // Codifica non valida: resta il testo com'è
   }
-  return path.replace(/\/{2,}/g, '/').replace(/(?<=.)\/$/, '')
+  const [beforeQuery = ''] = path.split('?', 1)
+  return beforeQuery.replace(/\/{2,}/g, '/').replace(/(?<=.)\/$/, '')
 }
 
 /**
@@ -45,15 +66,21 @@ export function normalizePathname(pathname: string): string {
  */
 export const UNDECLARED_ENDPOINT = '*'
 
-/** Regole che valgono per un percorso: quella esatta, poi quelle `/**` dalla più specifica. */
+/**
+ * Regole che valgono per un percorso: quella esatta, poi quelle `/**` dalla più specifica. `pathname` è
+ * quello della richiesta, com'è arrivato: conta la forma che legge il router, e solo se lì non c'è
+ * nessuna regola quella larga.
+ */
 function matchingRules(pathname: string, endpoints: Limits['request']['endpoints']) {
-  const path = normalizePathname(pathname)
-  return Object.entries(endpoints)
-    .filter(
-      ([pattern]) =>
-        pattern === path || (pattern.endsWith('/**') && path.startsWith(pattern.slice(0, -2))),
-    )
-    .sort(([a], [b]) => Number(b === path) - Number(a === path) || b.length - a.length)
+  const rulesFor = (path: string) =>
+    Object.entries(endpoints)
+      .filter(
+        ([pattern]) =>
+          pattern === path || (pattern.endsWith('/**') && path.startsWith(pattern.slice(0, -2))),
+      )
+      .sort(([a], [b]) => Number(b === path) - Number(a === path) || b.length - a.length)
+  const routed = rulesFor(routedPathname(pathname))
+  return routed.length > 0 ? routed : rulesFor(normalizePathname(pathname))
 }
 
 /**

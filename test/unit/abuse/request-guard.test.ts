@@ -1,3 +1,4 @@
+import { createApp, createRouter, eventHandler, toWebHandler } from 'h3'
 import { describe, expect, it } from 'vitest'
 import {
   UNDECLARED_ENDPOINT,
@@ -213,6 +214,51 @@ describe('regole per endpoint', () => {
     expect(found('/api/a/file')).toEqual(['/api/a/**', 100])
     expect(found('/api/a/b/c')).toEqual(['/api/a/b/**', 300])
     for (const pathname of ['/api/a', '/api/abc', '/it', '/']) expect(found(pathname)).toBe(null)
+  })
+
+  describe('la regola è quella del gestore che risponde', () => {
+    // Il router di Nitro, con un gestore per regola: dice quale risponde a ogni forma dell'indirizzo
+    const ROUTES = { '/api/a': '/api/a', '/api/a/:id': '/api/a/**', '/api/a/b/**': '/api/a/b/**' }
+    const router = createRouter({ preemptive: true })
+    for (const [route, rule] of Object.entries(ROUTES)) {
+      router.use(
+        route,
+        eventHandler(() => rule),
+      )
+    }
+    const answer = toWebHandler(createApp().use(router))
+    const readBurst = { binding: 'PROVA', limit: 100, periodSeconds: 60 as const }
+    const reads = {
+      ...request,
+      endpoints: Object.fromEntries(
+        Object.entries(request.endpoints).map(([path, rule]) => [path, { ...rule, readBurst }]),
+      ),
+    }
+
+    it.each([
+      ['/api/a', '/api/a'],
+      // h3 cerca la query dopo aver decodificato il percorso
+      ['/api/a%3F', '/api/a'],
+      ['/api/a%3Fb=1', '/api/a'],
+      ['/api/a/%3F', '/api/a'],
+      ['/api/a/1%3Fb', '/api/a/**'],
+      // Per il router `%2F` non è una barra, e una barra finale in più lascia un parametro vuoto
+      ['/api/a/%2F', '/api/a/**'],
+      ['/api/a/%2f%2F', '/api/a/**'],
+      ['/api/a/%252F', '/api/a/**'],
+      ['/api/a//', '/api/a/**'],
+      ['/api/a/1%2F', '/api/a/**'],
+      ['/api/a/%20', '/api/a/**'],
+      ['/api/a/b/%2F', '/api/a/b/**'],
+      ['/api/a/b//', '/api/a/b/**'],
+      ['/api/a/b/c%3Fd', '/api/a/b/**'],
+    ])('%s arriva al gestore di %s, con la sua regola', async (form, rule) => {
+      const url = new URL(`http://localhost${form}`)
+      const response = await answer(new Request(url))
+      expect([response.status, await response.text()]).toEqual([200, rule])
+      expect(findEndpoint(url.pathname, request).endpoint).toBe(rule)
+      expect(findReadBurst(url.pathname, reads)?.endpoint).toBe(rule)
+    })
   })
 
   it('un limite sulle letture non si dichiara per tutto il sito', () => {
