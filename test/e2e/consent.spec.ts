@@ -229,10 +229,9 @@ test.describe('con cookie non tecnici', () => {
     await dialog
       .getByRole('button', { name: text('categories.analytics.title'), exact: true })
       .click()
-    await expect(dialog.getByRole('cell', { name: FIXTURE_COOKIE.name, exact: true })).toBeVisible()
-    await expect(
-      dialog.getByRole('cell', { name: FIXTURE_COOKIE.purpose.it, exact: true }),
-    ).toBeVisible()
+    // Senza `exact`: su uno schermo stretto il CSS del banner scrive prima il titolo della colonna
+    await expect(dialog.getByRole('cell', { name: FIXTURE_COOKIE.name })).toBeVisible()
+    await expect(dialog.getByRole('cell', { name: FIXTURE_COOKIE.purpose.it })).toBeVisible()
   })
 
   test('il banner non nasconde l’elemento attivo a chi usa la tastiera', async ({ page }) => {
