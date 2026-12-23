@@ -58,7 +58,7 @@ Prima del primo deploy sostituisci tutti i numeri che trovi nel file, perché ch
    grep -n namespace_id ../*/wrangler.jsonc
    ```
 
-   Altrimenti l'elenco dei Worker è nella dashboard, in **Workers & Pages**. Per ognuno il primo comando dà il `version_id` online, il secondo i suoi binding: cerca le voci con `"type": "ratelimit"`. Serve `--json`: senza, Wrangler non mostra il numero.
+   Altrimenti serve l'[accesso](#3-accesso-dal-computer), e l'elenco dei Worker è nella dashboard, in **Workers & Pages**. Per ognuno il primo comando dà il `version_id` online, il secondo i suoi binding: cerca le voci con `"type": "ratelimit"`. Serve `--json`: senza, Wrangler non mostra il numero.
 
    ```sh
    npx wrangler deployments status --name <worker> --json
