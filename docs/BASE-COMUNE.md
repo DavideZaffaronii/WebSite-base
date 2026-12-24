@@ -58,6 +58,23 @@ Vale per qualunque campo, a qualunque profondità, anche per una variabile: `PUB
 
 Per un template già in uso i passi sono: riempire `site/template.ts` con i valori di oggi, eseguire `yarn lint`, che elenca quelli dimenticati, poi provare a cambiare `workerName` senza salvarlo in git: `yarn lint` deve elencarli tutti.
 
+### Prima di pubblicare una versione della base
+
+I test della base girano anche nelle derivate, dove la stessa pagina può arrivare da un'altra parte: nella base la crea il Worker, in un sito vetrina è un file. Un test che lo dà per scontato qui passa e là fallisce. Due difese:
+
+1. **`yarn test:e2e`, solo nella base**, dopo i test normali li ripete su una copia temporanea trasformata in un sito tutto statico: pagine prerenderizzate, redirect in `_redirects`, `/` statica e `not_found_handling: "404-page"`. La copia la prepara `scripts/lib/static-site.ts`; costa circa 5 minuti in più. Per eseguire solo questa parte: `yarn test:e2e --static`.
+2. **Una prova su ogni derivata**, in un clone temporaneo e mai nella repo vera. La copia della base non ha le pagine, i moduli e i test delle derivate:
+
+   ```sh
+   git clone <cartella della derivata> <cartella temporanea>
+   cd <cartella temporanea>
+   git pull --no-rebase --no-edit <cartella di web-base> main
+   yarn install
+   yarn lint && yarn typecheck && yarn test && yarn test:e2e
+   ```
+
+Un test che deve sapere chi risponde lo legge **dal build** (`test/helpers/answerer.ts`), mai dalla risposta: dedurlo da un'intestazione darebbe ragione anche a una risposta sbagliata.
+
 ### Una volta sola: se la derivata è ferma a `base-v1.0.3` o prima
 
 Alcune aggiunte del progetto hanno ora un file loro. Vanno spostate durante il primo merge, prima del commit, **anche dove git non segnala conflitti**: altrimenti resterebbero in un file della base e darebbero un conflitto a uno degli aggiornamenti successivi. Per avere il tempo di farlo, avvia il merge così:

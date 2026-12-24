@@ -1,0 +1,1 @@
+Ciò che `scripts/lib/static-site.ts` aggiunge alla copia della base per farne un sito tutto statico: il modulo che prerenderizza ogni pagina e il test che verifica che la copia lo sia davvero. Qui, nella base, nessuno li carica.
