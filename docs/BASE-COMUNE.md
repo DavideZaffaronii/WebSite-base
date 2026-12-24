@@ -32,6 +32,32 @@ Se ci sono conflitti:
 
 Lo stesso schema vale tra un template e un sito creato da quel template, se il sito è nato come **clone** (con il template tenuto come remote). "Use this template" di GitHub crea invece una repo senza storia, che non può ricevere aggiornamenti in questo modo.
 
+### Un template e i progetti che ne nascono
+
+Un progetto eredita dal template tutto `wrangler.jsonc`, compresi i valori che indicano una risorsa per numero o per nome in tutto l'account Cloudflare. Se li tiene, il deploy riesce lo stesso e due siti si trovano a condividere qualcosa: con lo stesso `namespace_id` i contatori delle raffiche, con lo stesso bucket le immagini, con lo stesso database i dati.
+
+I `namespace_id` della base li riconosce già `yarn lint`. **I propri li dichiara il template**, in `site/template.ts`, con i nomi dei campi di `wrangler.jsonc`:
+
+```ts
+export const templates = defineTemplates([
+  {
+    workerName: 'mio-template',
+    examples: {
+      namespace_id: ['<numero locale>', '<numero di produzione>', '<numero di anteprima>'],
+      bucket_name: ['mio-template-media-local', 'mio-template-media', 'mio-template-media-preview'],
+    },
+  },
+])
+```
+
+- **Nel template**, finché `workerName` in `site/site.ts` è quello dichiarato, i valori sono ammessi. `yarn lint` controlla però che l'elenco sia completo e aggiornato: si ferma su un valore di `wrangler.jsonc` valido in tutto l'account che manca qui (contatori, bucket, D1, KV, Hyperdrive, code, Vectorize, Analytics Engine) e su uno che non c'è più.
+- **In un progetto nato dal template**, appena `workerName` cambia, ognuno di quei valori rimasto in produzione o in anteprima ferma `yarn lint` e `yarn build`, con il campo e il blocco in cui si trova. Il file si lascia com'è. Il primo livello di `wrangler.jsonc` non si controlla: serve solo in locale.
+- **Chi non dichiara nulla** non nota differenze.
+
+Vale per qualunque campo, a qualunque profondità, anche per una variabile: `PUBLIC_APP_URL: ['https://app.esempio.it']`. Non serve per i Durable Object, che appartengono al loro Worker: due progetti con nomi diversi non possono condividerli. Un template nato da un altro template aggiunge la propria voce sotto quella esistente.
+
+Per un template già in uso i passi sono: riempire `site/template.ts` con i valori di oggi, eseguire `yarn lint`, che elenca quelli dimenticati, poi provare a cambiare `workerName` senza salvarlo in git: `yarn lint` deve elencarli tutti.
+
 ### Una volta sola: se la derivata è ferma a `base-v1.0.3` o prima
 
 Alcune aggiunte del progetto hanno ora un file loro. Vanno spostate durante il primo merge, prima del commit, **anche dove git non segnala conflitti**: altrimenti resterebbero in un file della base e darebbero un conflitto a uno degli aggiornamenti successivi. Per avere il tempo di farlo, avvia il merge così:
@@ -87,6 +113,7 @@ Un progetto aggiunge **file nuovi** in tutte queste cartelle senza problemi: ad 
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `site/company.ts`, `site/site.ts`, `site/media.json` | Dati aziendali, dominio, email, immagini                                                                                                                                                                                                                                                                        |
 | `site/log-events.ts`                                 | Nomi degli eventi che il progetto scrive nei log: nella base l'elenco è vuoto                                                                                                                                                                                                                                   |
+| `site/template.ts`                                   | Solo in un template: i suoi valori di esempio in `wrangler.jsonc`, che i progetti nati da lì devono cambiare. Nella base l'elenco è vuoto                                                                                                                                                                       |
 | `app/assets/css/main.css`                            | Token di design: colori, font, raggi                                                                                                                                                                                                                                                                            |
 | `app/assets/css/consent.css`                         | Aspetto del banner dei cookie, solo con variabili CSS                                                                                                                                                                                                                                                           |
 | `i18n/locales/{it,en}/project.json`                  | Testi del progetto. Una chiave uguale a una di `base.json` la sostituisce                                                                                                                                                                                                                                       |
@@ -150,6 +177,7 @@ Come aggiungere le cose più comuni senza toccare i file della base:
 | Uno script inline scritto da un modulo o da un plugin del server         | Con `useHead()`, oppure aggiunto in coda (`push`) a `html.head`, `html.bodyAppend` o `html.body` nell'hook `render:html`: riceve da solo l'hash della CSP, anche sulle pagine `ssr: false`. Se invece un plugin riscrive `html.body`, in quella pagina non viene autorizzato nessuno script del contenuto, nemmeno quelli dei moduli: il build non se ne accorge e il browser li blocca. Lo segnala solo un test e2e che apre la pagina: `test/e2e/pages.spec.ts` apre quelle della sitemap |
 | Un'intestazione diversa su una pagina o un file                          | `Referrer-Policy` e `Content-Security-Policy` impostate da una route (`setResponseHeader`) o in `routeRules` valgono al posto di quelle di `site/security.ts`, tranne negli errori. Vale anche per le risposte di un `proxy`: controlla cosa arriva dall'altro server. Es. `no-referrer` sulle pagine con un token, `default-src 'none'; sandbox` sui file caricati dagli utenti                                                                                                            |
 | Una pagina del Worker che si può tenere in cache                         | Una riga in `routeRules` → [Cache delle pagine rese dal Worker](#cache-delle-pagine-rese-dal-worker)                                                                                                                                                                                                                                                                                                                                                                                        |
+| Valori di esempio di un template che nessun progetto deve tenere         | `site/template.ts` → [Un template e i progetti che ne nascono](#un-template-e-i-progetti-che-ne-nascono)                                                                                                                                                                                                                                                                                                                                                                                    |
 | Una variabile pubblica come `APPLE_KEY_ID`                               | `wrangler.jsonc`, più il nome in `publicVars` di `site/env.ts`                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Un form HTML classico (urlencoded)                                       | `readForm(schema)` → [ANTI-ABUSO.md](ANTI-ABUSO.md#form-classici-e-altri-formati)                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Un finto servizio, una variabile o dati (es. migrazioni D1) nei test e2e | `test/e2e/project-setup.ts`, tipi in `scripts/lib/e2e-setup.ts`. Le variabili `TEST_*` sono rifiutate in anteprima e produzione, anche quelle del progetto                                                                                                                                                                                                                                                                                                                                  |

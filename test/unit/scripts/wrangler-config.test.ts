@@ -5,9 +5,11 @@ import { readWranglerConfigs } from '../../../scripts/lib/read-wrangler.ts'
 import { findWranglerProblems } from '../../../scripts/lib/wrangler-config.ts'
 import { readGzipSize } from '../../../scripts/lib/worker-size.ts'
 import type { LimitsInput } from '../../../shared/site/limits-schema.ts'
+import { templatesSchema, type Templates } from '../../../shared/site/template-schema.ts'
 import { limits } from '../../../site/limits.ts'
 import { projectEnv, publicVars } from '../../../site/env.ts'
 import { site } from '../../../site/site.ts'
+import { templates } from '../../../site/template.ts'
 
 const configs = readWranglerConfigs()
 type Configs = typeof configs
@@ -19,6 +21,7 @@ function problemsAfter(
   projectLimits: LimitsInput = limits,
   declaredVars: string[] = publicVars,
   declaredEnv: ProjectEnv = projectEnv,
+  declaredTemplates: Templates = [],
 ) {
   const copy = structuredClone(configs)
   change(copy)
@@ -27,13 +30,15 @@ function problemsAfter(
     limits: projectLimits,
     publicVars: declaredVars,
     projectEnv: declaredEnv,
+    templates: declaredTemplates,
   }
   return findWranglerProblems(copy, project).join('\n')
 }
 
 describe('coerenza tra wrangler.jsonc e site/', () => {
   it('la configurazione della repo è coerente', () => {
-    expect(problemsAfter(() => undefined)).toBe('')
+    const own = [{}, limits, publicVars, projectEnv, templates] as const
+    expect(problemsAfter(() => undefined, ...own)).toBe('')
   })
 
   it('segnala nomi dei Worker diversi da site/site.ts', () => {
@@ -207,6 +212,160 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     expect(problems('nuovo-nome', 'production', '481516234')).not.toContain(
       'ratelimits.PROVA_LIMITE',
     )
+  })
+})
+
+describe('valori di esempio dichiarati da un template (site/template.ts)', () => {
+  const NAME = 'prova-template'
+  const resources = (env: string) => ({
+    namespace_id: `9${env.length}4159265`,
+    bucket_name: `${NAME}-media-${env}`,
+    database_name: `${NAME}-db-${env}`,
+    database_id: `00000000-0000-4000-8000-0000000000${env.length}`,
+  })
+  type Resources = ReturnType<typeof resources>
+  const PUBLISHED = ['production', 'preview']
+  /** Tutti i valori di un tipo: locale, produzione e anteprima */
+  const examplesOf = (key: keyof Resources) =>
+    ['locale', ...PUBLISHED].map((env) => resources(env)[key])
+  const examples = {
+    namespace_id: examplesOf('namespace_id'),
+    bucket_name: examplesOf('bucket_name'),
+    database_name: examplesOf('database_name'),
+    database_id: examplesOf('database_id'),
+  }
+  const declared: Templates = [{ workerName: NAME, examples }]
+
+  /** Il template, o un progetto nato da lui se `workerName` è un altro */
+  function check(
+    workerName: string,
+    { change, list = declared }: { change?: (configs: Configs) => void; list?: Templates } = {},
+  ) {
+    return problemsAfter(
+      (all) => {
+        const names = ['', ...PUBLISHED]
+        for (const env of names) {
+          const { namespace_id, bucket_name, ...database } = resources(env || 'locale')
+          const config = all[env] as Configs[string] & { d1_databases: object[] }
+          config.name =
+            { '': `${workerName}-local`, production: workerName }[env] ?? `${workerName}-${env}`
+          config.ratelimits = [{ ...config.ratelimits[0]!, namespace_id }]
+          config.r2_buckets = [{ ...config.r2_buckets[0]!, bucket_name }]
+          config.d1_databases = [{ binding: 'PROVA_DB', ...database }]
+        }
+        change?.(all)
+      },
+      { workerName },
+      limits,
+      publicVars,
+      projectEnv,
+      list,
+    )
+  }
+
+  it('nel template sono ammessi', () => {
+    expect(check(NAME)).toBe('')
+  })
+
+  it('in un progetto che ha cambiato nome sono rifiutati, in ogni ambiente pubblicato', () => {
+    const problems = check('sito-nuovo').split('\n')
+    const places = {
+      'ratelimits.BURST_LIMITER': 'namespace_id',
+      'r2_buckets.MEDIA': 'bucket_name',
+      'd1_databases.PROVA_DB': ['database_name', 'database_id'],
+    }
+    const expected = PUBLISHED.flatMap((env) =>
+      Object.entries(places).flatMap(([place, keys]) =>
+        [keys].flat().map((key) => {
+          const value = resources(env)[key as keyof Resources]
+          return `${env} → ${place} ha ancora il ${key} del template "${NAME}" (${value})`
+        }),
+      ),
+    )
+    expect(problems.map((problem) => problem.split(': ')[0]).sort()).toEqual(expected.sort())
+  })
+
+  it('un valore resta rifiutato anche se cambia ambiente, e da solo', () => {
+    const own = (all: Configs) => {
+      for (const [env, config] of Object.entries(all)) {
+        config.ratelimits[0]!.namespace_id = `48151623${env.length}`
+        config.r2_buckets[0]!.bucket_name = `sito-nuovo-${env || 'local'}`
+        Object.assign(config, { d1_databases: [] })
+      }
+    }
+    expect(check('sito-nuovo', { change: own })).toBe('')
+    const moved = check('sito-nuovo', {
+      change: (all) => {
+        own(all)
+        all.production!.ratelimits[0]!.namespace_id = resources('locale').namespace_id
+      },
+    })
+    expect(moved.split('\n')).toEqual([
+      expect.stringContaining('production → ratelimits.BURST_LIMITER ha ancora il namespace_id'),
+    ])
+  })
+
+  it('senza dichiarazione non cambia nulla', () => {
+    expect(check('sito-nuovo', { list: [] })).toBe('')
+  })
+
+  it('un template nato da un altro template dichiara i suoi, e valgono entrambi gli elenchi', () => {
+    const own = { workerName: 'altro-template', examples: { namespace_id: ['271828182'] } }
+    const list = [...declared, own]
+    const mixed = (all: Configs) => {
+      all.production!.ratelimits[0]!.namespace_id = '271828182'
+    }
+    const problems = check('sito-nuovo', { list, change: mixed })
+    expect(problems).toContain('namespace_id del template "altro-template" (271828182)')
+    expect(problems).toContain(`namespace_id del template "${NAME}"`)
+  })
+
+  it('un template può elencare anche un indirizzo o una variabile', () => {
+    const urls = { pattern: ['app.prova.example'], PUBLIC_APP_URL: ['https://app.prova.example'] }
+    const list = [{ workerName: NAME, examples: { ...examples, ...urls } }]
+    const change = (all: Configs) => {
+      all.production!.routes!.push({ pattern: 'app.prova.example', custom_domain: true })
+      all.production!.vars.PUBLIC_APP_URL = 'https://app.prova.example'
+    }
+    expect(check(NAME, { list, change })).toBe('')
+    const problems = check('sito-nuovo', { list, change })
+    expect(problems).toMatch(/production → routes\.\d+ ha ancora il pattern del template/)
+    expect(problems).toContain('production → vars ha ancora il PUBLIC_APP_URL del template')
+  })
+
+  // Un elenco rimasto indietro non protegge più nessuno, e nessuno se ne accorgerebbe
+  it('nel template l’elenco deve corrispondere a wrangler.jsonc', () => {
+    const stale = check(NAME, {
+      change: (all) => {
+        all.production!.ratelimits[0]!.namespace_id = '161803398'
+      },
+    }).split('\n')
+    expect(stale).toEqual([
+      expect.stringMatching(/production → ratelimits\.BURST_LIMITER .*namespace_id.*161803398/),
+      expect.stringContaining(`"${resources('production').namespace_id}" non è più in`),
+    ])
+    // Un tipo di risorsa che l'elenco non nomina affatto
+    const { database_id: _, ...partial } = examples
+    const missing = check(NAME, { list: [{ workerName: NAME, examples: partial }] })
+    for (const env of PUBLISHED) {
+      expect(missing).toContain(`${env} → d1_databases.PROVA_DB ha un database_id`)
+    }
+  })
+
+  it('rifiuta un elenco scritto male', () => {
+    expect(templatesSchema.safeParse([]).success).toBe(true)
+    expect(templatesSchema.safeParse(declared).success).toBe(true)
+    for (const wrong of [
+      [{ workerName: 'Nome Sbagliato', examples }],
+      [{ workerName: NAME, examples: {} }],
+      [{ workerName: NAME, examples: { namespace_id: [] } }],
+      [{ workerName: NAME, examples: { namespace_id: [''] } }],
+      [{ workerName: NAME, examples: { 'Namespace ID': ['1'] } }],
+      // Due elenchi con lo stesso nome: aggiornandone uno solo l'altro resterebbe indietro
+      [...declared, ...declared],
+    ]) {
+      expect(templatesSchema.safeParse(wrong).success, JSON.stringify(wrong)).toBe(false)
+    }
   })
 })
 

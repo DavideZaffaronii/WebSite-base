@@ -8,6 +8,7 @@ import type { LimitsInput } from '../../shared/site/limits-schema.ts'
 import type { MediaManifest } from '../../shared/site/media.ts'
 import type { SecurityConfig } from '../../shared/security/csp.ts'
 import type { Site } from '../../shared/site/site-schema.ts'
+import type { Templates } from '../../shared/site/template-schema.ts'
 
 export interface SiteConfig {
   dir: string
@@ -44,4 +45,12 @@ export async function loadSiteConfig(rootDir: string): Promise<SiteConfig> {
       readFile(resolve(mediaDir, 'media.json'), 'utf8').then((text) => JSON.parse(text)),
     ])
   return { dir, company, site, cookies, security, limits, logEvents, media }
+}
+
+/** A parte da `SiteConfig`: riguarda wrangler.jsonc, che è uno solo anche con la configurazione dei test. */
+export async function loadTemplates(rootDir: string): Promise<Templates> {
+  const file = [resolveSiteDir(rootDir), resolve(rootDir, 'site')]
+    .map((dir) => resolve(dir, 'template.ts'))
+    .find((path) => existsSync(path))
+  return file ? (await import(pathToFileURL(file).href)).templates : []
 }

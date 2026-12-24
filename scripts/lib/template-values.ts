@@ -1,0 +1,125 @@
+/**
+ * Valori di wrangler.jsonc che un progetto eredita dal template da cui nasce e che deve cambiare. Con
+ * quelli di un altro il deploy riesce lo stesso, e i due siti si trovano a condividere contatori,
+ * immagini o dati. Quelli della base sono qui, quelli di un template in site/template.ts.
+ */
+import type { Templates } from '../../shared/site/template-schema.ts'
+
+/** Il primo livello di wrangler.jsonc: solo sviluppo locale, non si pubblica mai */
+export const LOCAL_ENV = ''
+
+/** `workerName` della base in site/site.ts: un template e ogni progetto ne hanno uno loro */
+export const BASE_WORKER_NAME = 'web-base'
+
+const BASE_VALUES = { namespace_id: ['1000', '1001', '1002'] }
+
+/**
+ * Campi di wrangler.jsonc che indicano una risorsa per nome o per numero in tutto l'account: contatori
+ * (`ratelimits`), bucket, D1, KV e Hyperdrive (`id`), code, Vectorize, Analytics Engine. Non i Durable
+ * Object, che appartengono al loro Worker, né domini e indirizzi: quelli di esempio finiscono in
+ * `.example`, che non esiste, e al deploy o al primo invio danno un errore.
+ */
+const ACCOUNT_WIDE_KEYS = [
+  ...['namespace_id', 'bucket_name', 'database_name', 'database_id', 'id'],
+  ...['queue', 'index_name', 'dataset'],
+]
+
+interface Found {
+  key: string
+  value: string
+  /** Es. `ratelimits.BURST_LIMITER` */
+  place: string
+}
+
+const isObject = (node: unknown): node is Record<string, unknown> =>
+  typeof node === 'object' && node !== null
+
+/** Come si riconosce un elemento di un elenco: dal nome del binding, se ce l'ha */
+const labelOf = (item: unknown, index: string) => {
+  const { name, binding } = isObject(item) ? item : {}
+  return [name, binding].find((label) => typeof label === 'string') ?? index
+}
+
+/** Ogni valore scritto sotto uno di quei campi, a qualsiasi profondità. */
+function findValues(node: unknown, keys: readonly string[], path: string[] = []): Found[] {
+  if (!isObject(node)) return []
+  return Object.entries(node).flatMap(([key, value]) => {
+    if (typeof value === 'string') {
+      return keys.includes(key) && value ? [{ key, value, place: path.join('.') }] : []
+    }
+    return findValues(value, keys, [
+      ...path,
+      Array.isArray(node) ? String(labelOf(value, key)) : key,
+    ])
+  })
+}
+
+/** Valori della base o di un template rimasti in un progetto che ha un altro nome. */
+export function findLeftovers(
+  config: object,
+  workerName: string,
+  templates: Templates = [],
+): string[] {
+  const origins = [
+    { label: 'della base', workerName: BASE_WORKER_NAME, examples: BASE_VALUES },
+    ...templates.map((template) => ({
+      label: `del template "${template.workerName}"`,
+      ...template,
+    })),
+  ]
+  return origins
+    .filter((origin) => origin.workerName !== workerName)
+    .flatMap(({ label, examples }) =>
+      Object.entries(examples).flatMap(([field, values]) =>
+        findValues(config, [field])
+          .filter(({ value }) => values.includes(value))
+          .map(
+            ({ key, value, place }) =>
+              `${place} ha ancora il ${key} ${label} (${value}): scegline uno che nessun altro progetto dell'account usa (docs/DEPLOY.md, passo 2)`,
+          ),
+      ),
+    )
+}
+
+/** I valori rimasti in ogni ambiente che si pubblica. */
+export const findPublishedLeftovers = (
+  configs: Record<string, object>,
+  workerName: string,
+  templates: Templates,
+): string[] =>
+  Object.entries(configs)
+    .filter(([env]) => env !== LOCAL_ENV)
+    .flatMap(([env, config]) =>
+      findLeftovers(config, workerName, templates).map((problem) => `${env} → ${problem}`),
+    )
+
+/**
+ * Nel template stesso: l'elenco deve dire esattamente ciò che c'è in wrangler.jsonc. Un valore cambiato o
+ * aggiunto senza aggiornarlo passerebbe a ogni progetto senza che nessun controllo lo riconosca.
+ */
+export function findOutdatedExamples(
+  configs: Record<string, object>,
+  workerName: string,
+  templates: Templates,
+): string[] {
+  const own = templates.find((template) => template.workerName === workerName)
+  if (!own) return []
+  const declares = (key: string, value: string) => own.examples[key]?.includes(value) ?? false
+  const undeclared = Object.entries(configs)
+    .filter(([env]) => env !== LOCAL_ENV)
+    .flatMap(([env, config]) =>
+      findValues(config, ACCOUNT_WIDE_KEYS)
+        .filter(({ key, value }) => !declares(key, value))
+        .map(
+          ({ key, value, place }) =>
+            `${env} → ${place} ha un ${key} che manca in site/template.ts (${value}): aggiungilo, o i progetti nati da questo template lo terranno senza saperlo`,
+        ),
+    )
+  const stale = Object.entries(own.examples).flatMap(([key, values]) => {
+    const used = Object.values(configs).flatMap((config) => findValues(config, [key]))
+    return values
+      .filter((value) => !used.some((found) => found.value === value))
+      .map((value) => `site/template.ts → ${key}: "${value}" non è più in questo file: toglilo`)
+  })
+  return [...undeclared, ...stale]
+}

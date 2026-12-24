@@ -8,6 +8,7 @@ import { LOCALES } from '../../shared/site/locales.ts'
 import { missingAlt } from '../../shared/site/media.ts'
 import { mediaManifestSchema } from '../../shared/site/media-schema.ts'
 import { siteSchema, type Site } from '../../shared/site/site-schema.ts'
+import { templatesSchema } from '../../shared/site/template-schema.ts'
 import type { SiteConfig } from './load.ts'
 
 /** Direttive che decidono quale codice può girare; `default-src` vale per quelle non scritte */
@@ -89,6 +90,10 @@ function schemaProblems(file: string, schema: z.ZodType, value: unknown): string
     (issue) => `site/${file} → ${issue.path.join('.') || '(file)'}: ${issue.message}`,
   )
 }
+
+/** `site/template.ts` si legge a parte: `loadTemplates` in load.ts */
+export const findTemplateProblems = (templates: unknown): string[] =>
+  schemaProblems('template.ts', templatesSchema, templates)
 
 /** Errori nei dati di `site/`: bloccano sempre, anche in sviluppo. */
 export function findConfigProblems(config: SiteConfig): string[] {
