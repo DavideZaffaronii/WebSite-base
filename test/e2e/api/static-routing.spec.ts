@@ -33,10 +33,12 @@ for (const instance of ['main', 'production'] as const) {
     })
 
     test('pagina inesistente chiesta da un bot: 404 creato dal Worker', async ({ request }) => {
-      for (const path of ['/it/x', '/wp-login.php']) {
+      // Con le maiuscole non è la stessa pagina: il Worker non ne crea una seconda copia
+      for (const path of ['/it/x', '/wp-login.php', '/IT', '/IT/contatti', '/it/CONTATTI/']) {
         const response = await request.get(base + path)
         expect(response.status(), path).toBe(404)
         expect(response.headers(), path).not.toHaveProperty('etag')
+        expect(response.headers()['cache-control'], path).toBe('no-store')
       }
     })
 

@@ -109,6 +109,17 @@ describe.each(['', ...listEnvironments()])('ambiente "%s"', (env) => {
     }
   })
 
+  it('con le maiuscole è un altro indirizzo: 404 statico dal browser, Worker per i bot', async () => {
+    for (const { path } of sitePages()) {
+      const upper = path.toUpperCase()
+      const opened = await get(upper, { navigate: true })
+      expect(summary(opened), upper).toEqual(fromFile(404))
+      // `/IT` non è una lingua: è il 404 generale, non quello di `/it/404.html`
+      expect(opened.body).toBe((await get('/inesistente', { navigate: true })).body)
+      expect(summary(await get(upper)), upper).toEqual(fromWorker)
+    }
+  })
+
   it('le immagini che in locale serve il Worker (/_media/) gli arrivano', async () => {
     expect(summary(await get('/_media/img/x.avif'))).toEqual(fromWorker)
   })
