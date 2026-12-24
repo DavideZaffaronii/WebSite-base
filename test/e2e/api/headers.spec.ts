@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { navigationsReachWorker } from '../../../scripts/lib/read-wrangler.ts'
 import { LOCAL_MEDIA_BASE, mediaKeys, type MediaManifest } from '../../../shared/site/media.ts'
@@ -11,6 +11,14 @@ import {
   INJECTED_CODE,
 } from '../../fixtures/site-variant/names.ts'
 import { site as variantSite } from '../../fixtures/site-variant/site.ts'
+import { readAnswerer } from '../../helpers/answerer.ts'
+import {
+  UNDECLARED_CACHE,
+  cacheOf,
+  expectedFileCache,
+  outputOf,
+  workerUnlessStatic,
+} from '../support/answerer.ts'
 import { CSP, expectDeclaredCsp, hashOf, parseCsp } from '../support/csp.ts'
 import { expect, test } from '../support/fixtures.ts'
 import { postJson } from '../support/contact.ts'
@@ -113,7 +121,8 @@ for (const [label, path, status] of [
 }
 
 test('nessuna risposta dice con quale software è fatto il sito', async ({ request }) => {
-  // /it/contatti: nella base è renderizzata dal Worker a ogni visita, dove Nuxt scrive X-Powered-By
+  // Nella base /it/contatti è resa dal Worker a ogni visita, dove Nuxt scrive X-Powered-By
+  workerUnlessStatic('main', '/it/contatti')
   for (const path of [STATIC_PAGE, WORKER_PAGE, '/it/contatti', '/api/inesistente']) {
     const headers = (await request.get(path)).headers()
     expect(headers, path).not.toHaveProperty('x-powered-by')
@@ -142,13 +151,9 @@ test('cache: lunga per i file con hash, mai per API ed errori', async ({ request
 
 // Le pagine di prova sono della base, quelle della sitemap del progetto: può dichiarare per loro un
 // Cache-Control diverso, ma una pagina resa dal Worker non deve mai uscirne senza
-for (const [name, output, fixtures] of [
-  ['main', '.output', []],
-  [
-    'variant',
-    '.output-variant',
-    [FIXTURE_PAGES.spa, FIXTURE_PAGES.injected].map((path) => `/it/${path}`),
-  ],
+for (const [name, fixtures] of [
+  ['main', []],
+  ['variant', [FIXTURE_PAGES.spa, FIXTURE_PAGES.injected].map((path) => `/it/${path}`)],
 ] as const) {
   test(`cache: le pagine rese dal Worker non si conservano, quelle statiche non cambiano: ${name}`, async ({
     request,
@@ -156,49 +161,65 @@ for (const [name, output, fixtures] of [
     const server = localUrl(ports[name])
     const paths = await sitemapPaths(request, server)
     test.setTimeout(180_000 + paths.length * 1_000)
-    const cacheOf = async (path: string, status = 200) => {
+    const get = async (path: string, status = 200) => {
       const response = await request.get(`${server}${path}`, { maxRedirects: 0 })
       expect(response.status(), path).toBe(status)
-      // Si guarda se il file c'è: l'etag può averlo anche una pagina del Worker, es. con `swr`
-      const files = path === '/' ? ['/index'] : [path, `${path}/index`]
-      const isStatic = files.some((file) => existsSync(`${output}/public${file}.html`))
-      return { isStatic, cache: response.headers()['cache-control'] }
+      return cacheOf(response.headers())
     }
-    const statik = { isStatic: true, cache: 'public, max-age=0, must-revalidate' }
-    const rendered = { isStatic: false, cache: 'no-store' }
-    expect(await cacheOf(STATIC_PAGE)).toEqual(statik)
+    const { worker, file } = UNDECLARED_CACHE
+    expect(readAnswerer(outputOf(name), STATIC_PAGE)).toBe('file')
+    expect(await get(STATIC_PAGE)).toEqual(file)
     for (const path of paths) {
-      const { isStatic, cache } = await cacheOf(path)
-      if (isStatic) expect(cache, path).toBe(statik.cache)
-      else expect(cache, path).toBeTruthy()
+      // Si guarda il build e non l'etag: può averlo anche una pagina del Worker, es. con `swr`
+      const isFile = readAnswerer(outputOf(name), path) === 'file'
+      const cache = await get(path)
+      if (isFile) expect(cache, path).toEqual(expectedFileCache(name, path))
+      else expect(cache['cache-control'], path).toBeTruthy()
     }
-    for (const path of fixtures) expect(await cacheOf(path), path).toEqual(rendered)
-    expect(await cacheOf(WORKER_PAGE, 404)).toEqual(rendered)
+    for (const path of fixtures) {
+      const answerer = workerUnlessStatic(name, path)
+      expect(await get(path), path).toEqual(UNDECLARED_CACHE[answerer])
+    }
+    expect(await get(WORKER_PAGE, 404)).toEqual(worker)
     // "/" è un redirect del Worker o un file, secondo rootPage
     const isWorkerRoot = (name === 'main' ? site : variantSite).rootPage === 'worker'
-    expect(await cacheOf('/', isWorkerRoot ? 302 : 200)).toEqual(isWorkerRoot ? rendered : statik)
+    expect(await get('/', isWorkerRoot ? 302 : 200)).toEqual(
+      isWorkerRoot ? { ...worker, isHtml: expect.any(Boolean) } : file,
+    )
   })
 }
 
 test('cache: una route può dichiarare la propria, e il predefinito vale solo per le pagine', async ({
   request,
 }) => {
-  const get = (path: string) =>
-    request.get(`${localUrl(ports.variant)}${path}`, { maxRedirects: 0 })
-  const cacheOf = async (path: string, status: number) => {
-    const response = await get(path)
+  const get = async (path: string, status: number) => {
+    const response = await request.get(`${localUrl(ports.variant)}${path}`, { maxRedirects: 0 })
     expect(response.status(), path).toBe(status)
-    return response.headers()['cache-control']
+    return response.headers()
   }
-  const { page, moved, movedCached, file, declared } = FIXTURE_CACHE
-  expect(await cacheOf(page, 200)).toBe(declared)
-  expect(await cacheOf(movedCached, 301)).toBe(declared)
+  const { page, moved, movedCached, workerPage, workerMoved, file, declared } = FIXTURE_CACHE
+  expect((await get(page, 200))['cache-control']).toBe(declared)
+  expect((await get(movedCached, 301))['cache-control']).toBe(declared)
   // Senza dichiarazione: stessa pagina in un'altra lingua, stesso redirect
-  expect(await cacheOf(page.replace('/en/', '/it/'), 200)).toBe('no-store')
-  expect(await cacheOf(moved, 301)).toBe('no-store')
+  const undeclaredPage = page.replace('/en/', '/it/')
+  expect(cacheOf(await get(undeclaredPage, 200))).toEqual(
+    UNDECLARED_CACHE[workerUnlessStatic('variant', undeclaredPage)],
+  )
+  expect(cacheOf(await get(moved, 301))).toEqual(
+    UNDECLARED_CACHE[workerUnlessStatic('variant', moved, 'redirects')],
+  )
+  // Queste due le scrive sempre il Worker, anche in un progetto tutto statico: qui nessuna alternativa
+  for (const [path, status] of [
+    [workerPage, 200],
+    [workerMoved, 301],
+  ] as const) {
+    expect(readAnswerer(outputOf('variant'), path), path).toBe('worker')
+    expect(cacheOf(await get(path, status)), path).toEqual(UNDECLARED_CACHE.worker)
+  }
   // Non è una pagina: decide chi la genera. Le altre intestazioni della base ci sono comunque
-  expect(await cacheOf(file, 200)).toBeUndefined()
-  expect((await get(file)).headers()['x-content-type-options']).toBe('nosniff')
+  const text = await get(file, 200)
+  expect(text['cache-control']).toBeUndefined()
+  expect(text['x-content-type-options']).toBe('nosniff')
 })
 
 test('un errore non resta mai in cache, in qualunque forma sia scritto l’indirizzo', async ({

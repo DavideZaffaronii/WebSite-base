@@ -13,9 +13,13 @@ test('nessuna risposta del Worker contiene il valore di un segreto', async ({ re
     .filter((value) => value.length >= 8)
   expect(values.length).toBeGreaterThanOrEqual(2)
 
+  // Pagina renderizzata dal Worker: contiene la configurazione passata al browser. Deve arrivare davvero
+  // da lì: i file, che hanno un `etag`, li controlla già build.test.ts
+  const page = await request.get('/it/pagina-inesistente')
+  expect(page.headers()).not.toHaveProperty('etag')
+
   const replies = [
-    // Pagine renderizzate dal Worker: contengono la configurazione passata al browser
-    await request.get('/it/pagina-inesistente'),
+    page,
     await request.get('/it/pagina-inesistente', { headers: { Accept: 'application/json' } }),
     await request.get('/api/inesistente'),
     await postJson(request, '/api/challenge', { purpose: 'contact' }),

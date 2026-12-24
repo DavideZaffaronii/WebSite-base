@@ -36,6 +36,9 @@ export const FIXTURE_CACHE = {
   page: `/en/${FIXTURE_PAGES.spa}`,
   moved: '/it/e2e-fixture-moved',
   movedCached: '/it/e2e-fixture-moved-cached',
+  /** Pagina e redirect scritti da un gestore: del Worker anche in un progetto tutto statico */
+  workerPage: '/e2e-fixture-worker-page',
+  workerMoved: '/e2e-fixture-worker-moved',
   /** Una risposta che non è una pagina, fuori da `/api/` */
   file: '/e2e-fixture-file.txt',
   declared: 'public, max-age=300',
