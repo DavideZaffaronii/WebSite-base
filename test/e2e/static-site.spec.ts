@@ -18,7 +18,7 @@ const TITLES = Object.fromEntries(
 
 /** Contenuto visibile, senza i segnaposto con cui Vue ritrova gli elementi. */
 const contentOf = (html: string) =>
-  /<main>[\s\S]*<\/main>/.exec(html)![0].replace(/<!--[\s\S]*?-->/g, '')
+  /<main\b[^>]*>[\s\S]*<\/main>/.exec(html)![0].replace(/<!--[\s\S]*?-->/g, '')
 
 /**
  * Apre un indirizzo che manca e controlla che il file ricevuto resti com'è: nessuna ricarica, nessun
