@@ -419,6 +419,9 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
     it.each([
       ...['6626016310', '66260163', '1662601631', '-662601631', '662601631.5', '662601631.01'],
       ...['6626 01631', '662601631a', '0', ''],
+      // Per un programma sono lo stesso numero, ma come li legga Cloudflare non si sa: docs/DEPLOY.md dice
+      // di usare solo cifre
+      ...['6.62601631e8', '662601631e0', '0x277E7F9F', '662_601_631', '６６２６０１６３１'],
     ])('%j è un altro valore', (written) => {
       expect(leftovers(written)).toBe('')
     })

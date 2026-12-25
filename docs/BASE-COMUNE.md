@@ -53,7 +53,7 @@ export const templates = defineTemplates([
 - **Nel template**, finché `workerName` in `site/site.ts` è quello dichiarato, i valori sono ammessi. `yarn lint` controlla però che l'elenco sia completo e aggiornato: si ferma su un valore di `wrangler.jsonc` valido in tutto l'account che manca qui (contatori, bucket, D1, KV, Hyperdrive, code, Vectorize, Analytics Engine) e su uno che non c'è più.
 - **In un progetto nato dal template**, appena `workerName` cambia, ognuno di quei valori rimasto in produzione o in anteprima ferma `yarn lint` e `yarn build`, con il campo e il blocco in cui si trova. Il file si lascia com'è. Il primo livello di `wrangler.jsonc` non si controlla: serve solo in locale.
 - **Chi non dichiara nulla** ha solo il controllo dei valori della base, con `yarn lint` e non con `yarn build`.
-- **I `namespace_id` si confrontano come numeri**: `"01001"` e `"1001.0"` valgono `"1001"`.
+- **I `namespace_id` si confrontano come numeri interi scritti in cifre**: `"01001"`, `" 1001"`, `"+1001"` e `"1001.0"` valgono `"1001"`. Ogni altra scrittura resta un valore diverso, anche se per un programma è lo stesso numero (`"1e3"`, `"0x3E9"`): usa solo cifre.
 
 Vale per qualunque campo, a qualunque profondità, anche per una variabile: `PUBLIC_APP_URL: ['https://app.esempio.it']`. Non serve per i Durable Object, che appartengono al loro Worker: due progetti con nomi diversi non possono condividerli. Un template nato da un altro template aggiunge la propria voce sotto quella esistente.
 
