@@ -39,13 +39,22 @@ export const UNDECLARED_CACHE = {
   redirects: { 'cache-control': undefined, hasEtag: false, isHtml: false },
 } as const satisfies Record<Answerer, object>
 
-/** Per una pagina che è un file. Un progetto può dichiararne la cache in `routeRules`, la base non lo fa */
-export function expectedFileCache(name: E2eInstance['name'], path: string) {
+/**
+ * Ciò che deve avere la risposta di `answerer`. Un progetto può dichiarare un `Cache-Control` in
+ * `routeRules`, anche per tutte le pagine insieme (`/it/**`): Nitro lo scrive in `_headers`, e vale per
+ * i file, per le righe di `_redirects` e per ciò che crea il Worker. Allora il valore atteso è quello, e
+ * non il predefinito. La base non ne dichiara per questi indirizzi: qui il predefinito è l'unico ammesso.
+ */
+export function expectedCache(name: E2eInstance['name'], path: string, answerer: Answerer) {
   const declared = readDeclaredCache(outputOf(name), path)
   if (isBase) expect(declared, `${path}: Cache-Control in _headers`).toBeUndefined()
-  const { file } = UNDECLARED_CACHE
-  return { ...file, 'cache-control': declared ?? file['cache-control'] }
+  const undeclared = UNDECLARED_CACHE[answerer]
+  return { ...undeclared, 'cache-control': declared ?? undeclared['cache-control'] }
 }
+
+/** Per una pagina che è un file */
+export const expectedFileCache = (name: E2eInstance['name'], path: string) =>
+  expectedCache(name, path, 'file')
 
 /** Le stesse voci lette da una risposta */
 export const cacheOf = (headers: Record<string, string>) => ({

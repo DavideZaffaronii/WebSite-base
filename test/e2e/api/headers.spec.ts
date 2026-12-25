@@ -15,6 +15,7 @@ import { readAnswerer } from '../../helpers/answerer.ts'
 import {
   UNDECLARED_CACHE,
   cacheOf,
+  expectedCache,
   expectedFileCache,
   outputOf,
   workerUnlessStatic,
@@ -188,7 +189,7 @@ for (const [name, fixtures] of [
     }
     for (const path of fixtures) {
       const answerer = workerUnlessStatic(name, path)
-      expect(await get(path), path).toEqual(UNDECLARED_CACHE[answerer])
+      expect(await get(path), path).toEqual(expectedCache(name, path, answerer))
     }
     expect(await get(WORKER_PAGE, 404)).toEqual(worker)
     // "/" è un redirect del Worker o un file, secondo rootPage
@@ -210,13 +211,13 @@ test('cache: una route può dichiarare la propria, e il predefinito vale solo pe
   const { page, moved, movedCached, workerPage, workerMoved, file, declared } = FIXTURE_CACHE
   expect((await get(page, 200))['cache-control']).toBe(declared)
   expect((await get(movedCached, 301))['cache-control']).toBe(declared)
-  // Senza dichiarazione: stessa pagina in un'altra lingua, stesso redirect
+  // Senza una dichiarazione loro: stessa pagina in un'altra lingua, stesso redirect
   const undeclaredPage = page.replace('/en/', '/it/')
   expect(cacheOf(await get(undeclaredPage, 200))).toEqual(
-    UNDECLARED_CACHE[workerUnlessStatic('variant', undeclaredPage)],
+    expectedCache('variant', undeclaredPage, workerUnlessStatic('variant', undeclaredPage)),
   )
   expect(cacheOf(await get(moved, 301))).toEqual(
-    UNDECLARED_CACHE[workerUnlessStatic('variant', moved, 'redirects')],
+    expectedCache('variant', moved, workerUnlessStatic('variant', moved, 'redirects')),
   )
   // Queste due le scrive sempre il Worker, anche in un progetto tutto statico: qui nessuna alternativa
   for (const [path, status] of [
