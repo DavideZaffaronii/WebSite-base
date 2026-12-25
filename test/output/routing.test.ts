@@ -120,6 +120,17 @@ describe.each(['', ...listEnvironments()])('ambiente "%s"', (env) => {
     }
   })
 
+  // Per un browser `//example.org/` e `/\example.org/` sono un altro sito: non devono finire in `location`
+  it('un indirizzo con due barre o una barra rovesciata resta nel sito', async () => {
+    for (const path of ['//example.org/', '/\\example.org/', '//example.org/it']) {
+      const opened = await get(path, { navigate: true })
+      expect(summary(opened), path).toEqual(fromFile(307))
+      expect(opened.headers.location, path).toBe(`/example.org/${path.endsWith('it') ? 'it' : ''}`)
+      // Chiesto da uno script decide il Worker, che risponde 404: test/e2e/api/static-routing.spec.ts
+      expect(summary(await get(path)), path).toEqual(fromWorker)
+    }
+  })
+
   it('le immagini che in locale serve il Worker (/_media/) gli arrivano', async () => {
     expect(summary(await get('/_media/img/x.avif'))).toEqual(fromWorker)
   })
@@ -167,11 +178,15 @@ describe('redirect di un progetto (routeRules e public/_redirects)', () => {
   const rules = {
     '/chi-siamo.html': { redirect: { to: '/it', statusCode: 301 } },
     '/storia': { redirect: { to: '/it', statusCode: 301 } },
+    '/stato-303': { redirect: { to: '/it', statusCode: 303 } },
+    '/stato-307': { redirect: { to: '/it', statusCode: 307 } },
+    '/stato-308': { redirect: { to: '/it', statusCode: 308 } },
     '/vecchio/**': { redirect: { to: '/it/nuovo/**', statusCode: 301 } },
     // Scritta dopo, ma più precisa: deve valere lei
     '/vecchio/2020/**': { redirect: { to: '/it/archivio/**', statusCode: 301 } },
   }
-  writeFileSync(join(directory, '_redirects'), mergeRedirects('/prodotti.html /it 302\n', rules))
+  const own = '/prodotti.html /it 302\n/senza-stato /it\n/stessa-pagina /it 200\n'
+  writeFileSync(join(directory, '_redirects'), mergeRedirects(own, rules))
   for (const file of ['it.html', '404.html']) {
     writeFileSync(join(directory, file), `<!doctype html><title>${file}</title>`)
   }
@@ -180,6 +195,11 @@ describe('redirect di un progetto (routeRules e public/_redirects)', () => {
   it.each([
     ['/chi-siamo.html', 301, '/it'],
     ['/prodotti.html', 302, '/it'],
+    // In public/_redirects lo stato si può omettere
+    ['/senza-stato', 302, '/it'],
+    ['/stato-303', 303, '/it'],
+    ['/stato-307', 307, '/it'],
+    ['/stato-308', 308, '/it'],
     // Con o senza barra finale, come in `yarn dev`
     ['/storia', 301, '/it'],
     ['/storia/', 301, '/it'],
@@ -198,6 +218,15 @@ describe('redirect di un progetto (routeRules e public/_redirects)', () => {
       const response = await get(path, { navigate })
       expect(summary(response), path).toEqual(fromFile(status))
       expect(response.headers.location).toBe(location)
+    }
+  })
+
+  it('con lo stato 200 mostra la pagina di destinazione, senza cambiare indirizzo', async () => {
+    for (const navigate of [true, false]) {
+      const response = await get('/stessa-pagina', { navigate })
+      expect(summary(response)).toEqual(fromFile(200))
+      expect(response.headers.location).toBeUndefined()
+      expect(response.body).toContain('<title>it.html</title>')
     }
   })
 

@@ -42,6 +42,18 @@ for (const instance of ['main', 'production'] as const) {
       }
     })
 
+    // Per un browser `//example.org/` è un altro sito: non deve mai arrivare in `location`
+    test('indirizzo con due barre: nessun redirect verso un altro sito', async ({ request }) => {
+      for (const path of ['//example.org/', '//example.org/it', '//example.org']) {
+        const asked = await request.get(base + path, { maxRedirects: 0 })
+        expect(asked.status(), path).toBe(404)
+        expect(asked.headers(), path).not.toHaveProperty('location')
+        const opened = await request.get(base + path, { headers: NAVIGATE, maxRedirects: 0 })
+        expect(opened.status(), path).toBe(307)
+        expect(opened.headers().location, path).toBe(path.slice(1))
+      }
+    })
+
     test('endpoint aperto dal browser: 404 statico in lettura, 405 per un form classico', async ({
       request,
     }) => {

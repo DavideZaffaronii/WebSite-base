@@ -1,6 +1,7 @@
 /** Pagine statiche: complete, nelle due lingue, con indirizzi coerenti e script autorizzati. */
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { site } from '../../site/site.ts'
 import {
@@ -131,10 +132,36 @@ describe('404', () => {
     expect(JSON.parse(payload![1]!)).not.toContain(`/${file}`)
   })
 
+  // Chi usa un lettore di schermo sente ogni testo con la pronuncia giusta
+  it('ogni testo dichiara la sua lingua, e la pagina quella dell’indirizzo o la principale', () => {
+    const languages = (file: string) => ({
+      page: /<html[^>]*\slang="([a-z]+)/.exec(readOutput(file))?.[1],
+      texts: [...readOutput(file).matchAll(/<div lang="([a-z]+)/g)].map(([, code]) => code),
+    })
+    for (const locale of site.locales) {
+      expect(languages(`${locale}/404.html`)).toEqual({ page: locale, texts: [locale] })
+    }
+    expect(languages('404.html')).toEqual({ page: site.defaultLocale, texts: [...site.locales] })
+  })
+
   it('nessun link delle pagine porta a un 404', () => {
     for (const file of NOT_FOUND_FILES) {
-      for (const { path, html } of pages) expect(html, path).not.toContain(`"${servedPath(file)}"`)
+      for (const { path, html } of pages) {
+        expect(html, path).not.toContain(`"${servedPath(file)}"`)
+        expect(html, path).not.toContain(`"/${file}"`)
+      }
     }
+  })
+})
+
+describe('build', () => {
+  // test/helpers/spy-worker.ts: sostituisce il Worker solo nei test
+  it('la spia dei test non ne fa parte', () => {
+    const files = readdirSync('.output', { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name))
+    expect(files.length).toBeGreaterThan(10)
+    for (const file of files) expect(readFileSync(file, 'utf8'), file).not.toContain('x-spy-worker')
   })
 })
 

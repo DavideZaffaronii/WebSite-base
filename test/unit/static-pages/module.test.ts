@@ -281,6 +281,13 @@ describe('pagine rimaste senza file', () => {
     await expect((await build({ pages, routeRules })).done(FILES)).resolves.toBeUndefined()
   })
 
+  // `/it/404.html` e `/it/_payload.json`, che il build crea sempre, hanno la forma di `/it/:slug()`
+  it('i 404 e i file che non sono pagine non valgono come file di una pagina con un parametro', async () => {
+    const pages = [...PAGES, { path: '/it/:slug()' }]
+    await expect((await build({ pages })).done(FILES)).rejects.toThrow('/it/:slug() (production)')
+    await expect((await build({ pages })).done([...FILES, '/it/storia'])).resolves.toBeUndefined()
+  })
+
   it('se il prerender è già fallito non aggiunge un secondo errore', async () => {
     const failed = [{ route: '/it/contatti', error: { statusCode: 500 } }]
     await expect((await build()).done(['/it'], failed)).resolves.toBeUndefined()

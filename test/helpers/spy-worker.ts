@@ -87,7 +87,8 @@ export async function startSpy({ env = '', assets }: SpyOptions = {}) {
     get: (path: string, { method = 'GET', navigate = false }: RequestOptions = {}) =>
       new Promise<SpyResponse>((done, fail) => {
         const headers = navigate ? { 'Sec-Fetch-Mode': 'navigate' } : {}
-        request(origin + path, { method, headers }, (response) => {
+        // `path` a parte: dentro l'indirizzo Node lo riscriverebbe (`/\x` diventerebbe `//x`)
+        request(origin, { path, method, headers }, (response) => {
           text(response).then(
             (body) =>
               done({
