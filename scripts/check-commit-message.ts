@@ -1,15 +1,13 @@
 /** Verifica che il messaggio di commit segua i Conventional Commits. */
 import { readFileSync } from 'node:fs'
+import { isAcceptedMessage } from './lib/commit-message.ts'
 
 const file = process.argv[2]
 if (!file) throw new Error('Percorso del messaggio di commit mancante')
 
-const subject = readFileSync(file, 'utf8').split('\n')[0] ?? ''
-const pattern =
-  /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([\w./-]+\))?!?: \S.*$/
-
-if (!pattern.test(subject) && !/^(Merge|Revert|fixup!|squash!) ?/.test(subject)) {
-  console.error(`Messaggio non valido: "${subject}"`)
+const message = readFileSync(file, 'utf8')
+if (!isAcceptedMessage(message)) {
+  console.error(`Messaggio non valido: "${message.split('\n')[0] ?? ''}"`)
   console.error('Usa i Conventional Commits, in inglese. Esempio: "feat: add contact form"')
   process.exit(1)
 }

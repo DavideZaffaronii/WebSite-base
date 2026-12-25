@@ -75,6 +75,14 @@ describe('defineProtectedHandler', () => {
     }
   })
 
+  it('le risposte di errore non restano in nessuna cache', async () => {
+    for (const response of ['invalid', 'rate_limited', 'unavailable'] as const) {
+      const handler = protect(() => Promise.reject(new AbuseRejection('controllo', response)))
+      const reply = await serve(handler).post()
+      expect(reply.headers.get('Cache-Control'), response).toBe('no-store')
+    }
+  })
+
   it('due blocchi diversi danno la stessa risposta: né il body né le intestazioni dicono quale', async () => {
     const blocked = (reason: string) =>
       serve(protect(() => Promise.reject(new AbuseRejection(reason, 'invalid')))).post()
@@ -386,6 +394,17 @@ describe('challenge ALTCHA', () => {
     )
     expect(replies.map(({ status }) => status).sort()).toEqual([200, 400, 400, 400, 400])
     expect(logs().map(({ reason }) => reason)).toEqual(Array(4).fill('altcha:replay'))
+  })
+
+  it('resta usata finché la challenge vale, non solo per qualche istante', async () => {
+    const env = createTestEnv()
+    const altcha = await solve(env)
+    const app = serve(verify, env)
+    expect((await app.post({ body: { altcha } })).status).toBe(200)
+    // Un minuto dopo la challenge non è ancora scaduta: la stessa soluzione non deve valere di nuovo
+    const later = { 'x-test-clock-offset': '60000' }
+    expect((await app.post({ body: { altcha }, headers: later })).status).toBe(400)
+    expect(logs().map(({ reason }) => reason)).toEqual(['altcha:replay'])
   })
 
   it('il token del form non si accetta da solo: serve la soluzione arrivata con lui', async () => {

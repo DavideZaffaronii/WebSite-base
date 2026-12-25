@@ -1,6 +1,7 @@
 /**
  * `yarn test:e2e`: prepara tutto, esegue i test sull'output compilato e quelli nel browser, poi ferma
- * ciò che ha avviato. Serve solo `yarn install` e `yarn playwright install chromium`.
+ * ciò che ha avviato. Servono solo `yarn install`, `yarn playwright install chromium` e Mailpit
+ * installato sul computer.
  *
  * Le aggiunte di un progetto (variabili, finti servizi, dati) vanno in test/e2e/project-setup.ts.
  * Usa Mailpit se è già in ascolto, altrimenti lo avvia. Dati e log in .wrangler/e2e/.

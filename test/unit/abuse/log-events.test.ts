@@ -12,7 +12,7 @@ import {
   type BaseLogEvent,
 } from '../../../shared/site/log-events-schema.ts'
 import { logEvents as exampleEvents } from '../../fixtures/site-example/log-events.ts'
-import { findLogLineProblems, parseLogLines } from '../../helpers/log-lines.ts'
+import { findLogLineProblems, findTestContent, parseLogLines } from '../../helpers/log-lines.ts'
 
 // A runtime `logEvent` scrive solo i nomi dichiarati: qui anche quelli della configurazione fissa
 vi.mock('../../../site/log-events.ts', async (importOriginal) => {
@@ -296,6 +296,38 @@ describe('righe lette dai log dei test e2e', () => {
       { event: 'example_cleanup_done', detail: '{a} }' },
       { event: 'example_service_down', detail: 'mario@posta.test' },
     ])
+  })
+
+  it('riconosce i dati finti dei test e il messaggio di prova, anche tagliato', () => {
+    const leaks = [
+      '198.51.100.7',
+      '2001:db8::1',
+      'anna@posta.test',
+      'Anna Verdi',
+      'valore-finto-valore-finto-',
+      'Buongiorno, vorrei un preventivo.',
+      'Buongiorno, vorrei',
+      'orrei un preventivo.',
+    ]
+    for (const leak of leaks) {
+      const log = `[wrangler:info] POST /api/contact 200 OK (9ms)\n{"event":"email_error","detail":"${leak}"}`
+      expect(findTestContent(log), leak).not.toEqual([])
+    }
+    // Anche in ciò che scrive Wrangler, non solo negli eventi
+    expect(findTestContent('✘ [ERROR] Uncaught: Buongiorno, vorrei un preventivo.')).not.toEqual([])
+  })
+
+  it('non scambia per il messaggio di prova l’indirizzo di una pagina o di un endpoint', () => {
+    // Un progetto con /it/preventivo e /api/preventivo: l'indirizzo compare nelle righe di Wrangler,
+    // anche dopo lo stato, e nello scopo degli eventi
+    const log = [
+      '[wrangler:info] GET /it/preventivo 200 OK (12ms)',
+      '[wrangler:info] GET /api/preventivo 404 Page not found: /api/preventivo (3ms)',
+      '[wrangler:info] POST /api/preventivo 415 Unsupported Media Type (8ms)',
+      '{"event":"abuse_block","reason":"burst","purpose":"/api/preventivo","ip":"0123456789abcdef"}',
+      '{"event":"abuse_block","reason":"burst","purpose":"pages:preventivo","ip":"0123456789abcdef"}',
+    ].join('\n')
+    expect(findTestContent(log)).toEqual([])
   })
 
   it('una riga con un evento che non si riesce a leggere è un errore, non viene saltata', () => {

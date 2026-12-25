@@ -10,14 +10,18 @@
 import nitroHandler from '#preset-entry'
 import { limits, site } from '#site-server'
 import type { ApiErrorCode } from '../shared/api-errors'
+import type { LocaleCode } from '../shared/site/locales'
 import { clientIpKey } from './utils/abuse/client-ip'
+import { type PageStop, renderLimitedPage } from './utils/abuse/limited-page'
 import { hashForLog, logEvent, splitNames } from './utils/abuse/log'
 import { errorReply } from './utils/abuse/rejection'
 import {
   checkRequestHead,
+  findPageBurst,
   findReadBurst,
   isReadMethod,
   normalizePathname,
+  pathLocale,
   readBodyWithin,
   routedPathname,
 } from './utils/abuse/request-guard'
@@ -31,6 +35,28 @@ const reply = (error: ApiErrorCode, retryAfter?: number, status?: number) => {
   const { body, ...init } = errorReply(error, retryAfter, status)
   return Response.json(body, init)
 }
+
+/** Come rispondere a una lettura fermata: stesso stato e stesse intestazioni, cambia il contenuto */
+type StopReply = (error: PageStop, retryAfter?: number) => Response
+
+const pageReply =
+  (locale: LocaleCode): StopReply =>
+  (error, retryAfter) => {
+    const { status, headers } = errorReply(error, retryAfter)
+    return new Response(renderLimitedPage(error, locale), {
+      status,
+      headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' },
+    })
+  }
+
+/** Lo chiede un browser che apre una pagina, non `fetch()` né gli altri programmi */
+const acceptsHtml = (headers: Headers) =>
+  (headers.get('Accept') ?? '').split(',').some((type) => {
+    const [name = ''] = type.split(';', 1)
+    return name.trim().toLowerCase() === 'text/html'
+  })
+
+const isApi = (name: string) => name.startsWith('/api/')
 
 /** Configurazioni già controllate: un errore si registra una volta sola per istanza */
 const checkedEnvs = new WeakMap<Env, RuntimeEnv | null>()
@@ -105,7 +131,11 @@ async function handle(
   }
   const runtimeEnv = checkEnv(env)
   const isRead = isReadMethod(method)
-  const readRule = isRead ? findReadBurst(pathname, limits.request) : null
+  // La regola di un endpoint viene prima: una lettura si conta una volta sola
+  const endpointRule = isRead ? findReadBurst(pathname, limits.request) : null
+  const pageRule =
+    isRead && !endpointRule ? findPageBurst(pathname, limits.request.pages, site.locales) : null
+  const readRule = endpointRule ?? pageRule
   if (isRead && !readRule) return nitroHandler.fetch(request, env, context)
 
   const ipKey = clientIpKey(headers)
@@ -120,11 +150,16 @@ async function handle(
   }
 
   /** Livello 2. Restituisce la risposta con cui fermare la richiesta, o `null` se può proseguire */
-  const stopBurst = async (binding: string, name: string, periodSeconds: number) => {
-    if (!ipKey) return block('missing_ip', reply('rate_limited', periodSeconds))
+  const stopBurst = async (
+    binding: string,
+    name: string,
+    periodSeconds: number,
+    stop: StopReply = reply,
+  ) => {
+    if (!ipKey) return block('missing_ip', stop('rate_limited', periodSeconds))
     const burst = await checkBurst(env, binding, `${ipKey}|${name}`)
-    if (burst === 'unavailable') return block('burst:unavailable', reply('unavailable'))
-    if (burst === 'exceeded') return block('burst', reply('rate_limited', periodSeconds))
+    if (burst === 'unavailable') return block('burst:unavailable', stop('unavailable'))
+    if (burst === 'exceeded') return block('burst', stop('rate_limited', periodSeconds))
     return null
   }
 
@@ -132,7 +167,13 @@ async function handle(
     // Un nome diverso da quello delle scritture: chi legge molto deve poter ancora inviare
     const { endpoint, readBurst } = readRule
     const name = `GET ${endpoint}`
-    const stopped = await stopBurst(readBurst.binding, name, readBurst.periodSeconds)
+    // Chi apre nel browser una pagina di un gruppo vede una pagina. Le API restano in JSON, e così le
+    // regole degli endpoint: chi le ha dichiarate su una pagina non trova nulla di cambiato
+    const asPage = pageRule !== null && acceptsHtml(headers) && !names.some(isApi)
+    const stop = asPage
+      ? pageReply(pathLocale(pathname, site.locales) ?? site.defaultLocale)
+      : reply
+    const stopped = await stopBurst(readBurst.binding, name, readBurst.periodSeconds, stop)
     return stopped ?? nitroHandler.fetch(request, env, context)
   }
 
@@ -161,7 +202,7 @@ export default {
     const response = await handle(withoutForwardedHost(request), pathname, names, env, context)
     // Risposta di un'API se lo è in una delle due forme: `/api/%2F` lo è per il router, che decide
     // quale gestore risponde, `//api/a` per chi unisce le barre
-    const named = names.find((name) => name.startsWith('/api/')) ?? names[0]
+    const named = names.find(isApi) ?? names[0]
     return finalizeResponse(named, response, resolveAppEnv(env.APP_ENV))
   },
 }

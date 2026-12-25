@@ -111,6 +111,17 @@ async function submit() {
 
 I testi della base parlano di un messaggio da inviare. Per averne altri scrivi in `project.json` un gruppo con le stesse chiavi di `contact.errors` (`invalid`, `unavailable`, `network`, `summary`, `rateLimited.minutes`, `rateLimited.hours`) e passane il nome a `useFormError()`: quelle che mancano si prendono dalla base.
 
+**Errori che conosce solo il tuo form** (password sbagliata, indirizzo già registrato): dichiara i loro nomi quando chiami `useFormError()`, e scrivi i testi nello stesso gruppo.
+
+```ts
+const { formError, errorMessage } = useFormError<'wrongPassword' | 'attemptsLeft'>('login.errors')
+
+formError.value = { type: 'wrongPassword' } // testo: login.errors.wrongPassword
+formError.value = { type: 'attemptsLeft', count: 2 } // "Resta {count} tentativo. | Restano {count} tentativi."
+```
+
+Per questi nomi la base non ha un testo di riserva: se manca, al posto del messaggio compare il nome della chiave. `yarn test` controlla che ogni lingua abbia le stesse chiavi, non che ci sia quella che usi. Un nome non dichiarato è un errore di tipo, e senza nomi `useFormError()` accetta solo gli errori della base, come fa il form contatti.
+
 ## Requisiti legali
 
 - **Nessuna casella "accetto la privacy" obbligatoria.** I dati servono a rispondere a una richiesta della persona: la base giuridica è l'art. 6.1.b del GDPR, non il consenso. Basta un'informativa breve con il link a quella completa. Una casella obbligatoria sarebbe un consenso inutile e non libero.

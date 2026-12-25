@@ -43,12 +43,12 @@ describe('toFormError', () => {
 describe('useFormError', () => {
   beforeEach(() => useNuxtApp().$i18n.setLocale('it'))
 
-  async function setup(messages?: string) {
-    let form!: ReturnType<typeof useFormError>
+  async function setup<Type extends string = never>(messages?: string) {
+    let form!: ReturnType<typeof useFormError<Type>>
     await mountSuspended(
       defineComponent({
         setup() {
-          form = useFormError(messages)
+          form = useFormError<Type>(messages)
           return () => h('p', form.errorMessage.value)
         },
       }),
@@ -82,5 +82,39 @@ describe('useFormError', () => {
     expect(errorMessage.value).toBe('Accesso non riuscito.')
     formError.value = { type: 'network' }
     expect(errorMessage.value).toBe(siteText('contact.errors.network'))
+  })
+
+  it('accetta gli errori che conosce solo il progetto, con il testo nel suo gruppo', async () => {
+    const texts = {
+      wrongPassword: 'Password sbagliata.',
+      attemptsLeft: 'Resta {count} tentativo. | Restano {count} tentativi.',
+    }
+    useNuxtApp().$i18n.mergeLocaleMessage('it', { accesso: { errors: texts } })
+    const { formError, errorMessage } = await setup<'wrongPassword' | 'attemptsLeft'>(
+      'accesso.errors',
+    )
+    formError.value = { type: 'wrongPassword' }
+    expect(errorMessage.value).toBe('Password sbagliata.')
+    formError.value = { type: 'attemptsLeft', count: 1 }
+    expect(errorMessage.value).toBe('Resta 1 tentativo.')
+    formError.value = { type: 'attemptsLeft', count: 3 }
+    expect(errorMessage.value).toBe('Restano 3 tentativi.')
+    // Quelli della base valgono come prima, con i loro testi
+    formError.value = { type: 'network' }
+    expect(errorMessage.value).toBe(siteText('contact.errors.network'))
+    formError.value = toFormError(new Error('altro'))
+    expect(errorMessage.value).toBe(siteText('contact.errors.unavailable'))
+    // @ts-expect-error -- un nome non dichiarato resta un errore di tipo
+    formError.value = { type: 'emailTaken' }
+  })
+
+  it('senza nomi dichiarati accetta solo gli errori della base, come il form contatti', async () => {
+    const { formError } = await setup()
+    formError.value = { type: 'summary', count: 2 }
+    // @ts-expect-error -- `wrongPassword` va dichiarato da chi chiama
+    formError.value = { type: 'wrongPassword' }
+    // @ts-expect-error -- a un errore della base non si tolgono i suoi campi
+    formError.value = { type: 'rateLimited' }
+    expect(formError.value).toBeTruthy()
   })
 })

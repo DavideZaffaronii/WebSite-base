@@ -57,14 +57,14 @@ Per casi particolari (es. uno sfondo CSS) `useMedia('nome')` restituisce indiriz
 
 Per ogni file: controlla formato e dimensioni; applica la rotazione della fotocamera; genera larghezze 320, 640, 960, 1280 e 1920 (mai oltre l'originale, la cui larghezza si aggiunge se è sotto 1920) in AVIF e WebP, senza metadati; calcola un hash dal file sorgente e dai parametri, uguale su macOS e Linux; carica solo ciò che manca; aggiorna `site/media.json` senza toccare gli `alt` già scritti.
 
-| Opzione               | Effetto                                                                                   |
-| --------------------- | ----------------------------------------------------------------------------------------- |
-| _(nessuna)_           | Bucket locale                                                                             |
-| `--remote`            | Bucket di produzione. Con `--env preview`, quello di anteprima (che nessuna pagina legge) |
-| `--dry-run`           | Mostra cosa farebbe, senza scrivere nulla                                                 |
-| `--prune`             | Elimina dal bucket le immagini non più nel manifest, dopo conferma (`--yes` negli script) |
-| `--seed`              | Riempie il bucket locale senza cambiare il manifest: lo usano `yarn setup:dev` e i test   |
-| `--source <cartella>` | Legge gli originali da un'altra cartella                                                  |
+| Opzione               | Effetto                                                                                                                             |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| _(nessuna)_           | Bucket locale                                                                                                                       |
+| `--remote`            | Bucket di produzione. Con `--env preview`, quello di anteprima (che nessuna pagina legge). `--env` senza `--remote` viene rifiutata |
+| `--dry-run`           | Mostra cosa farebbe, senza scrivere nulla                                                                                           |
+| `--prune`             | Elimina dal bucket le immagini non più nel manifest, dopo conferma (`--yes` negli script)                                           |
+| `--seed`              | Riempie il bucket locale senza cambiare il manifest: lo usano `yarn setup:dev` e i test                                             |
+| `--source <cartella>` | Legge gli originali da un'altra cartella                                                                                            |
 
 `--prune` tocca solo oggetti con la forma dei nomi creati dallo script. Eseguilo **dopo** il deploy e con `site/media.json` aggiornato (`git pull`): con un manifest vecchio eliminerebbe immagini ancora usate dal sito online.
 

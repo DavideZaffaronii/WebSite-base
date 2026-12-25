@@ -29,6 +29,8 @@ describe('chiave dell’IP', () => {
     '1.2.3.04',
     '1.2.3.4, 5.6.7.8',
     '1::2::3',
+    // Due `::` anche quando i gruppi scritti sono già otto
+    '1:2:3:4::5:6:7:8::9',
     '1:2:3',
     ':::',
     'g::1',

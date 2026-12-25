@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   findConfigProblems,
+  findEncodedPagePaths,
   findMissingLegalPages,
   findPublishBlockers,
   findWarnings,
@@ -191,6 +192,34 @@ describe('findConfigProblems', () => {
     expect(findConfigProblems({ ...config, limits })[0]).toContain('24 ore')
   })
 
+  it('segnala un tetto di classe oltre quello globale e una soglia di spam non oltre maxLinks', () => {
+    const { email, content } = config.limits
+    const limits = {
+      ...config.limits,
+      email: { ...email, ceilings: { ...email.ceilings, notification: email.dailyCap + 1 } },
+      content: { ...content, spamLinks: content.maxLinks },
+    }
+    expect(findConfigProblems({ ...config, limits })).toEqual([
+      expect.stringContaining('email.ceilings.notification'),
+      expect.stringContaining('content.spamLinks'),
+    ])
+  })
+
+  it('un endpoint esentato dal controllo dell’origine deve dire perché', () => {
+    const exempt = (reason: string) => {
+      const webhook = { contentTypes: ['application/json' as const], maxBodyBytes: 1024 }
+      const { request } = config.limits
+      const endpoints = {
+        ...request.endpoints,
+        '/api/webhook': { ...webhook, origin: { exempt: true as const, reason } },
+      }
+      const limits = { ...config.limits, request: { ...request, endpoints } }
+      return findConfigProblems({ ...config, limits })
+    }
+    expect(exempt('chiamato dal provider, firmato con un segreto')).toEqual([])
+    expect(exempt('ok')).toEqual([expect.stringContaining('/api/webhook')])
+  })
+
   it('segnala una challenge che scadrebbe durante l’attesa minima del form', () => {
     const limits = {
       ...config.limits,
@@ -245,6 +274,57 @@ describe('findConfigProblems', () => {
     const site = { ...config.site, domain: 'https://www.azienda.example', locales: ['en' as const] }
     expect(findConfigProblems({ ...config, site })).toHaveLength(2)
   })
+
+  const { email, legalPages } = config.site
+  it.each([
+    ['un colore che non è #rrggbb', { themeColor: 'rosso' }, 'themeColor'],
+    ['una versione della policy sotto 1', { policyVersion: 0 }, 'policyVersion'],
+    [
+      'un destinatario che non è un indirizzo',
+      { email: { ...email, contactRecipient: 'ufficio' } },
+      'email.contactRecipient',
+    ],
+    [
+      'un mittente che non è un indirizzo',
+      { email: { ...email, sender: { ...email.sender, address: 'noreply' } } },
+      'email.sender.address',
+    ],
+    [
+      'un nome del mittente oltre 70 caratteri',
+      { email: { ...email, sender: { ...email.sender, name: 'a'.repeat(71) } } },
+      'email.sender.name',
+    ],
+    [
+      'una pagina legale senza la lingua davanti',
+      { legalPages: { ...legalPages, privacy: { it: '/privacy', en: '/en/privacy' } } },
+      'legalPages.privacy.it',
+    ],
+    [
+      'una pagina legale che finisce con /',
+      { legalPages: { ...legalPages, privacy: { it: '/it/privacy', en: '/en/privacy/' } } },
+      'legalPages.privacy.en',
+    ],
+  ])('in site.ts segnala %s', (_case, changes, field) => {
+    const site = { ...config.site, ...changes }
+    expect(findConfigProblems({ ...config, site })).toEqual([
+      expect.stringContaining(`site/site.ts → ${field}:`),
+    ])
+  })
+
+  it('di un servizio accetta solo origini https:// o wss:// senza percorso, e un id di minuscole', () => {
+    // Anche dove non arriva codice: lì il controllo sulle fonti lascerebbe passare `*` e `data:`
+    const sources = ['http://stats.example.com', 'https://stats.example.com/a.gif', 'data:', '*']
+    for (const source of sources) {
+      expect(findConfigProblems(withService({ 'img-src': [source] })), source).toContainEqual(
+        expect.stringContaining('site/site.ts → thirdPartyServices.0.csp.img-src.0:'),
+      )
+    }
+    const [service] = withService({}).site.thirdPartyServices
+    const site = { ...config.site, thirdPartyServices: [{ ...service!, id: 'Stats 1' }] }
+    expect(findConfigProblems({ ...config, site })).toEqual([
+      expect.stringContaining('site/site.ts → thirdPartyServices.0.id:'),
+    ])
+  })
 })
 
 describe('findMissingLegalPages', () => {
@@ -285,6 +365,51 @@ describe('findMissingLegalPages', () => {
     const site = { ...config.site, legalPages: { ...config.site.legalPages, terms } }
     const pages = legalPaths.map((path) => ({ path }))
     expect(findMissingLegalPages(site, pages)).toEqual(['/it/termini (terms)', '/en/terms (terms)'])
+  })
+})
+
+describe('findEncodedPagePaths', () => {
+  it('accetta gli indirizzi scritti senza caratteri da codificare, anche con parametri', () => {
+    const pages = [
+      { path: '/' },
+      { path: '/it' },
+      { path: '/it/chi-siamo' },
+      { path: '/it/listino_2026.v2~bozza' },
+      { path: '/it/prodotti/:id(\\d+)' },
+      { path: '/en/:slug(.*)*' },
+      { path: '/it/area', children: [{ path: 'profilo' }, { path: ':scheda?' }] },
+    ]
+    expect(findEncodedPagePaths(pages)).toEqual([])
+  })
+
+  it('elenca quelli con lettere accentate, spazi o `%`, come li ha scritti chi ha fatto la pagina', () => {
+    const pages = [
+      // Un file `caffè.vue`: Nuxt passa il percorso già codificato
+      { path: '/it/caff%C3%A8' },
+      // Un percorso tradotto, scritto in `definePageMeta`
+      { path: '/it/tè-verde' },
+      { path: '/en/about us' },
+      { path: '/it/sconto-100%' },
+      { path: '/it/ok' },
+    ]
+    expect(findEncodedPagePaths(pages)).toEqual([
+      '/it/caffè',
+      '/it/tè-verde',
+      '/en/about us',
+      '/it/sconto-100%',
+    ])
+  })
+
+  it('guarda anche le pagine annidate, e nomina ogni indirizzo una volta', () => {
+    const pages = [
+      { path: '/it/società', children: [{ path: 'chi-siamo' }, { path: 'attività' }] },
+      { path: '/it/societ%C3%A0' },
+    ]
+    expect(findEncodedPagePaths(pages)).toEqual([
+      '/it/società',
+      '/it/società/chi-siamo',
+      '/it/società/attività',
+    ])
   })
 })
 

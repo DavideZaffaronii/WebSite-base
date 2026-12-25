@@ -3,7 +3,11 @@ import type { APIResponse } from '@playwright/test'
 import { limits } from '../../../site/limits.ts'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { SUCCESS, TYPING_MS, getProof, postJson, submitContact } from '../support/contact.ts'
-import { FIXTURE_READS } from '../../fixtures/site-variant/names.ts'
+import { FIXTURE_LIMITED, FIXTURE_READS } from '../../fixtures/site-variant/names.ts'
+import { site as variantSite } from '../../fixtures/site-variant/site.ts'
+import { renderLimitedPage } from '../../../server/utils/abuse/limited-page.ts'
+import { workerUnlessStatic } from '../support/answerer.ts'
+import { CSP, expectDeclaredCsp } from '../support/csp.ts'
 import { expect, randomEmail, randomIp, test } from '../support/fixtures.ts'
 import { tightestWindow, withinOneWindow } from '../support/limits.ts'
 import { mailpitHeaders, mailpitMessagesFrom } from '../support/mail.ts'
@@ -21,6 +25,17 @@ const expectLimited = async (response: APIResponse) => {
   await expectReply(response, 429, { error: 'rate_limited' })
   expect(Number(response.headers()['retry-after'])).toBeGreaterThan(0)
 }
+
+/** Ciò che un browser manda quando apre una pagina */
+const BROWSER = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+/**
+ * Indirizzi di un gruppo di pagine che in ogni progetto arrivano al Worker, perché non sono file: uno
+ * senza lingua, poi uno per ogni lingua
+ */
+const LIMITED_FOR_BROWSER = [
+  FIXTURE_LIMITED.worker,
+  ...variantSite.locales.map((locale) => `/${locale}${FIXTURE_LIMITED.root}/pagina-che-non-esiste`),
+]
 
 test('un invio valido via HTTP arriva a destinazione', async ({ request }) => {
   const email = randomEmail()
@@ -286,6 +301,104 @@ test.describe('limiti', () => {
     for (const reply of [...other, ...undeclared]) expect(reply.status()).toBe(404)
     // Chi ha letto troppo può ancora inviare: le scritture hanno un contatore loro
     expect(write.status()).not.toBe(429)
+  })
+
+  test('raffiche: le pagine di un gruppo hanno un contatore solo, in ogni lingua', async ({
+    request,
+  }) => {
+    const { limit } = limits.burst
+    const variant = localUrl(ports.variant)
+    const pages = variantSite.locales.flatMap((locale) =>
+      [FIXTURE_LIMITED.page, FIXTURE_LIMITED.spa].map((path) => `/${locale}/${path}`),
+    )
+    // In un progetto tutto statico sono file: li serve Cloudflare senza passare dal Worker, e lì nessun
+    // limite può valere. Quella scritta da un gestore resta del Worker ovunque
+    const rendered = pages.filter((path) => workerUnlessStatic('variant', path) === 'worker')
+    const files = pages.filter((path) => !rendered.includes(path))
+    const counted = [FIXTURE_LIMITED.worker, ...rendered]
+    // Meno richieste del limite per ogni pagina: lo superano solo contate insieme
+    const perPage = Math.ceil((limit + 5) / counted.length)
+    expect(rendered.length === 0 || perPage < limit, `${perPage} richieste per pagina`).toBe(true)
+
+    const [group, served, outside, undeclared, asBrowser] = await withinOneWindow(async () => {
+      const ip = randomIp()
+      const send = (origin: string, paths: readonly string[], count = limit + 5, headers = {}) =>
+        Promise.all(
+          Array.from({ length: count }, (_, index) =>
+            request.get(`${origin}${paths[index % paths.length]}`, {
+              headers: { 'CF-Connecting-IP': ip, ...headers },
+            }),
+          ),
+        )
+      return [
+        await send(variant, counted),
+        await send(variant, files, files.length),
+        // Un indirizzo che inizia allo stesso modo non è del gruppo
+        await send(variant, [`/it${FIXTURE_LIMITED.root}x`, `${FIXTURE_LIMITED.root}x/1`]),
+        await send(localUrl(ports.main), counted),
+        // Ormai oltre il limite: ciò che riceve un browser, con e senza la lingua nell'indirizzo
+        await send(variant, LIMITED_FOR_BROWSER, LIMITED_FOR_BROWSER.length, { Accept: BROWSER }),
+      ] as const
+    })
+    const statuses = group.map((reply) => reply.status())
+    expect(statuses.filter((status) => status === 200)).toHaveLength(limit)
+    const limited = group.filter((reply) => reply.status() === 429)
+    expect(limited).toHaveLength(5)
+    // Chi non chiede una pagina riceve il JSON di ogni altro limite
+    await expectLimited(limited[0]!)
+    for (const reply of served) expect(reply.status(), reply.url()).toBe(200)
+    for (const reply of [...outside, ...undeclared]) expect(reply.status(), reply.url()).toBe(404)
+
+    const languages = [variantSite.defaultLocale, ...variantSite.locales]
+    expect(asBrowser).toHaveLength(languages.length)
+    for (const [index, reply] of asBrowser.entries()) {
+      expect(reply.status(), reply.url()).toBe(429)
+      expect(await reply.text(), reply.url()).toBe(
+        renderLimitedPage('rate_limited', languages[index]!),
+      )
+      expect(reply.headers(), reply.url()).toMatchObject({
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'retry-after': String(limits.burst.periodSeconds),
+      })
+      // La CSP del sito, senza hash: la pagina non ha script
+      expectDeclaredCsp(reply.headers()[CSP], variantSite)
+      expect(reply.headers()[CSP], reply.url()).not.toContain("'sha256-")
+    }
+  })
+
+  test('raffiche: scrivere l’indirizzo di una pagina in altri modi non la toglie dal gruppo', async ({
+    request,
+  }) => {
+    const { limit } = limits.burst
+    const { root, worker } = FIXTURE_LIMITED
+    // Forme che in ogni progetto arrivano al Worker. Nessuna porta a un file: in un sito tutto statico
+    // `/it${root}/` o `//it${root}` sono redirect di Cloudflare verso la pagina, che lì è un file
+    const forms = [
+      worker,
+      `${worker}/`,
+      `/${worker}`,
+      worker.replace('-', '%2D'),
+      `${worker}%3Fa=1`,
+      `${root}/%2F`,
+      `/it${root}/pagina-che-non-esiste`,
+      `/en${root}/pagina%2Fche-non-esiste`,
+      `/en${root}//pagina-che-non-esiste/`,
+    ]
+    const replies = await withinOneWindow(() => {
+      const ip = randomIp()
+      return Promise.all(
+        Array.from({ length: limit + 5 }, (_, index) =>
+          request.get(`${localUrl(ports.variant)}${forms[index % forms.length]}`, {
+            headers: { 'CF-Connecting-IP': ip },
+          }),
+        ),
+      )
+    })
+    expect(Math.ceil((limit + 5) / forms.length)).toBeLessThan(limit)
+    const limited = replies.filter((reply) => reply.status() === 429)
+    expect(limited).toHaveLength(5)
+    await expectLimited(limited[0]!)
   })
 
   test('raffiche sulle letture: scrivere l’indirizzo in altri modi non toglie il limite', async ({

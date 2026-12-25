@@ -94,6 +94,15 @@ describe('pulizia dei contatori', () => {
     expect(Date.now() - START).toBeLessThanOrEqual(DAY)
   })
 
+  it('una scadenza più vicina anticipa la sveglia già programmata', async () => {
+    const { limiter, state } = createLimiter()
+    await limiter.consume('giorno', [{ limit: 10, seconds: DAY / 1000 }], START)
+    expect(state.alarm).toBe(START + DAY)
+    // La soluzione usata scade fra 10 minuti: non deve restare fino alla sveglia del giorno dopo
+    await limiter.claimOnce('soluzione', 600, START)
+    expect(state.alarm).toBe(START + 10 * MINUTE)
+  })
+
   it('se resta qualcosa cancella solo ciò che è scaduto e si riprogramma', async () => {
     const { limiter, ring, state, rows } = createLimiter()
     await limiter.consume('q', windows, START)

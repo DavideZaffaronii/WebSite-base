@@ -50,3 +50,17 @@ describe('yarn build senza ALLOW_EXAMPLE_DATA', () => {
     expect(existsSync('.output-blocked')).toBe(false)
   })
 })
+
+describe('yarn build con una pagina dall’indirizzo da codificare', () => {
+  it('si ferma anche con ALLOW_EXAMPLE_DATA, e dice quale pagina e perché', () => {
+    // La pagina la aggiunge test/fixtures/site-example/module.ts, solo quando glielo si chiede
+    const result = build({ ALLOW_EXAMPLE_DATA: 'true', FIXTURE_EXTRA_PAGE: '/caffè' })
+    const output = result.stdout + result.stderr
+    rmSync('.nuxt-blocked', { recursive: true, force: true })
+
+    expect(result.status).not.toBe(0)
+    expect(output).toMatch(/Build bloccato, indirizzi di pagina non ammessi:.*\/caffè/s)
+    expect(output).toContain('sitemap')
+    expect(existsSync('.output-blocked')).toBe(false)
+  })
+})

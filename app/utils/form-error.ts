@@ -7,6 +7,15 @@ export type FormError =
   | { type: 'summary'; count: number }
   | { type: 'rateLimited'; unit: 'minutes' | 'hours'; count: number }
 
+/**
+ * Un errore che conosce solo il form di un progetto (password sbagliata, indirizzo già registrato).
+ * `type` è la chiave del suo testo; `count`, se c'è, il numero con cui accordarlo.
+ */
+export interface ProjectFormError<Type extends string> {
+  type: Type
+  count?: number
+}
+
 /** Attesa oltre la quale il messaggio parla di ore */
 const MAX_WAIT_IN_MINUTES = 90
 

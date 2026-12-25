@@ -148,13 +148,34 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     const problems = problemsAfter(
       (all) => {
         const limiter = { name: 'PROVA_LIMITER', simple: { limit: 200, period: 60 as const } }
-        all.production!.ratelimits.push({ ...limiter, namespace_id: 'prova-raffiche' })
+        all.production!.ratelimits.push({ ...limiter, namespace_id: '577215664' })
       },
       {},
       { ...limits, request },
     )
     expect(problems).toContain('preview → manca ratelimits.PROVA_LIMITER')
     expect(problems).not.toContain('production →')
+  })
+
+  it('anche il binding della regola predefinita deve esserci in ogni ambiente', () => {
+    // Senza, ogni scrittura su un percorso che non ha una regola sua risponderebbe 503
+    const defaults = { ...limits.request.defaults, burstBinding: 'PROVA_LIMITER' }
+    const problems = (...envs: string[]) =>
+      problemsAfter(
+        (all) => {
+          for (const env of envs) {
+            const simple = { limit: 200, period: 60 as const }
+            const namespace_id = `57721566${env.length}`
+            all[env]!.ratelimits.push({ name: 'PROVA_LIMITER', simple, namespace_id })
+          }
+        },
+        {},
+        { ...limits, request: { ...limits.request, defaults } },
+      )
+    expect(problems('', 'production').split('\n')).toEqual([
+      'preview → manca ratelimits.PROVA_LIMITER, usato in site/limits.ts',
+    ])
+    expect(problems('', 'production', 'preview')).toBe('')
   })
 
   it('un limite sulle letture deve esserci in ogni ambiente, con gli stessi valori', () => {
@@ -166,7 +187,7 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
         (all) => {
           for (const [env, limit] of Object.entries(values)) {
             const simple = { limit, period: 60 as const }
-            const namespace_id = `prova-letture-${env}`
+            const namespace_id = `57721566${env.length}`
             all[env]!.ratelimits.push({ name: 'PROVA_LETTURE', simple, namespace_id })
           }
         },
@@ -178,6 +199,97 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     expect(problems).toContain('production → ratelimits.PROVA_LETTURE deve esistere')
     expect(problems).toContain('preview → ratelimits.PROVA_LETTURE deve esistere')
     expect(problems).not.toContain('locale')
+  })
+
+  it('il limite di un gruppo di pagine deve esserci in ogni ambiente, con gli stessi valori', () => {
+    const readBurst = { binding: 'PROVA_PAGINE', limit: 60, periodSeconds: 60 as const }
+    const pages = { area: { paths: ['/area', '/area/**'], readBurst } }
+    const after = (values: Record<string, number>) =>
+      problemsAfter(
+        (all) => {
+          for (const [env, limit] of Object.entries(values)) {
+            const simple = { limit, period: 60 as const }
+            const namespace_id = `16180339${env.length}`
+            all[env]!.ratelimits.push({ name: 'PROVA_PAGINE', simple, namespace_id })
+          }
+        },
+        {},
+        { ...limits, request: { ...limits.request, pages } },
+      )
+    expect(after({ '': 60, production: 60, preview: 60 })).toBe('')
+    const message = (env: string) =>
+      `${env} → ratelimits.PROVA_PAGINE deve esistere e coincidere con readBurst di pages.area in site/limits.ts (60 ogni 60 secondi)`
+    expect(after({ '': 60, production: 20 }).split('\n')).toEqual([
+      message('production'),
+      message('preview'),
+    ])
+  })
+
+  describe('un binding di ratelimits che nessuna regola usa', () => {
+    const NAME = 'PROVA_LIMITER'
+    const rule = { contentTypes: ['application/json' as const], maxBodyBytes: 1024 }
+    const simple = { limit: 200, period: 60 as const }
+    /** Il binding c'è negli ambienti indicati; le regole sono quelle passate */
+    const problems = (
+      request: Partial<LimitsInput['request']> = {},
+      envs = ['', 'production', 'preview'],
+    ) =>
+      problemsAfter(
+        (all) => {
+          for (const env of envs) {
+            const namespace_id = `57721566${env.length}`
+            all[env]!.ratelimits.push({ name: NAME, simple, namespace_id })
+          }
+        },
+        {},
+        { ...limits, request: { ...limits.request, ...request } },
+      )
+    const message = (env: string) =>
+      `${env} → il binding ${NAME} di ratelimits non è usato in site/limits.ts: toglilo da ogni ambiente, oppure dichiara la regola che lo usa (burstBinding o readBurst)`
+
+    it('è segnalato in ogni ambiente, anche in quello locale', () => {
+      expect(problems().split('\n')).toEqual(
+        ['primo livello (locale)', 'production', 'preview'].map(message),
+      )
+      expect(problems({}, ['preview'])).toBe(message('preview'))
+      // Una regola che non nomina un binding usa BURST_LIMITER, non quello rimasto
+      expect(problems({ endpoints: { '/api/prova': rule } }, ['preview'])).toBe(message('preview'))
+    })
+
+    it.each<[string, Partial<LimitsInput['request']>]>([
+      ['la regola predefinita', { defaults: { ...rule, burstBinding: NAME } }],
+      ['una regola', { endpoints: { '/api/prova': { ...rule, burstBinding: NAME } } }],
+      [
+        'le letture di una regola',
+        {
+          endpoints: {
+            '/api/altro': rule,
+            '/api/prova/**': {
+              ...rule,
+              readBurst: { binding: NAME, limit: simple.limit, periodSeconds: simple.period },
+            },
+          },
+        },
+      ],
+      [
+        'un gruppo di pagine',
+        {
+          pages: {
+            area: {
+              paths: ['/area/**'],
+              readBurst: { binding: NAME, limit: simple.limit, periodSeconds: simple.period },
+            },
+          },
+        },
+      ],
+    ])('non è segnalato se lo usa %s', (_, request) => {
+      expect(problems(request)).toBe('')
+    })
+
+    it('BURST_LIMITER serve sempre, anche se ogni regola ne indica un altro', () => {
+      const own = { ...rule, burstBinding: NAME }
+      expect(problems({ defaults: own, endpoints: { '/api/prova': own } })).toBe('')
+    })
   })
 
   it('segnala ciò che manca o non coincide in un ambiente', () => {
@@ -203,6 +315,15 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     }
   })
 
+  it('segnala il bucket delle immagini fuori dalla UE', () => {
+    const problems = problemsAfter((all) => {
+      for (const bucket of all.production!.r2_buckets) {
+        delete (bucket as { jurisdiction?: string }).jurisdiction
+      }
+    })
+    expect(problems).toContain('MEDIA deve esistere con "jurisdiction": "eu"')
+  })
+
   it('segnala bucket e contatori condivisi tra ambienti', () => {
     const problems = problemsAfter((all) => {
       all.preview!.r2_buckets = structuredClone(all.production!.r2_buckets)
@@ -220,6 +341,43 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     })
     expect(problems).toContain('valori condivisi tra ambienti diversi')
     expect(problems).toContain('271828182')
+  })
+
+  describe('un namespace_id che non è scritto in sole cifre', () => {
+    const written = (env: string, namespace_id: string, workerName?: string) =>
+      problemsAfter(
+        (all) => {
+          all[env] ??= structuredClone(all.preview!)
+          all[env].ratelimits[0]!.namespace_id = namespace_id
+        },
+        workerName ? { workerName } : {},
+      )
+    const message = (env: string, namespace_id: string) =>
+      `${env} → ratelimits.BURST_LIMITER ha un namespace_id che non è un numero intero positivo scritto con sole cifre (${JSON.stringify(namespace_id)}): niente zeri iniziali, segni, spazi o altre notazioni (docs/DEPLOY.md, passo 2)`
+
+    // Wrangler le accetta tutte così come sono, e come le legga Cloudflare non è documentato
+    it.each([
+      ...['1e3', '0x3E9', '04815', ' 4815', '4815 ', '+4815', '4815.0', '-5', '0', '', 'abc'],
+      ...['4_815', '٤٨١٥', '４８１５', '4815\n'],
+    ])('%j è rifiutato in produzione e in anteprima', (namespace_id) => {
+      for (const env of ['production', 'preview']) {
+        expect(written(env, namespace_id).split('\n')).toEqual([message(env, namespace_id)])
+      }
+    })
+
+    it.each(['1', '481516234', '9007199254740993'])('%j è ammesso', (namespace_id) => {
+      expect(written('production', namespace_id)).toBe('')
+    })
+
+    it('vale anche nella base e in un ambiente aggiunto dal progetto, non nel blocco locale', () => {
+      // Nella base 1001 è il suo numero: resta da dire solo come è scritto
+      expect(written('production', '01001', BASE_WORKER_NAME)).toContain(
+        message('production', '01001'),
+      )
+      expect(written('collaudo', '0x3E9')).toContain(message('collaudo', '0x3E9'))
+      // Il primo livello non arriva mai sull'account
+      expect(written('', '0x3E9')).toBe('')
+    })
   })
 
   it('segnala i namespace_id della base rimasti in un progetto che ha cambiato nome', () => {
@@ -248,9 +406,12 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
       'ratelimits.PROVA_LIMITE',
     )
     // Lo stesso numero scritto in un altro modo
-    expect(problems('nuovo-nome', 'production', '01001')).toContain(
+    const rewritten = problems('nuovo-nome', 'production', '01001')
+    expect(rewritten).toContain(
       'production → ratelimits.PROVA_LIMITE ha ancora il namespace_id della base ("01001", cioè 1001)',
     )
+    // Quella riga dice già come è scritto: una seconda sul formato ripeterebbe lo stesso errore
+    expect(rewritten).not.toContain('PROVA_LIMITE ha un namespace_id che non è')
   })
 })
 
@@ -260,28 +421,79 @@ describe('valori di esempio della base rimasti in un progetto', () => {
     bucket_name: (config: Configs[string], value: string) =>
       (config.r2_buckets[0]!.bucket_name = value),
   }
-  const places = { name: 'il blocco', bucket_name: 'r2_buckets.MEDIA' }
+  const places = { bucket_name: 'r2_buckets.MEDIA' }
   const problems = (key: keyof typeof set, env: string, value: string, workerName?: string) =>
     problemsAfter((all) => set[key](all[env]!, value), workerName ? { workerName } : {})
 
-  it.each([
-    // Due siti sullo stesso bucket si cancellano le immagini a vicenda con `yarn media:sync --prune`
-    ...(['web-base-media', 'web-base-media-preview', 'web-base-media-local'] as const).map(
-      (value) => ['bucket_name', value] as const,
-    ),
-    // Con lo stesso nome il deploy sostituisce il Worker dell'altro
-    ...(['web-base', 'web-base-preview', 'web-base-local'] as const).map(
-      (value) => ['name', value] as const,
-    ),
-  ])('%s "%s" è rifiutato in ogni ambiente che si pubblica', (key, value) => {
-    const message = (env: string) =>
-      `${env} → ${places[key]} ha ancora il ${key} della base (${value}): `
-    for (const env of ['production', 'preview']) {
-      expect(problems(key, env, value)).toContain(message(env))
-      expect(problems(key, env, value, 'web-base')).not.toContain('della base')
-    }
-    // Il blocco locale non arriva mai sull'account
-    expect(problems(key, '', value)).not.toContain('della base')
+  // Due siti sullo stesso bucket si cancellano le immagini a vicenda con `yarn media:sync --prune`
+  it.each(['web-base-media', 'web-base-media-preview', 'web-base-media-local'])(
+    'bucket_name "%s" è rifiutato in ogni ambiente che si pubblica',
+    (value) => {
+      const key = 'bucket_name'
+      const message = (env: string) =>
+        `${env} → ${places[key]} ha ancora il ${key} della base (${value}): `
+      for (const env of ['production', 'preview']) {
+        expect(problems(key, env, value)).toContain(message(env))
+        expect(problems(key, env, value, 'web-base')).not.toContain('della base')
+      }
+      // Il blocco locale non arriva mai sull'account
+      expect(problems(key, '', value)).not.toContain('della base')
+    },
+  )
+
+  describe('il nome del Worker', () => {
+    const BASE_NAMES = ['web-base', 'web-base-preview', 'web-base-local']
+    const expected = { production: site.workerName, preview: `${site.workerName}-preview` }
+    const wrongName = (env: string, name: string, right: string) =>
+      `${env} → name è "${name}", ma da site/site.ts deve essere "${right}"`
+
+    // Con lo stesso nome il deploy sostituisce il Worker dell'altro. La riga dice già quale nome serve:
+    // quella sul valore della base rimasto sarebbe lo stesso errore detto due volte
+    it.each(BASE_NAMES)('"%s" in produzione o in anteprima ha una riga sola', (value) => {
+      for (const [env, right] of Object.entries(expected)) {
+        expect(problems('name', env, value).split('\n')).toEqual([wrongName(env, value, right)])
+      }
+    })
+
+    it('chi rinomina il progetto e dimentica i tre name vede una riga per blocco', () => {
+      const forgotten = problemsAfter((all) => {
+        all['']!.name = 'web-base-local'
+        all.production!.name = 'web-base'
+        all.preview!.name = 'web-base-preview'
+      })
+      expect(forgotten.split('\n')).toEqual([
+        wrongName('primo livello (locale)', 'web-base-local', `${site.workerName}-local`),
+        wrongName('production', 'web-base', expected.production),
+        wrongName('preview', 'web-base-preview', expected.preview),
+      ])
+    })
+
+    it.each(BASE_NAMES)(
+      '"%s" resta rifiutato come valore della base dove nessun nome è atteso',
+      (value) => {
+        // Un ambiente aggiunto dal progetto: site/site.ts non dice come deve chiamarsi
+        const added = problemsAfter((all) => {
+          all.collaudo = { ...structuredClone(all.preview!), name: value }
+        })
+        expect(added.split('\n')).toContainEqual(
+          expect.stringContaining(`collaudo → il blocco ha ancora il name della base (${value}): `),
+        )
+        expect(added).not.toContain('collaudo → name è')
+      },
+    )
+
+    it('gli altri valori della base nello stesso blocco restano segnalati', () => {
+      const both = problemsAfter((all) => {
+        all.production!.name = 'web-base'
+        all.production!.r2_buckets[0]!.bucket_name = 'web-base-media'
+      })
+      expect(both.split('\n')).toEqual([
+        wrongName('production', 'web-base', expected.production),
+        expect.stringContaining(
+          'production → r2_buckets.MEDIA ha ancora il bucket_name della base',
+        ),
+      ])
+    })
   })
 
   it('un nome che gli somiglia è un altro nome', () => {
@@ -416,14 +628,26 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
       )
     })
 
-    it.each([
-      ...['6626016310', '66260163', '1662601631', '-662601631', '662601631.5', '662601631.01'],
-      ...['6626 01631', '662601631a', '0', ''],
-      // Per un programma sono lo stesso numero, ma come li legga Cloudflare non si sa: docs/DEPLOY.md dice
-      // di usare solo cifre
-      ...['6.62601631e8', '662601631e0', '0x277E7F9F', '662_601_631', '６６２６０１６３１'],
-    ])('%j è un altro valore', (written) => {
+    it.each(['6626016310', '66260163', '1662601631'])('%j è un altro valore', (written) => {
       expect(leftovers(written)).toBe('')
+    })
+
+    it.each([
+      ...['-662601631', '662601631.5', '662601631.01', '6626 01631', '662601631a', '0', ''],
+      // Per un programma sono lo stesso numero, ma come li legga Cloudflare non si sa
+      ...['6.62601631e8', '662601631e0', '0x277E7F9F', '662_601_631', '６６２６０１６３１'],
+    ])('%j non è il valore di esempio: è rifiutato solo per come è scritto', (written) => {
+      expect(leftovers(written).split('\n')).toEqual([
+        expect.stringContaining(
+          'production → ratelimits.BURST_LIMITER ha un namespace_id che non è',
+        ),
+      ])
+    })
+
+    it('per un valore di esempio scritto in un altro modo basta la sua riga', () => {
+      expect(leftovers('0662601631').split('\n')).toEqual([
+        expect.stringContaining('ha ancora il namespace_id del template'),
+      ])
     })
 
     it('numeri grandi e vicini restano diversi', () => {
@@ -487,17 +711,28 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
   it('un valore di primo livello, come il nome del Worker, sta nel blocco', () => {
     const list = [{ workerName: NAME, examples: { ...examples, name: [NAME, `${NAME}-preview`] } }]
     expect(check(NAME, { list })).toBe('')
+    // In un ambiente aggiunto dal progetto, di cui site/site.ts non dice il nome
     const problems = check('sito-nuovo', {
+      list,
+      change: (all) => {
+        all.collaudo = { ...structuredClone(all.preview!), name: NAME }
+      },
+    })
+    expect(problems.split('\n')).toContainEqual(
+      expect.stringContaining(
+        `collaudo → il blocco ha ancora il name del template "${NAME}" (${NAME}): `,
+      ),
+    )
+    // In produzione il nome atteso si sa: basta quella riga
+    const forgotten = check('sito-nuovo', {
       list,
       change: (all) => {
         all.production!.name = NAME
       },
     })
-    expect(problems.split('\n')).toContainEqual(
-      expect.stringContaining(
-        `production → il blocco ha ancora il name del template "${NAME}" (${NAME}): `,
-      ),
-    )
+    expect(forgotten.split('\n').filter((problem) => problem.includes(' name '))).toEqual([
+      `production → name è "${NAME}", ma da site/site.ts deve essere "sito-nuovo"`,
+    ])
   })
 
   // Un elenco rimasto indietro non protegge più nessuno, e nessuno se ne accorgerebbe

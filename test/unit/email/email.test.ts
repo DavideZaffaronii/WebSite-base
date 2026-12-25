@@ -66,6 +66,23 @@ describe('Brevo', () => {
   })
 })
 
+describe('redirect del provider', () => {
+  it('non si seguono: email e chiave non vanno a un altro indirizzo', async () => {
+    // Come fetch: segue il redirect, con le stesse intestazioni, salvo `redirect: 'manual'`
+    const fetcher = vi.fn((_url: string, init: RequestInit) =>
+      Promise.resolve(
+        init.redirect === 'manual'
+          ? new Response(null, { status: 307, headers: { Location: 'https://altro.example/' } })
+          : Response.json({ messageId: '1' }, { status: 201 }),
+      ),
+    )
+    vi.stubGlobal('fetch', fetcher)
+    const sending = brevoTransport('chiave').send(message, sender, signal())
+    await expect(sending).rejects.toMatchObject({ detail: 'http_307' })
+    expect(fetcher).toHaveBeenCalledOnce()
+  })
+})
+
 describe('provider di sviluppo', () => {
   it('Mailpit riceve mittente fisso e Reply-To senza nome', async () => {
     const request = provider(200)
@@ -95,6 +112,7 @@ describe('ultima barriera prima dell’invio', () => {
     ['nome visualizzato', { replyTo: 'Anna <a@b.test>' }],
     ['intestazioni libere', { headers: { Bcc: 'x@y.test' } }],
     ['mittente diverso', { from: 'x@y.test' }],
+    ['un tag che non è un codice', { tag: 'contatto\nBcc: x@y.test' }],
   ])('rifiuta: %s', (_case, overrides) => {
     expect(emailMessageSchema.safeParse({ ...message, ...overrides }).success).toBe(false)
   })

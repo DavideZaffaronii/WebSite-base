@@ -92,7 +92,7 @@ Consideralo compromesso anche se il file è stato cancellato: la storia di git, 
 4. `test/fixtures/project-env.ts`: un valore **finto** per i test unitari, es. `'valore-finto-'.repeat(3)`.
 5. `.dev.vars`, se esiste già: `yarn setup:dev` non lo modifica. Aggiungi la riga a mano, oppure elimina il file e ripeti il comando, che genera di nuovo tutti i segreti segnati con `# @generate`.
 6. Solo per un segreto che non si genera (es. la chiave di un servizio esterno): un valore finto anche in `vars` di `test/e2e/project-setup.ts`, per tutti i Worker, così i test e2e funzionano anche in CI.
-7. La tabella qui sotto.
+7. La tabella in [Segreti del progetto](#segreti-del-progetto), più in basso: a cosa serve, dove si ottiene, come si ruota.
 
 Se salti un passo per un segreto obbligatorio:
 

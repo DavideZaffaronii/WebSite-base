@@ -1,9 +1,11 @@
 import { createApp, createRouter, eventHandler, toWebHandler } from 'h3'
 import { describe, expect, it } from 'vitest'
 import {
+  PAGE_GROUP_PREFIX,
   UNDECLARED_ENDPOINT,
   checkRequestHead,
   findEndpoint,
+  findPageBurst,
   findReadBurst,
   isAllowedOrigin,
   readBodyWithin,
@@ -248,6 +250,9 @@ describe('regole per endpoint', () => {
       ['/api/a/%252F', '/api/a/**'],
       ['/api/a//', '/api/a/**'],
       ['/api/a/1%2F', '/api/a/**'],
+      // Anche minuscolo: `b%2fc` è un solo nome, non il percorso /api/a/b/c
+      ['/api/a/b%2Fc', '/api/a/**'],
+      ['/api/a/b%2fc', '/api/a/**'],
       ['/api/a/%20', '/api/a/**'],
       ['/api/a/b/%2F', '/api/a/b/**'],
       ['/api/a/b//', '/api/a/b/**'],
@@ -279,6 +284,94 @@ describe('regole per endpoint', () => {
 
   it('il contatore comune non coincide con nessun endpoint dichiarabile', () => {
     expect(UNDECLARED_ENDPOINT.startsWith('/')).toBe(false)
+  })
+})
+
+describe('gruppi di pagine con un limite sulle letture (request.pages)', () => {
+  const readBurst = (limit: number) => ({ binding: 'PROVA', limit, periodSeconds: 60 as const })
+  const pages = {
+    area: { paths: ['/area', '/area/**'], readBurst: readBurst(60) },
+    ordini: { paths: ['/area/ordini/**', '/it/solo-italiano'], readBurst: readBurst(10) },
+  }
+  const found = (pathname: string, groups: typeof limits.request.pages = pages) => {
+    const rule = findPageBurst(new URL(`http://localhost${pathname}`).pathname, groups, [
+      'it',
+      'en',
+    ])
+    return rule && [rule.endpoint, rule.readBurst.limit]
+  }
+
+  it.each([
+    // Scritto senza la lingua vale per tutte, e anche per chi non ne mette una
+    ...['/it/area', '/en/area', '/area', '/it/area/sicurezza', '/en/area/security', '/area/x/y'],
+    // Lo stesso indirizzo scritto in altri modi: nessuno deve restare senza limite
+    ...['/it/area/', '/it//area', '//it/area', '/it/%61rea', '/%69t/area', '/it%2Farea'],
+    ...['/it/area%3Fa=1', '/it/area?a=1', '/it/./area', '/it/x/../area', '/it/area/%2F'],
+  ])('%s è del gruppo, con un nome che non cambia da una lingua all’altra', (pathname) => {
+    expect(found(pathname)).toEqual(['pages:area', 60])
+  })
+
+  it('tra più gruppi vale il percorso esatto, poi quello più specifico', () => {
+    expect(found('/it/area/ordini/1')).toEqual(['pages:ordini', 10])
+    expect(found('/en/area/ordini')).toEqual(['pages:area', 60])
+    const exact = { ...pages, uno: { paths: ['/area/ordini/1'], readBurst: readBurst(1) } }
+    expect(found('/it/area/ordini/1', exact)).toEqual(['pages:uno', 1])
+  })
+
+  it('`/zona/**` non comprende `/zona`, come per gli endpoint', () => {
+    const only = { zona: { paths: ['/zona/**'], readBurst: readBurst(5) } }
+    expect(found('/it/zona', only)).toBe(null)
+    expect(found('/it/zona/', only)).toBe(null)
+    // Per il router una barra in più, o codificata, è una pagina sotto `/zona/` con il nome vuoto
+    for (const pathname of ['/it/zona/1', '/it/zona//', '/it/zona/%2F', '/zona/%2f']) {
+      expect(found(pathname, only), pathname).toEqual(['pages:zona', 5])
+    }
+  })
+
+  it('un percorso scritto con la lingua vale solo per quella', () => {
+    expect(found('/it/solo-italiano')).toEqual(['pages:ordini', 10])
+    expect(found('/en/solo-italiano')).toBe(null)
+  })
+
+  it.each([
+    ...['/', '/it', '/en', '/it/aree', '/it/areale/1', '/it/altro/area', '/it/Area', '/IT/area'],
+    // `fr` non è una lingua del sito, e la lingua si toglie una volta sola
+    ...['/fr/area', '/it/it/area', '/italia/area', '/api/area/1'],
+  ])('%s non è di nessun gruppo', (pathname) => {
+    expect(found(pathname)).toBe(null)
+  })
+
+  it('di serie non c’è nessun gruppo, e nessuna lettura si conta', () => {
+    expect(limits.request.pages).toEqual({})
+    expect(found('/it/area', limits.request.pages)).toBe(null)
+  })
+
+  it('il nome del contatore non coincide con nessun endpoint dichiarabile', () => {
+    expect(PAGE_GROUP_PREFIX.startsWith('/')).toBe(false)
+  })
+
+  it('lo schema accetta solo gruppi scritti bene', () => {
+    const parse = (groups: unknown) =>
+      limitsSchema.safeParse({
+        ...projectLimits,
+        request: { ...projectLimits.request, pages: groups },
+      }).success
+    const group = { paths: ['/area', '/area/**'], readBurst: readBurst(60) }
+    expect(parse({ area: group, 'area-2': group })).toBe(true)
+    for (const wrong of [
+      { Area: group },
+      { 'pages:area': group },
+      { area: { ...group, paths: [] } },
+      { area: { ...group, paths: ['area'] } },
+      { area: { ...group, paths: ['/caffè'] } },
+      { area: { ...group, paths: ['/area/*'] } },
+      { area: { ...group, paths: ['/**'] } },
+      { area: { paths: group.paths } },
+      { area: { ...group, readBurst: { ...group.readBurst, periodSeconds: 30 } } },
+      { area: { ...group, contentTypes: ['application/json'] } },
+    ]) {
+      expect(parse(wrong), JSON.stringify(wrong)).toBe(false)
+    }
   })
 })
 

@@ -74,6 +74,16 @@ describe('companySchema', () => {
     expect(issuesOf(base)).toEqual(['codiceFiscale'])
   })
 
+  it('società: il codice fiscale ha 11 cifre, come una partita IVA o il numero di un ente', () => {
+    for (const value of ['00743110157', '97000000000']) {
+      expect(issuesOf({ codiceFiscale: value }), value).toEqual([])
+    }
+    // Quello di una persona, o un numero con la cifra di controllo sbagliata, per una società non vale
+    for (const value of ['RSSMRA85T10A562S', '12345678901', '1234567890']) {
+      expect(issuesOf({ codiceFiscale: value }), value).toEqual(['codiceFiscale'])
+    }
+  })
+
   it('associazione: può non avere partita IVA e PEC', () => {
     expect(
       issuesOf({

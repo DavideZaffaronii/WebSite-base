@@ -15,6 +15,7 @@ import {
 import type { Templates } from '../../shared/site/template-schema.ts'
 import {
   findConfigProblems,
+  findEncodedPagePaths,
   findMissingLegalPages,
   findPublishBlockers,
   findTemplateProblems,
@@ -111,10 +112,12 @@ export default defineNuxtModule({
     if (process.env.SITE_DIR && existsSync(testModule)) await installModule(testModule)
 
     let missingLegalPages: string[] = []
+    let encodedPagePaths: string[] = []
     // Registrato per ultimo: le pagine hanno già i percorsi tradotti da @nuxtjs/i18n
     nuxt.hook('modules:done', () => {
       nuxt.hook('pages:resolved', (pages) => {
         missingLegalPages = findMissingLegalPages(config.site, pages as RoutePage[])
+        encodedPagePaths = findEncodedPagePaths(pages as RoutePage[])
       })
     })
 
@@ -122,6 +125,17 @@ export default defineNuxtModule({
       // `nuxt prepare` e Vitest non pubblicano nulla. `options.test` da solo non basta: vale anche con
       // TEST=1 o NODE_ENV=test nell'ambiente, e un build vero salterebbe il controllo
       if (nuxt.options._prepare || (nuxt.options.test && process.env.VITEST)) return
+      // Non è una mancanza del template: ALLOW_EXAMPLE_DATA non lo fa passare
+      if (encodedPagePaths.length > 0) {
+        const problem =
+          `indirizzi di pagina non ammessi: ${encodedPagePaths.join(', ')}\n` +
+          'Contengono lettere accentate, spazi o altri caratteri che in un indirizzo vanno codificati: ' +
+          'nella sitemap finirebbero in una forma che risponde 404. Usa solo lettere senza accento, ' +
+          'cifre e trattini (es. /it/caffe): rinomina il file in app/pages/ o il percorso tradotto ' +
+          'in definePageMeta.'
+        if (!nuxt.options.dev) throw new Error(`Build bloccato, ${problem}`)
+        logger.warn(`Il build si fermerebbe, ${problem}`)
+      }
       const blockers = [
         ...findPublishBlockers(config, missingLegalPages),
         ...(await findTemplateLeftovers(config.site.workerName, templates)),

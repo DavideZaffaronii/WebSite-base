@@ -1,9 +1,10 @@
 /** Ingresso del Worker: i controlli fatti prima che la richiesta arrivi a Nuxt. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { hashForLog } from '../../../server/utils/abuse/log.ts'
 import { UNDECLARED_ENDPOINT } from '../../../server/utils/abuse/request-guard.ts'
 import worker from '../../../server/worker-entry.ts'
 import nitro, { forwarded } from '../../helpers/preset-entry.ts'
-import { limits, securityHeaders } from '../../helpers/site-server.ts'
+import { limits, securityHeaders, site } from '../../helpers/site-server.ts'
 import { TEST_SECRETS } from '../../helpers/worker.ts'
 
 const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
@@ -53,6 +54,8 @@ function call(env: Record<string, unknown>, options: CallOptions = {}) {
 }
 
 const errorOf = async (response: Response) => [response.status, await response.json()]
+/** Ciò che un browser manda quando apre una pagina */
+const BROWSER = { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
 
 describe('richieste che modificano dati', () => {
   it('una richiesta valida arriva a Nuxt con il suo contenuto, dopo il conteggio delle raffiche', async () => {
@@ -180,6 +183,12 @@ describe('richieste che modificano dati', () => {
     expect(logs().map(({ purpose }) => purpose)).toEqual(['altro', '/api/contact'])
     expect(JSON.stringify(logs())).not.toContain(IP)
   })
+
+  it('nei log l’IP c’è solo come impronta del giorno, fatta con LOG_HMAC_KEY', async () => {
+    await call(createEnv(), { headers: { Origin: 'https://altro.example' } })
+    const fingerprint = await hashForLog(TEST_SECRETS.LOG_HMAC_KEY, IP, Date.now())
+    expect(logs()).toEqual([expect.objectContaining({ event: 'abuse_block', ip: fingerprint })])
+  })
 })
 
 describe('raffiche sulle letture (readBurst)', () => {
@@ -243,6 +252,21 @@ describe('raffiche sulle letture (readBurst)', () => {
     expect(JSON.stringify(logs())).not.toContain(IP)
   })
 
+  it('risponde in JSON anche a chi chiede una pagina, qualunque percorso abbia la regola', async () => {
+    const PAGE = '/it/prova-pagina'
+    endpoints[PAGE] = { ...policy, readBurst }
+    try {
+      const env = createEnv({ PROVA_LETTURE: burstLimiter(false) })
+      for (const path of ['/api/prova-letture/1', PAGE]) {
+        const response = await read(env, path, BROWSER)
+        expect(response.headers.get('Content-Type'), path).toContain('application/json')
+        expect(await errorOf(response), path).toEqual([429, { error: 'rate_limited' }])
+      }
+    } finally {
+      Reflect.deleteProperty(endpoints, PAGE)
+    }
+  })
+
   it('senza un contatore che risponde, o senza IP, la lettura si ferma', async () => {
     expect(await errorOf(await read(createEnv()))).toEqual([503, { error: 'unavailable' }])
     const reads = burstLimiter()
@@ -250,6 +274,159 @@ describe('raffiche sulle letture (readBurst)', () => {
     const anonymous = await read(env, undefined, { 'CF-Connecting-IP': '' })
     expect(anonymous.status).toBe(429)
     expect(reads.limit).not.toHaveBeenCalled()
+    expect(forwarded).toEqual([])
+  })
+})
+
+describe('raffiche sulle letture di un gruppo di pagine (request.pages)', () => {
+  const readBurst = { binding: 'PROVA_PAGINE', limit: 60, periodSeconds: 10 as const }
+  const NAME = 'GET pages:prova'
+  const { pages, endpoints } = limits.request
+  beforeEach(() => {
+    pages.prova = { paths: ['/prova-area', '/prova-area/**'], readBurst }
+    return () => Reflect.deleteProperty(pages, 'prova')
+  })
+
+  const read = (env: Record<string, unknown>, path = '/it/prova-area', headers = {}) =>
+    call(env, { method: 'GET', path, headers })
+
+  it('conta le pagine del gruppo in ogni lingua su un contatore solo, e nessun’altra lettura', async () => {
+    const counter = burstLimiter()
+    const env = createEnv({ PROVA_PAGINE: counter })
+    const inGroup = ['/it/prova-area', '/en/prova-area/dettaglio', '/prova-area/x']
+    const spelled = ['//it/prova%2Darea/', '/it/prova-area%3Fa=1']
+    const others = ['/it', '/it/prova-areale', '/api/prova-area', '/fr/prova-area']
+    for (const path of [...inGroup, ...spelled, ...others]) {
+      expect((await read(env, path)).status, path).toBe(200)
+    }
+    await call(env, { method: 'HEAD', path: '/en/prova-area', body: null as never })
+    const keys = counter.limit.mock.calls.map(([{ key }]) => key)
+    expect(keys).toEqual(Array.from({ length: 6 }, () => `${IP}|${NAME}`))
+    expect(env.BURST_LIMITER.limit).not.toHaveBeenCalled()
+    expect(forwarded).toHaveLength(10)
+  })
+
+  it('oltre il limite risponde 429 con la sua attesa, senza arrivare a Nuxt', async () => {
+    const response = await read(createEnv({ PROVA_PAGINE: burstLimiter(false) }))
+    expect(await errorOf(response)).toEqual([429, { error: 'rate_limited' }])
+    expect(response.headers.get('Retry-After')).toBe('10')
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(response.headers.get('Content-Security-Policy')).toContain("default-src 'self'")
+    expect(forwarded).toEqual([])
+    expect(logs()).toEqual([
+      expect.objectContaining({ event: 'abuse_block', reason: 'burst', purpose: 'pages:prova' }),
+    ])
+    expect(JSON.stringify(logs())).not.toContain(IP)
+  })
+
+  it('chi apre la pagina nel browser vede una pagina, nella lingua dell’indirizzo', async () => {
+    const env = createEnv({ PROVA_PAGINE: burstLimiter(false) })
+    const pageOf = async (path: string) => {
+      const response = await read(env, path, BROWSER)
+      expect(response.status, path).toBe(429)
+      expect(response.headers.get('Content-Type'), path).toBe('text/html; charset=utf-8')
+      expect(response.headers.get('Retry-After'), path).toBe('10')
+      expect(response.headers.get('Cache-Control'), path).toBe('no-store')
+      // La CSP del sito, senza hash: la pagina non ha script né stile
+      const csp = response.headers.get('Content-Security-Policy')
+      expect(csp, path).toContain("default-src 'self'")
+      expect(csp, path).not.toContain('sha256-')
+      return response.text()
+    }
+    const italian = await pageOf('/it/prova-area')
+    expect(italian).toMatch(/^<!doctype html>\n<html lang="it">/)
+    expect(italian).toContain('<title>Troppe richieste</title>')
+    const english = await pageOf('/en/prova-area/dettaglio')
+    expect(english).toMatch(/^<!doctype html>\n<html lang="en">/)
+    expect(english).toContain('<title>Too many requests</title>')
+    // Senza una lingua nell'indirizzo vale quella predefinita del sito
+    expect(site.defaultLocale).toBe('it')
+    expect(await pageOf('/prova-area/x')).toBe(italian)
+    // Niente di ciò che scrive chi chiama finisce nella pagina
+    expect(await pageOf('/it/prova-area/%3Cb%3Ex%3C%2Fb%3E?q=%3Cb%3E')).toBe(italian)
+    expect(await pageOf('//en/prova%2Darea/')).toBe(english)
+    expect(forwarded).toEqual([])
+    expect(logs().map(({ reason, purpose }) => `${reason} ${purpose}`)).toEqual(
+      Array.from({ length: 5 }, () => 'burst pages:prova'),
+    )
+  })
+
+  it('chi non chiede una pagina riceve il JSON di ogni altro limite', async () => {
+    const env = createEnv({ PROVA_PAGINE: burstLimiter(false) })
+    const others = [undefined, '*/*', 'application/json', 'text/plain, text/htmlx', 'text/html-x']
+    for (const Accept of others) {
+      const response = await read(env, undefined, Accept === undefined ? {} : { Accept })
+      expect(response.headers.get('Content-Type'), Accept).toContain('application/json')
+      expect(await errorOf(response), Accept).toEqual([429, { error: 'rate_limited' }])
+    }
+    // Scritto in un altro modo è sempre `text/html`
+    for (const Accept of ['TEXT/HTML', 'application/json, text/html ;q=0.9']) {
+      const response = await read(env, undefined, { Accept })
+      expect(response.headers.get('Content-Type'), Accept).toBe('text/html; charset=utf-8')
+    }
+  })
+
+  it('un percorso /api/ dentro un gruppo risponde sempre in JSON', async () => {
+    pages.prova = { paths: ['/api/prova-area/**'], readBurst }
+    const env = createEnv({ PROVA_PAGINE: burstLimiter(false) })
+    for (const path of ['/api/prova-area/1', '//api/prova-area/1', '/api/prova-area/%2F']) {
+      const response = await read(env, path, BROWSER)
+      expect(await errorOf(response), path).toEqual([429, { error: 'rate_limited' }])
+    }
+  })
+
+  it('la regola di un endpoint viene prima: una lettura si conta una volta sola', async () => {
+    const PATTERN = '/prova-area/dati/**'
+    endpoints[PATTERN] = {
+      contentTypes: ['application/json'],
+      maxBodyBytes: 1024,
+      origin: 'same-site',
+      burstBinding: 'BURST_LIMITER',
+      readBurst: { binding: 'PROVA_LETTURE', limit: 100, periodSeconds: 10 },
+    }
+    const [counter, reads] = [burstLimiter(), burstLimiter()]
+    try {
+      await read(createEnv({ PROVA_PAGINE: counter, PROVA_LETTURE: reads }), '/prova-area/dati/1')
+    } finally {
+      Reflect.deleteProperty(endpoints, PATTERN)
+    }
+    expect(reads.limit).toHaveBeenCalledExactlyOnceWith({ key: `${IP}|GET ${PATTERN}` })
+    expect(counter.limit).not.toHaveBeenCalled()
+  })
+
+  it('le scritture verso una pagina restano sul contatore delle scritture', async () => {
+    const counter = burstLimiter(false)
+    const env = createEnv({ PROVA_PAGINE: counter })
+    expect((await call(env, { path: '/it/prova-area' })).status).toBe(200)
+    expect(counter.limit).not.toHaveBeenCalled()
+    expect(env.BURST_LIMITER.limit).toHaveBeenCalledExactlyOnceWith({
+      key: `${IP}|${UNDECLARED_ENDPOINT}`,
+    })
+  })
+
+  it('senza un contatore che risponde, o senza IP, la pagina non si apre', async () => {
+    expect(await errorOf(await read(createEnv()))).toEqual([503, { error: 'unavailable' }])
+    const counter = burstLimiter()
+    const anonymous = await read(createEnv({ PROVA_PAGINE: counter }), undefined, {
+      'CF-Connecting-IP': '',
+    })
+    expect(anonymous.status).toBe(429)
+    expect(counter.limit).not.toHaveBeenCalled()
+    expect(forwarded).toEqual([])
+  })
+
+  it('anche questi rifiuti sono una pagina per chi la chiede', async () => {
+    const unavailable = await read(createEnv(), '/en/prova-area', BROWSER)
+    expect(unavailable.status).toBe(503)
+    expect(unavailable.headers.get('Retry-After')).toBe('60')
+    expect(unavailable.headers.get('Cache-Control')).toBe('no-store')
+    expect(await unavailable.text()).toContain('<title>Service unavailable</title>')
+    const anonymous = await read(createEnv({ PROVA_PAGINE: burstLimiter() }), undefined, {
+      ...BROWSER,
+      'CF-Connecting-IP': '',
+    })
+    expect(anonymous.status).toBe(429)
+    expect(await anonymous.text()).toContain('<title>Troppe richieste</title>')
     expect(forwarded).toEqual([])
   })
 })
@@ -275,9 +452,16 @@ describe('ogni risposta', () => {
 
   it('una sitemap che non esiste è un 404, senza passare da Nuxt', async () => {
     // Le sitemap sono file creati al build: il modulo, se interpellato, risponderebbe 500
-    for (const method of ['GET', 'POST']) {
-      const response = await call(createEnv(), { method, path: '/__sitemap__/inesistente.xml' })
-      expect(response.status, method).toBe(404)
+    const cases = ['GET', 'POST'].flatMap((method) =>
+      // Anche con le barre doppie, che Cloudflare può unire prima del Worker
+      ['/__sitemap__/inesistente.xml', '//__sitemap__/inesistente.xml'].map((path) => ({
+        method,
+        path,
+      })),
+    )
+    for (const { method, path } of cases) {
+      const response = await call(createEnv(), { method, path })
+      expect(response.status, `${method} ${path}`).toBe(404)
       expect(response.headers.get('Cache-Control')).toBe('no-store')
       expect(response.headers.get('Content-Security-Policy')).toContain("default-src 'self'")
     }

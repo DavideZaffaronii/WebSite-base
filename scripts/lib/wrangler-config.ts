@@ -8,6 +8,7 @@ import {
   canonicalValue,
   findOutdatedExamples,
   findPublishedLeftovers,
+  isLeftover,
 } from './template-values.ts'
 
 export { LOCAL_ENV }
@@ -30,6 +31,12 @@ const BASE_SECRETS = ['ALTCHA_HMAC_KEY', 'LOG_HMAC_KEY']
 const SECRET_LIKE_NAME = /KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL/i
 /** Riservate ai test (TEST_HOOKS, TEST_*_URL): si passano solo da riga di comando */
 const TEST_VAR = /^TEST_/
+/**
+ * L'unica scrittura di un `namespace_id` che non lascia dubbi. Wrangler accetta qualunque testo e lo
+ * passa com'è; come Cloudflare legga `"1e3"`, `"0x3E9"` o `"01001"` non è documentato, e se li leggesse
+ * come 1000 o 1001 il contatore sarebbe quello di un altro progetto senza che nessun confronto lo veda.
+ */
+const PLAIN_INTEGER = /^[1-9]\d*$/
 
 interface ProjectConfig {
   site: Site
@@ -45,7 +52,7 @@ interface ProjectConfig {
 function environmentProblems(
   env: string,
   config: WranglerEnvConfig,
-  { limits, publicVars, projectEnv }: ProjectConfig,
+  { site, limits, publicVars, projectEnv, templates }: ProjectConfig,
 ) {
   const problems: string[] = []
   const vars = Object.keys(config.vars)
@@ -86,20 +93,43 @@ function environmentProblems(
       `ratelimits.BURST_LIMITER deve coincidere con burst in site/limits.ts (${limit} ogni ${periodSeconds} secondi)`,
     )
   }
-  const burstBindings = Object.values(limits.request.endpoints).map((rule) => rule.burstBinding)
+  // Il primo livello non arriva mai sull'account: lì il numero lo legge solo l'emulatore
+  for (const { name, namespace_id } of env === LOCAL_ENV ? [] : config.ratelimits) {
+    if (PLAIN_INTEGER.test(namespace_id)) continue
+    // Un valore di esempio rimasto ha già la sua riga, che dice anche come è scritto
+    if (isLeftover('namespace_id', namespace_id, site.workerName, templates)) continue
+    problems.push(
+      `ratelimits.${name} ha un namespace_id che non è un numero intero positivo scritto con sole cifre (${JSON.stringify(namespace_id)}): niente zeri iniziali, segni, spazi o altre notazioni (docs/DEPLOY.md, passo 2)`,
+    )
+  }
+  const { defaults, endpoints, pages = {} } = limits.request
+  const burstBindings = [defaults, ...Object.values(endpoints)].map((rule) => rule.burstBinding)
   for (const name of new Set(burstBindings)) {
     if (name && !config.ratelimits.some((ratelimit) => ratelimit.name === name)) {
       problems.push(`manca ratelimits.${name}, usato in site/limits.ts`)
     }
   }
-  for (const [endpoint, { readBurst }] of Object.entries(limits.request.endpoints)) {
-    if (!readBurst) continue
-    const found = config.ratelimits.find(({ name }) => name === readBurst.binding)?.simple
-    if (found?.limit !== readBurst.limit || found.period !== readBurst.periodSeconds) {
+  // Letture: quelle degli endpoint, poi quelle dei gruppi di pagine
+  const readBursts = [
+    ...Object.entries(endpoints).map(([endpoint, rule]) => [endpoint, rule.readBurst] as const),
+    ...Object.entries(pages).map(
+      ([group, { readBurst }]) => [`pages.${group}`, readBurst] as const,
+    ),
+  ].flatMap(([owner, readBurst]) => (readBurst ? [{ owner, ...readBurst }] : []))
+  for (const { owner, binding, limit, periodSeconds } of readBursts) {
+    const found = config.ratelimits.find(({ name }) => name === binding)?.simple
+    if (found?.limit !== limit || found.period !== periodSeconds) {
       problems.push(
-        `ratelimits.${readBurst.binding} deve esistere e coincidere con readBurst di ${endpoint} in site/limits.ts (${readBurst.limit} ogni ${readBurst.periodSeconds} secondi)`,
+        `ratelimits.${binding} deve esistere e coincidere con readBurst di ${owner} in site/limits.ts (${limit} ogni ${periodSeconds} secondi)`,
       )
     }
+  }
+  // Un binding rimasto dopo aver tolto la sua regola fa credere che un limite ci sia ancora
+  const used = ['BURST_LIMITER', ...burstBindings, ...readBursts.map(({ binding }) => binding)]
+  for (const { name } of config.ratelimits.filter((ratelimit) => !used.includes(ratelimit.name))) {
+    problems.push(
+      `il binding ${name} di ratelimits non è usato in site/limits.ts: toglilo da ogni ambiente, oppure dichiara la regola che lo usa (burstBinding o readBurst)`,
+    )
   }
   if (!config.durable_objects.bindings.some(({ name }) => name === 'LIMITER')) {
     problems.push('manca il binding Durable Object LIMITER')
@@ -132,17 +162,22 @@ export function findWranglerProblems(
     production: names.production,
     preview: names.preview,
   }
+  /** Senza i `name` che hanno già la loro riga: quale nome serve lo dice quella */
+  const otherValues: Record<string, object> = {}
   const problems = Object.entries(configs).flatMap(([env, config]) => {
     const own = environmentProblems(env, config, project)
     const expected = expectedNames[env]
-    if (expected && config.name !== expected) {
+    const misnamed = expected !== undefined && config.name !== expected
+    if (misnamed) {
       own.unshift(`name è "${config.name}", ma da site/site.ts deve essere "${expected}"`)
     }
+    // Chi rinomina il progetto e dimentica `name` leggerebbe due righe per lo stesso errore
+    otherValues[env] = misnamed ? { ...config, name: undefined } : config
     return own.map((problem) => `${env || 'primo livello (locale)'} → ${problem}`)
   })
 
   problems.push(
-    ...findPublishedLeftovers(configs, site.workerName, templates),
+    ...findPublishedLeftovers(otherValues, site.workerName, templates),
     ...findOutdatedExamples(configs, site.workerName, templates),
   )
 

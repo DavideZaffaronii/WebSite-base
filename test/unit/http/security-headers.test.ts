@@ -166,6 +166,23 @@ describe('intestazioni finali del Worker', () => {
   const html = (headers: Record<string, string> = {}, status = 200) =>
     new Response('x', { status, headers: { 'Content-Type': 'text/html', ...headers } })
 
+  it('nella base sono quelle previste, valore per valore', () => {
+    // I test end-to-end confrontano le risposte con site/security.ts: da soli non si accorgono di
+    // un'intestazione tolta o indebolita lì. Un progetto può cambiarle, sapendo cosa toglie
+    const expected = {
+      'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Permissions-Policy':
+        'accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), ' +
+        'fullscreen=(self), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), ' +
+        'midi=(), payment=(), publickey-credentials-get=(), usb=(), xr-spatial-tracking=()',
+    }
+    const isBase = site.workerName === BASE_WORKER_NAME
+    expect(security.headers).toEqual(isBase ? expected : expect.anything())
+  })
+
   it('le mette su ogni risposta e sostituisce quelle di Nitro negli errori JSON', () => {
     const response = finalizeResponse(
       '/api/x',
@@ -244,7 +261,14 @@ describe('intestazioni finali del Worker', () => {
   it('una pagina resa dal Worker non si conserva, se la route non dice altro', () => {
     const cacheControl = (path: string, response: Response) =>
       finalizeResponse(path, response, 'production').headers.get('Cache-Control')
-    for (const type of ['text/html', 'text/html;charset=utf-8', 'Text/HTML; charset=utf-8']) {
+    const types = [
+      'text/html',
+      'text/html;charset=utf-8',
+      'Text/HTML; charset=utf-8',
+      // XHTML è una pagina anche lei
+      'application/xhtml+xml',
+    ]
+    for (const type of types) {
       expect(cacheControl('/it/account', html({ 'Content-Type': type })), type).toBe('no-store')
     }
     // Anche i redirect: quello di "/" dipende dalla lingua, quello di un accesso da chi è entrato

@@ -154,6 +154,32 @@ function routeMatches(route: string, path: string): boolean {
   return new RegExp(`^${pattern}$`).test(path)
 }
 
+/**
+ * Ciò che in un indirizzo va codificato: lettere accentate, spazi e ogni altro carattere fuori
+ * dall'ASCII. Più `%`, perché Nuxt il percorso di un file `caffè.vue` lo passa già codificato.
+ */
+const NEEDS_ENCODING = /[^\x21-\x7e]|%/
+
+/** Com'era scritto, per dirlo a chi legge: `/it/caff%C3%A8` → `/it/caffè` */
+function readablePath(path: string): string {
+  try {
+    return decodeURI(path)
+  } catch {
+    return path
+  }
+}
+
+/**
+ * Pagine con un indirizzo da codificare, nella forma in cui sono scritte. @nuxtjs/sitemap le elenca
+ * codificate due volte (`/it/caff%25C3%25A8`), cioè con un indirizzo che risponde 404, e la stessa
+ * lettera si può scrivere in più modi (`è`, oppure `e` più l'accento): si usano solo lettere senza
+ * accento, cifre e trattini.
+ */
+export function findEncodedPagePaths(pages: readonly RoutePage[]): string[] {
+  const paths = fullPaths(pages).filter((path) => NEEDS_ENCODING.test(path))
+  return [...new Set(paths.map(readablePath))]
+}
+
 /** Pagine legali dichiarate in `site/site.ts` ma non ancora create. */
 export function findMissingLegalPages(site: Site, pages: readonly RoutePage[]): string[] {
   const routes = fullPaths(pages)

@@ -40,6 +40,7 @@ L'ordine conta: **il deploy si rifiuta di partire se mancano i segreti** (`secre
 - **`namespace_id`** va cambiato in ogni progetto: [come sceglierlo](#scegliere-i-namespace_id).
 - **I nomi dei bucket** vanno cambiati allo stesso modo. Se però il sito è già online con un bucket che `yarn lint` ora rifiuta, il nome nuovo non sposta le immagini: [segui quest'ordine](BASE-COMUNE.md#un-progetto-online-con-un-bucket-della-base).
 - `yarn lint` controlla che `wrangler.jsonc` e `site/` coincidano.
+- **HSTS, da decidere prima di pubblicare.** Dal primo deploy il sito dichiara `Strict-Transport-Security: max-age=31536000; includeSubDomains` (`site/security.ts`): il browser di chi lo visita aprirà per un anno **solo in HTTPS** il nome scritto in `domain` e ogni nome che finisce con quello. Con `www.esempio.it` sono solo i nomi sotto `www`; con `esempio.it` sono **tutti i sottodomini**, anche quelli che con il sito non c'entrano (`intranet.esempio.it`, un vecchio gestionale). Se uno di questi risponde solo in HTTP, togli `; includeSubDomains` dalla regola prima del primo deploy: dopo, un browser che l'ha ricevuta la ricorda, e la correzione arriva solo a chi torna sul sito.
 
 ### Scegliere i `namespace_id`
 
@@ -66,7 +67,7 @@ Prima del primo deploy sostituisci tutti i numeri che trovi nel file, perché ch
    npx wrangler versions view <version_id> --name <worker> --json
    ```
 
-`yarn lint` rifiuta i numeri ripetuti in blocchi diversi dello stesso progetto e, se `workerName` non è più quello della base, i numeri, i bucket e i nomi dei Worker della base in produzione e in anteprima. Lo stesso numero con zeri davanti, spazi, un `+` o `.0` (`"01001"`) conta come quello; le altre scritture no (`"1e3"` non è 1000): usa solo cifre. Il controllo comprende anche numeri, bucket e altri nomi del template da cui è nato il progetto, se il template [li ha dichiarati](BASE-COMUNE.md#un-template-e-i-progetti-che-ne-nascono): questi fermano anche `yarn build`. Nessun controllo può sapere quali usano gli altri progetti. Cambiare un numero dopo il deploy è sicuro: quel contatore riparte da zero.
+`yarn lint` rifiuta i numeri ripetuti in blocchi diversi dello stesso progetto e, se `workerName` non è più quello della base, i numeri, i bucket e i nomi dei Worker della base in produzione e in anteprima. In produzione e in anteprima il numero va scritto **con sole cifre e senza zeri iniziali**: `yarn lint` rifiuta ogni altra scrittura (`"01001"`, `"1e3"`, `"0x3E9"`, spazi, segni), perché Wrangler la passa com'è e come la legga Cloudflare non è documentato. Nei confronti lo stesso numero con zeri davanti, spazi, un `+` o `.0` conta comunque come quello. Il controllo comprende anche numeri, bucket e altri nomi del template da cui è nato il progetto, se il template [li ha dichiarati](BASE-COMUNE.md#un-template-e-i-progetti-che-ne-nascono): questi fermano anche `yarn build`. Nessun controllo può sapere quali usano gli altri progetti. Cambiare un numero dopo il deploy è sicuro: quel contatore riparte da zero.
 
 Dopo aver sostituito i numeri esegui `yarn format`: con un numero più lungo la riga può dover andare a capo, e altrimenti `yarn lint` si ferma sulla formattazione di `wrangler.jsonc`.
 
@@ -151,7 +152,7 @@ Esegue `yarn build` e `wrangler deploy --env production`. Prima controlla che ne
 - `VERCEL_ENV=preview`, oppure `CONTEXT=deploy-preview` o `branch-deploy` insieme a `NETLIFY=true`, fanno credere al build di essere un'anteprima di quei servizi: `robots.txt` vieterebbe tutto il sito ai motori di ricerca;
 - `WRANGLER_CI_OVERRIDE_NAME` pubblica su un Worker con un altro nome, e Wrangler dà solo un avviso. `CLOUDFLARE_API_BASE_URL` (o `CF_API_BASE_URL`), `WRANGLER_API_ENVIRONMENT`, `CLOUDFLARE_COMPLIANCE_REGION`, `CLOUDFLARE_API_HEADERS`, `WRANGLER_AUTH_DOMAIN`, `WRANGLER_AUTH_URL` e `WRANGLER_TOKEN_URL` cambiano il server o le credenziali con cui si pubblica. Fermano la pubblicazione anche se vuote. La prima la imposta da sé Workers Builds, che perciò [non si può usare](#vie-di-pubblicazione-non-supportate).
 
-I file controllati sono quelli che leggono il build e Wrangler: `.env`, `.env.local` e, per l'ambiente su cui pubblichi, `.env.production` e `.env.production.local` (o `.env.preview…`). Lì le variabili dei primi tre punti e dell'ultimo fermano la pubblicazione comunque siano scritte, anche con il valore vuoto: cancella la riga.
+I file controllati sono quelli che leggono il build e Wrangler: `.env`, `.env.local` e, per l'ambiente su cui pubblichi, `.env.production` e `.env.production.local` (o `.env.preview…`). In più `.env.yarn`, se esiste: Yarn ne passa le variabili a ogni comando che avvia, al posto di quelle della shell, quindi per una variabile scritta lì `unset` non basta. In tutti questi file le variabili dei primi tre punti e dell'ultimo fermano la pubblicazione comunque siano scritte, anche con il valore vuoto: cancella la riga.
 
 Restano ammesse le variabili che scelgono l'account: `CLOUDFLARE_ACCOUNT_ID`, che vince su un eventuale `account_id` in `wrangler.jsonc`, `CLOUDFLARE_AUTH_PROFILE` e le credenziali. Con l'account sbagliato non va online nulla: lì il Worker non esiste e non ha i segreti elencati in `secrets.required`, quindi Wrangler si ferma prima di crearlo. `CLOUDFLARE_ENV` non ha effetto, perché `yarn deploy` indica sempre l'ambiente.
 
@@ -183,6 +184,8 @@ npx wrangler tail --env production
 3. Controlla che non sia nello spam e che SPF, DKIM e DMARC risultino superati (Gmail: "Mostra originale").
 4. Invia altre tre volte di seguito: la quarta deve essere rifiutata con l'invito ad aspettare.
 
+La prova consuma i limiti veri: tre invii accettati sono il massimo della giornata per quell'indirizzo email (`contactPerSender`) e tre dei dieci della rete da cui scrivi (`contactPerIp`). Per ripeterla nello stesso giorno aspetta dieci minuti e usa **un altro indirizzo**; con lo stesso il form rifiuta già il primo invio, ed è il comportamento voluto.
+
 Se il form risponde "servizio non disponibile" (`503`), il motivo è nei log:
 
 | Nel log                                   | Causa                                                                                                                                             | Rimedio                                                                                                                                                                                                             |
@@ -210,8 +213,7 @@ Poi:
 
 1. **Dominio senza `www`.** Rules → Create rule → Redirect Rule, modello "Redirect from root to WWW". Se il dominio principale non ha già un record DNS, aggiungine uno con proxy attivo: tipo `AAAA`, nome `@`, valore `100::`.
 2. **Regola di rate limiting**: [ANTI-ABUSO.md](ANTI-ABUSO.md#regola-waf).
-3. **HSTS.** Il sito dichiara `max-age=31536000; includeSubDomains`: per un anno i browser apriranno **solo in HTTPS** anche tutti i sottodomini di quello usato. Se ne esiste uno senza HTTPS, modifica la regola in `site/security.ts` prima di pubblicare.
-4. Verifica le intestazioni su [securityheaders.com](https://securityheaders.com) e che la console del browser non riporti errori.
+3. Verifica le intestazioni su [securityheaders.com](https://securityheaders.com) e che la console del browser non riporti errori.
 
 ## Deploy successivi
 
@@ -232,7 +234,7 @@ yarn deploy
 È un secondo Worker, con risorse proprie: bucket, segreti, contatori e tutto ciò che il blocco `preview` di `wrangler.jsonc` elenca. Serve a mostrare modifiche prima di pubblicarle; le pagine dicono ai motori di ricerca di non indicizzarle.
 
 1. Crea i bucket e le altre risorse del blocco `preview` (passo 4: di norma il nome finisce con `-preview`) e inserisci tutti i [segreti](#6-segreti-di-produzione) con `--env preview`, con valori nuovi.
-2. `yarn deploy --env preview`. Vale lo stesso controllo della produzione: anche l'anteprima è su Internet, invia email vere e raccoglie i dati di chi scrive, quindi servono dati aziendali e pagine legali veri. Un sito ancora con i dati di esempio si mostra in locale, con `yarn preview`.
+2. `yarn deploy --env preview`. Vale lo stesso controllo della produzione: anche l'anteprima è su Internet, invia email vere e raccoglie i dati di chi scrive, quindi servono dati aziendali e pagine legali veri. Un sito ancora con i dati di esempio si mostra in locale: `ALLOW_EXAMPLE_DATA=true yarn build`, poi `yarn preview`.
 3. L'indirizzo è `https://<nome>-preview.<account>.workers.dev`. **Il form funziona solo con un dominio proprio**: indicalo in `previewDomain` (`site/site.ts`) e nelle `routes` del blocco `preview`, perché le richieste da `workers.dev` vengono rifiutate.
 
 Le immagini arrivano comunque da `mediaDomain`, cioè dal bucket delle immagini di produzione. Le email partono davvero: usa un destinatario di prova.

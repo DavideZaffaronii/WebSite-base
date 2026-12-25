@@ -16,6 +16,26 @@ const PERSONAL_DATA = /@|\b(?:\d{1,3}\.){3}\d{1,3}\b|::|(?:\b[0-9a-f]{1,4}:){3}/
 
 export type LogLine = Record<string, unknown>
 
+/** Dati finti che i test e2e inviano: IP, indirizzi email, nomi e valori dei segreti di prova */
+const TEST_DATA =
+  /2001:db8|198\.51\.100|posta\.test|senza-posta|inesistente\.test|Anna|Occulta|valore-finto/g
+
+/**
+ * Il messaggio di prova, "Buongiorno, vorrei un preventivo.", cercato a pezzi di più parole: così si
+ * riconosce anche tagliato. Una parola sola non basta: `preventivo` è anche l'indirizzo di una pagina
+ * o di un endpoint in molti progetti (/it/preventivo, /api/preventivo), e lì compare di diritto, nelle
+ * righe di Wrangler e nello scopo degli eventi. In un indirizzo gli spazi non ci sono.
+ */
+const TEST_MESSAGE = /Buongiorno,|vorrei un|un preventivo/g
+
+/**
+ * Dati dei test e2e finiti nel log di un Worker, compreso ciò che scrive Wrangler. Elenco vuoto se non
+ * ce ne sono. Si restituisce solo ciò che è stato trovato: il log intero finirebbe nel resoconto.
+ */
+export function findTestContent(log: string): string[] {
+  return [...(log.match(TEST_DATA) ?? []), ...(log.match(TEST_MESSAGE) ?? [])]
+}
+
 /**
  * Eventi scritti nel log di un Worker, una riga JSON l'uno, tra i messaggi e i colori di Wrangler.
  * Una riga con un evento illeggibile lancia un errore: saltarla nasconderebbe un problema.

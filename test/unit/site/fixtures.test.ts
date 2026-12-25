@@ -39,6 +39,15 @@ async function mockProject() {
   vi.doMock('../../../site/limits.ts', () => ({
     limits: {
       ...limits,
+      request: {
+        ...limits.request,
+        pages: {
+          account: {
+            paths: ['/account', '/account/**'],
+            readBurst: { binding: 'PAGE_LIMITER', limit: 120, periodSeconds: 60 },
+          },
+        },
+      },
       quotas: {
         ...limits.quotas,
         contactPerSender: { windows: [{ limit: 1, seconds: DAY }] },
@@ -73,6 +82,14 @@ describe.each(['site-example', 'site-variant'] as const)('%s', (name) => {
     await mockProject()
     expect(findConfigProblems(await loadFixture(name))).toEqual([])
   })
+})
+
+it('site-variant aggiunge il suo gruppo di pagine a quelli del progetto, senza toglierli', async () => {
+  vi.resetModules()
+  await mockProject()
+  const { limits } = await loadFixture('site-variant')
+  const groups = Object.keys((limits as LimitsInput).request.pages ?? {})
+  expect(groups).toEqual(['account', expect.stringContaining('e2e-fixture')])
 })
 
 it('site-variant aggiunge il suo servizio a quelli del progetto, senza toglierli', async () => {

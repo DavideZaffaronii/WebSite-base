@@ -5,7 +5,13 @@
 import { fileURLToPath } from 'node:url'
 import { addServerHandler, defineNuxtModule, extendPages, extendRouteRules } from '@nuxt/kit'
 import { site } from './site.ts'
-import { FIXTURE_CACHE, FIXTURE_CACHED, FIXTURE_FAULT, FIXTURE_PAGES } from './names.ts'
+import {
+  FIXTURE_CACHE,
+  FIXTURE_CACHED,
+  FIXTURE_FAULT,
+  FIXTURE_LIMITED,
+  FIXTURE_PAGES,
+} from './names.ts'
 
 const PAGES = [
   // Fuori dalla sitemap: pages.spec.ts le apre tutte, e in un sito tutto statico il browser non può
@@ -19,6 +25,9 @@ const PAGES = [
     file: 'InjectedPage',
     rules: { prerender: true, robots: false },
   },
+  // Con un limite sulle letture, nei due modi in cui il Worker rende una pagina
+  { path: FIXTURE_LIMITED.page, file: 'SpaPage', rules: { robots: false } },
+  { path: FIXTURE_LIMITED.spa, file: 'SpaPage', rules: { ssr: false, robots: false } },
 ]
 
 const component = (name: string) =>
@@ -55,7 +64,11 @@ export default defineNuxtModule({
       route: FIXTURE_CACHE.file,
       handler: fileURLToPath(new URL('./text-file.ts', import.meta.url)),
     })
-    for (const route of [FIXTURE_CACHE.workerPage, FIXTURE_CACHE.workerMoved]) {
+    for (const route of [
+      FIXTURE_CACHE.workerPage,
+      FIXTURE_CACHE.workerMoved,
+      FIXTURE_LIMITED.worker,
+    ]) {
       addServerHandler({
         route,
         handler: fileURLToPath(new URL('./worker-page.ts', import.meta.url)),

@@ -91,31 +91,45 @@ function findValues(node: unknown, keys: readonly string[], path: string[] = [])
   })
 }
 
-/** Valori della base o di un template rimasti in un progetto che ha un altro nome. */
-export function findLeftovers(
-  config: object,
-  workerName: string,
-  templates: Templates = [],
-): string[] {
-  const origins = [
+/** Da chi un progetto con questo nome ha ereditato valori da cambiare: la base e i template, mai lui stesso. */
+function inheritedExamples(workerName: string, templates: Templates) {
+  const origins: { label: string; workerName: string; examples: Record<string, string[]> }[] = [
     { label: 'della base', workerName: BASE_WORKER_NAME, examples: BASE_VALUES },
     ...templates.map((template) => ({
       label: `del template "${template.workerName}"`,
       ...template,
     })),
   ]
-  return origins
-    .filter((origin) => origin.workerName !== workerName)
-    .flatMap(({ label, examples }) =>
-      Object.entries(examples).flatMap(([field, values]) =>
-        findValues(config, [field])
-          .filter(({ value }) => includesValue(field, values, value))
-          .map(
-            ({ key, value, place }) =>
-              `${place} ha ancora il ${key} ${label} (${describeValue(key, value)}): scegline uno che nessun altro progetto dell'account usa (docs/DEPLOY.md, passo 2)`,
-          ),
-      ),
-    )
+  return origins.filter((origin) => origin.workerName !== workerName)
+}
+
+/** Se `findLeftovers` segnala già questo valore: chi fa un altro controllo sullo stesso può tacere. */
+export const isLeftover = (
+  key: string,
+  value: string,
+  workerName: string,
+  templates: Templates = [],
+): boolean =>
+  inheritedExamples(workerName, templates).some(({ examples }) =>
+    includesValue(key, examples[key] ?? [], value),
+  )
+
+/** Valori della base o di un template rimasti in un progetto che ha un altro nome. */
+export function findLeftovers(
+  config: object,
+  workerName: string,
+  templates: Templates = [],
+): string[] {
+  return inheritedExamples(workerName, templates).flatMap(({ label, examples }) =>
+    Object.entries(examples).flatMap(([field, values]) =>
+      findValues(config, [field])
+        .filter(({ value }) => includesValue(field, values, value))
+        .map(
+          ({ key, value, place }) =>
+            `${place} ha ancora il ${key} ${label} (${describeValue(key, value)}): scegline uno che nessun altro progetto dell'account usa (docs/DEPLOY.md, passo 2)`,
+        ),
+    ),
+  )
 }
 
 /** I valori rimasti in ogni ambiente che si pubblica. */

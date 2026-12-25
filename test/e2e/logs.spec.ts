@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { logEvents } from '../../site/log-events.ts'
 import type { ProvokedServerError } from '../../scripts/lib/e2e-setup.ts'
 import { FIXTURE_FAULT } from '../fixtures/site-variant/names.ts'
-import { findLogLineProblems, parseLogLines } from '../helpers/log-lines.ts'
+import { findLogLineProblems, findTestContent, parseLogLines } from '../helpers/log-lines.ts'
 import { projectSetup } from './project-setup.ts'
 
 const WORKERS = ['main', 'variant', 'production'] as const
@@ -13,14 +13,8 @@ const BASE_PURPOSES = ['contact', 'challenge', 'consent']
 
 test('nei log dei Worker non ci sono IP, email né contenuti', () => {
   for (const name of WORKERS) {
-    const log = readLog(name)
-    expect(log).not.toMatch(/2001:db8|198\.51\.100|posta\.test|senza-posta|inesistente\.test/)
-    // Nomi e valori finti dei test: da nessuna parte
-    expect(log).not.toMatch(/Anna|Occulta|valore-finto/)
-    // Una parola del messaggio di prova, che un progetto può avere nell'indirizzo di una pagina
-    // (/it/preventivo): solo per questa non conta il percorso visitato, che scrive Wrangler
-    const withoutPaths = log.replace(/(\[wrangler:info\] [A-Z]+ )\/[^\s?]*/g, '$1')
-    expect(withoutPaths).not.toMatch(/preventivo/)
+    // IP, indirizzi, nomi, valori finti e messaggio dei test: da nessuna parte
+    expect(findTestContent(readLog(name)), name).toEqual([])
   }
   const events = parseLogLines(readLog('main'))
   const reasons = new Set(events.map(({ reason }) => reason))
