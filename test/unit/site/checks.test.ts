@@ -192,6 +192,34 @@ describe('findConfigProblems', () => {
     expect(findConfigProblems({ ...config, limits })[0]).toContain('24 ore')
   })
 
+  it('segnala un tetto di classe oltre quello globale e una soglia di spam non oltre maxLinks', () => {
+    const { email, content } = config.limits
+    const limits = {
+      ...config.limits,
+      email: { ...email, ceilings: { ...email.ceilings, notification: email.dailyCap + 1 } },
+      content: { ...content, spamLinks: content.maxLinks },
+    }
+    expect(findConfigProblems({ ...config, limits })).toEqual([
+      expect.stringContaining('email.ceilings.notification'),
+      expect.stringContaining('content.spamLinks'),
+    ])
+  })
+
+  it('un endpoint esentato dal controllo dell’origine deve dire perché', () => {
+    const exempt = (reason: string) => {
+      const webhook = { contentTypes: ['application/json' as const], maxBodyBytes: 1024 }
+      const { request } = config.limits
+      const endpoints = {
+        ...request.endpoints,
+        '/api/webhook': { ...webhook, origin: { exempt: true as const, reason } },
+      }
+      const limits = { ...config.limits, request: { ...request, endpoints } }
+      return findConfigProblems({ ...config, limits })
+    }
+    expect(exempt('chiamato dal provider, firmato con un segreto')).toEqual([])
+    expect(exempt('ok')).toEqual([expect.stringContaining('/api/webhook')])
+  })
+
   it('segnala una challenge che scadrebbe durante l’attesa minima del form', () => {
     const limits = {
       ...config.limits,

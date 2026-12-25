@@ -315,6 +315,15 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     }
   })
 
+  it('segnala il bucket delle immagini fuori dalla UE', () => {
+    const problems = problemsAfter((all) => {
+      for (const bucket of all.production!.r2_buckets) {
+        delete (bucket as { jurisdiction?: string }).jurisdiction
+      }
+    })
+    expect(problems).toContain('MEDIA deve esistere con "jurisdiction": "eu"')
+  })
+
   it('segnala bucket e contatori condivisi tra ambienti', () => {
     const problems = problemsAfter((all) => {
       all.preview!.r2_buckets = structuredClone(all.production!.r2_buckets)
