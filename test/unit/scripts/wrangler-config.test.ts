@@ -148,7 +148,7 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     const problems = problemsAfter(
       (all) => {
         const limiter = { name: 'PROVA_LIMITER', simple: { limit: 200, period: 60 as const } }
-        all.production!.ratelimits.push({ ...limiter, namespace_id: 'prova-raffiche' })
+        all.production!.ratelimits.push({ ...limiter, namespace_id: '577215664' })
       },
       {},
       { ...limits, request },
@@ -187,7 +187,7 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
         (all) => {
           for (const [env, limit] of Object.entries(values)) {
             const simple = { limit, period: 60 as const }
-            const namespace_id = `prova-letture-${env}`
+            const namespace_id = `57721566${env.length}`
             all[env]!.ratelimits.push({ name: 'PROVA_LETTURE', simple, namespace_id })
           }
         },
@@ -299,6 +299,43 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     expect(problems).toContain('271828182')
   })
 
+  describe('un namespace_id che non è scritto in sole cifre', () => {
+    const written = (env: string, namespace_id: string, workerName?: string) =>
+      problemsAfter(
+        (all) => {
+          all[env] ??= structuredClone(all.preview!)
+          all[env].ratelimits[0]!.namespace_id = namespace_id
+        },
+        workerName ? { workerName } : {},
+      )
+    const message = (env: string, namespace_id: string) =>
+      `${env} → ratelimits.BURST_LIMITER ha un namespace_id che non è un numero intero positivo scritto con sole cifre (${JSON.stringify(namespace_id)}): niente zeri iniziali, segni, spazi o altre notazioni (docs/DEPLOY.md, passo 2)`
+
+    // Wrangler le accetta tutte così come sono, e come le legga Cloudflare non è documentato
+    it.each([
+      ...['1e3', '0x3E9', '04815', ' 4815', '4815 ', '+4815', '4815.0', '-5', '0', '', 'abc'],
+      ...['4_815', '٤٨١٥', '４８１５', '4815\n'],
+    ])('%j è rifiutato in produzione e in anteprima', (namespace_id) => {
+      for (const env of ['production', 'preview']) {
+        expect(written(env, namespace_id).split('\n')).toEqual([message(env, namespace_id)])
+      }
+    })
+
+    it.each(['1', '481516234', '9007199254740993'])('%j è ammesso', (namespace_id) => {
+      expect(written('production', namespace_id)).toBe('')
+    })
+
+    it('vale anche nella base e in un ambiente aggiunto dal progetto, non nel blocco locale', () => {
+      // Nella base 1001 è il suo numero: resta da dire solo come è scritto
+      expect(written('production', '01001', BASE_WORKER_NAME)).toContain(
+        message('production', '01001'),
+      )
+      expect(written('collaudo', '0x3E9')).toContain(message('collaudo', '0x3E9'))
+      // Il primo livello non arriva mai sull'account
+      expect(written('', '0x3E9')).toBe('')
+    })
+  })
+
   it('segnala i namespace_id della base rimasti in un progetto che ha cambiato nome', () => {
     const problems = (workerName: string, env: string, namespace_id: string) =>
       problemsAfter(
@@ -325,9 +362,12 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
       'ratelimits.PROVA_LIMITE',
     )
     // Lo stesso numero scritto in un altro modo
-    expect(problems('nuovo-nome', 'production', '01001')).toContain(
+    const rewritten = problems('nuovo-nome', 'production', '01001')
+    expect(rewritten).toContain(
       'production → ratelimits.PROVA_LIMITE ha ancora il namespace_id della base ("01001", cioè 1001)',
     )
+    // Quella riga dice già come è scritto: una seconda sul formato ripeterebbe lo stesso errore
+    expect(rewritten).not.toContain('PROVA_LIMITE ha un namespace_id che non è')
   })
 })
 
@@ -493,14 +533,26 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
       )
     })
 
-    it.each([
-      ...['6626016310', '66260163', '1662601631', '-662601631', '662601631.5', '662601631.01'],
-      ...['6626 01631', '662601631a', '0', ''],
-      // Per un programma sono lo stesso numero, ma come li legga Cloudflare non si sa: docs/DEPLOY.md dice
-      // di usare solo cifre
-      ...['6.62601631e8', '662601631e0', '0x277E7F9F', '662_601_631', '６６２６０１６３１'],
-    ])('%j è un altro valore', (written) => {
+    it.each(['6626016310', '66260163', '1662601631'])('%j è un altro valore', (written) => {
       expect(leftovers(written)).toBe('')
+    })
+
+    it.each([
+      ...['-662601631', '662601631.5', '662601631.01', '6626 01631', '662601631a', '0', ''],
+      // Per un programma sono lo stesso numero, ma come li legga Cloudflare non si sa
+      ...['6.62601631e8', '662601631e0', '0x277E7F9F', '662_601_631', '６６２６０１６３１'],
+    ])('%j non è il valore di esempio: è rifiutato solo per come è scritto', (written) => {
+      expect(leftovers(written).split('\n')).toEqual([
+        expect.stringContaining(
+          'production → ratelimits.BURST_LIMITER ha un namespace_id che non è',
+        ),
+      ])
+    })
+
+    it('per un valore di esempio scritto in un altro modo basta la sua riga', () => {
+      expect(leftovers('0662601631').split('\n')).toEqual([
+        expect.stringContaining('ha ancora il namespace_id del template'),
+      ])
     })
 
     it('numeri grandi e vicini restano diversi', () => {

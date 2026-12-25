@@ -8,6 +8,7 @@ import {
   canonicalValue,
   findOutdatedExamples,
   findPublishedLeftovers,
+  isLeftover,
 } from './template-values.ts'
 
 export { LOCAL_ENV }
@@ -30,6 +31,12 @@ const BASE_SECRETS = ['ALTCHA_HMAC_KEY', 'LOG_HMAC_KEY']
 const SECRET_LIKE_NAME = /KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL/i
 /** Riservate ai test (TEST_HOOKS, TEST_*_URL): si passano solo da riga di comando */
 const TEST_VAR = /^TEST_/
+/**
+ * L'unica scrittura di un `namespace_id` che non lascia dubbi. Wrangler accetta qualunque testo e lo
+ * passa com'è; come Cloudflare legga `"1e3"`, `"0x3E9"` o `"01001"` non è documentato, e se li leggesse
+ * come 1000 o 1001 il contatore sarebbe quello di un altro progetto senza che nessun confronto lo veda.
+ */
+const PLAIN_INTEGER = /^[1-9]\d*$/
 
 interface ProjectConfig {
   site: Site
@@ -45,7 +52,7 @@ interface ProjectConfig {
 function environmentProblems(
   env: string,
   config: WranglerEnvConfig,
-  { limits, publicVars, projectEnv }: ProjectConfig,
+  { site, limits, publicVars, projectEnv, templates }: ProjectConfig,
 ) {
   const problems: string[] = []
   const vars = Object.keys(config.vars)
@@ -84,6 +91,15 @@ function environmentProblems(
   if (burst?.simple.limit !== limit || burst.simple.period !== periodSeconds) {
     problems.push(
       `ratelimits.BURST_LIMITER deve coincidere con burst in site/limits.ts (${limit} ogni ${periodSeconds} secondi)`,
+    )
+  }
+  // Il primo livello non arriva mai sull'account: lì il numero lo legge solo l'emulatore
+  for (const { name, namespace_id } of env === LOCAL_ENV ? [] : config.ratelimits) {
+    if (PLAIN_INTEGER.test(namespace_id)) continue
+    // Un valore di esempio rimasto ha già la sua riga, che dice anche come è scritto
+    if (isLeftover('namespace_id', namespace_id, site.workerName, templates)) continue
+    problems.push(
+      `ratelimits.${name} ha un namespace_id che non è un numero intero positivo scritto con sole cifre (${JSON.stringify(namespace_id)}): niente zeri iniziali, segni, spazi o altre notazioni (docs/DEPLOY.md, passo 2)`,
     )
   }
   const { defaults, endpoints } = limits.request
