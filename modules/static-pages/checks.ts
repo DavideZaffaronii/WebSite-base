@@ -155,6 +155,16 @@ function assertRedirect(
   if (to.includes('\\')) {
     fail(`${target} contiene una barra rovesciata, che i browser leggono come "/"`)
   }
+  // Scritti anche come `%2e`. Cloudflare li risolve quando legge la riga, prima di usarla: la parte
+  // fissa controllata qui sotto sparirebbe, e la regola varrebbe per un indirizzo diverso da quello scritto
+  for (const address of [from, to]) {
+    const parts = address.split(/[?#]/, 1)[0]!.split('/')
+    if (parts.some((part) => /^(?:\.|%2e){1,2}$/i.test(part))) {
+      fail(
+        `${JSON.stringify(address)} contiene "." o "..", che Cloudflare risolve: "/it/../:splat" diventa "/:splat". Scrivi l'indirizzo per intero`,
+      )
+    }
+  }
   if (to.startsWith('/')) {
     const first = to.slice(1).split(/[/?#]/, 1)[0]!
     if (to.startsWith('//') || /[:*]/.test(first)) {

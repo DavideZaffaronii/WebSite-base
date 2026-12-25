@@ -132,6 +132,7 @@ Il build controlla i redirect di tutte e due le fonti e si ferma se uno è scrit
 
 - la destinazione inizia con `/` seguita da una parte fissa (`/it/notizie/:splat`), oppure con `https://` e un dominio scritto per intero (`https://shop.example/:splat`);
 - sono rifiutati `/:splat`, `/**`, `//altro.example`, `https://:splat`, `https://shop.example:splat` e le barre rovesciate: con `/vecchio/* /:splat` l'indirizzo `/vecchio//altro.example` porterebbe a `//altro.example`, cioè a un altro sito, con il dominio del cliente nel link;
+- sono rifiutati anche `.` e `..` in qualsiasi punto di un indirizzo, pure scritti `%2e`: Cloudflare li risolve quando legge la riga, e `/it/../:splat` diventerebbe `/:splat`;
 - lo stato è `301`, `302`, `303`, `307` o `308`. In `public/_redirects` si può omettere (vale `302`) o scrivere `200`, che mostra un'altra pagina del sito senza cambiare indirizzo.
 
 Un redirect verso un altro sito con il dominio scritto per intero è accettato: lo decide chi scrive la regola, non chi visita. Il controllo è nel build: usa sempre `yarn deploy`, perché dopo un build fallito in `.output/` resta il file non controllato.

@@ -139,6 +139,9 @@ describe('_redirects', () => {
     ['/a', to('http://altro.example/', 301), 'https://'],
     ['/a', to('javascript:alert(1)', 301), 'https://'],
     ['/a', to('it/pagina', 301), 'https://'],
+    // Cloudflare risolve `.` e `..` prima di usare la destinazione: resterebbe `/:splat`
+    ['/vai/**', to('/it/../**', 301), '".."'],
+    ['/vai/**', to('/./**', 301), '".."'],
   ])(
     'rifiuta %j → %j: la destinazione non è fissa o non è un indirizzo (%s)',
     (from, rule, reason) => {
@@ -160,6 +163,14 @@ describe('_redirects', () => {
     ['/a http://altro.example/ 301', 'https://'],
     ['/a javascript:alert(1)', 'https://'],
     ['/a it/pagina 301', 'https://'],
+    // `/it/../:splat` per Cloudflare è `/:splat`: `/old//altro.example` porterebbe a `//altro.example`
+    ['/old/* /it/../:splat 301', '".."'],
+    ['/old/* /./:splat 301', '".."'],
+    ['/old/* /it/%2e%2E/:splat 301', '".."'],
+    ['/old/* /it/.%2e/:splat 301', '".."'],
+    ['/old/* https://shop.example/a/../:splat 301', '".."'],
+    // La regola varrebbe per `/b`, non per l'indirizzo scritto
+    ['/a/../b /it 301', '".."'],
     // Cloudflare salta una riga che non capisce e avvisa soltanto: il redirect non esisterebbe
     ['/a /it 404', 'stato 404'],
     ['/a /it permanent', 'stato permanent'],
