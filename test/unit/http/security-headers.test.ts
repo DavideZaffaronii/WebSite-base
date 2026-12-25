@@ -29,6 +29,28 @@ describe('CSP', () => {
     expect(['style-src-attr']).toEqual(isBase ? inline : expect.arrayContaining(inline))
   })
 
+  it('nella base è quella prevista, fonte per fonte', () => {
+    // Un progetto può aggiungere fonti e direttive. Nella base un'aggiunta arriva a tutti i progetti: va
+    // decisa, e scritta anche qui
+    const expected = {
+      'default-src': ["'self'"],
+      'script-src': ["'self'"],
+      'script-src-attr': ["'none'"],
+      'style-src': ["'self'"],
+      'style-src-attr': ["'unsafe-inline'"],
+      'img-src': ["'self'", 'data:'],
+      'font-src': ["'self'"],
+      'connect-src': ["'self'"],
+      'worker-src': ["'self'"],
+      'object-src': ["'none'"],
+      'base-uri': ["'self'"],
+      'form-action': ["'self'"],
+      'frame-ancestors': ["'none'"],
+    }
+    const isBase = site.workerName === BASE_WORKER_NAME
+    expect(security.csp).toEqual(isBase ? expected : expect.anything())
+  })
+
   it('si estende con i servizi attivi e il dominio delle immagini', () => {
     // Valori fissi: in site/security.ts un progetto può avere altre fonti e altre direttive
     const csp = {
