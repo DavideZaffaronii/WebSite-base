@@ -142,6 +142,7 @@ Il build controlla i redirect di tutte e due le fonti e si ferma se uno è scrit
 - l'indirizzo di partenza è un percorso, senza `?` e `#`: Cloudflare guarda solo quello, e la regola varrebbe con qualsiasi parametro;
 - ogni parte variabile (`*`, `:nome`) compare una volta sola nell'indirizzo di partenza, e la destinazione usa solo quelle che lì sono definite (`:splat` per `*`): altrimenti Cloudflare scarta la regola senza avvisare, o lascia `:splat` scritto così nell'indirizzo di arrivo;
 - la destinazione non finisce con `/index` o `/index.html`: si scrive l'indirizzo della pagina (`/it`);
+- la destinazione non è un indirizzo che la stessa regola manda altrove (`/blog/* /blog/archivio/:splat`): Cloudflare esegue i redirect prima di cercare il file, e il browser girerebbe in tondo;
 - in `public/_redirects` ogni indirizzo di partenza sta in una riga sola: Cloudflare userebbe la prima e salterebbe le altre;
 - lo stato è `301`, `302`, `303`, `307` o `308`. In `public/_redirects` si può omettere (vale `302`) o scrivere `200`, che mostra un'altra pagina del sito senza cambiare indirizzo.
 

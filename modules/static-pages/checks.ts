@@ -249,6 +249,18 @@ function assertLine(origin: string, from: string, to: string, status: string | u
       `${target} finisce con "/index" o "/index.html": Cloudflare lo riporta all'indirizzo senza, e in alcuni casi scarta la regola. Scrivi l'indirizzo della pagina, per esempio "/it"`,
     )
   }
+  // Cloudflare esegue i redirect prima di cercare il file. Con lo stato 200 mostra la pagina e basta
+  if (status === '200') return
+  const pattern = from
+    .split(new RegExp(`(${VARIABLE.source})`))
+    .map((part, index) => (index % 2 === 0 ? escapeRegExp(part) : part === '*' ? '.*' : '[^/]+'))
+    .join('')
+  const reached = to.split(/[?#]/, 1)[0]!.replace(/:[A-Za-z]\w*/g, 'x')
+  if (new RegExp(`^${pattern}$`).test(reached)) {
+    fail(
+      `${target} è un indirizzo che la stessa regola manda altrove: il browser girerebbe in tondo`,
+    )
+  }
 }
 
 /**

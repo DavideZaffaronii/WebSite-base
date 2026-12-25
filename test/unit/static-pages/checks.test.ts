@@ -309,6 +309,39 @@ describe('_redirects', () => {
     ])
   })
 
+  // Cloudflare esegue i redirect prima di cercare il file: il browser girerebbe in tondo
+  it.each([
+    '/stessa /stessa 301',
+    '/blog/* /blog/archivio/:splat 301',
+    '/* /it/:splat 301',
+    '/a/* /a/ 302',
+    '/p/:id /p/:id-nuovo',
+  ])('rifiuta %j: porta a un indirizzo che la stessa riga manda altrove', (line) => {
+    expect(() => mergeRedirects(`${line}\n`, {})).toThrow('in tondo')
+  })
+
+  it.each([
+    ['/blog/**', to('/blog/archivio/**', 301)],
+    ['/**', to('/it/**', 301)],
+    // La riga per `/a/` porterebbe a `/a/`
+    ['/a', to('/a/', 301)],
+  ])('rifiuta %j → %j: porta a un indirizzo che la stessa regola manda altrove', (from, rule) => {
+    expect(() => mergeRedirects('', { [from]: rule })).toThrow('in tondo')
+  })
+
+  it('accetta una destinazione vicina, che la stessa riga non manda altrove', () => {
+    const lines = [
+      '/blog/* /blog 301',
+      '/a/ /a 301',
+      // Con lo stato 200 Cloudflare mostra la pagina e si ferma lì
+      '/riscritta/* /riscritta/pagina 200',
+      '/shop/* https://shop.example/shop/:splat 301',
+    ]
+    expect(mergeRedirects(`${lines.join('\n')}\n`, {})).toBe(
+      ['/a/ /a 301', ...lines.filter((line) => line.includes('*'))].join('\n') + '\n',
+    )
+  })
+
   it('rifiuta due righe per lo stesso indirizzo: Cloudflare userebbe solo la prima', () => {
     expect(() => mergeRedirects('/a /it 301\n/b /it 301\n/a /en 301\n', {})).toThrow(
       'riga "/a /en 301": "/a" è già in un\'altra riga',
