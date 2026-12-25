@@ -377,28 +377,79 @@ describe('valori di esempio della base rimasti in un progetto', () => {
     bucket_name: (config: Configs[string], value: string) =>
       (config.r2_buckets[0]!.bucket_name = value),
   }
-  const places = { name: 'il blocco', bucket_name: 'r2_buckets.MEDIA' }
+  const places = { bucket_name: 'r2_buckets.MEDIA' }
   const problems = (key: keyof typeof set, env: string, value: string, workerName?: string) =>
     problemsAfter((all) => set[key](all[env]!, value), workerName ? { workerName } : {})
 
-  it.each([
-    // Due siti sullo stesso bucket si cancellano le immagini a vicenda con `yarn media:sync --prune`
-    ...(['web-base-media', 'web-base-media-preview', 'web-base-media-local'] as const).map(
-      (value) => ['bucket_name', value] as const,
-    ),
-    // Con lo stesso nome il deploy sostituisce il Worker dell'altro
-    ...(['web-base', 'web-base-preview', 'web-base-local'] as const).map(
-      (value) => ['name', value] as const,
-    ),
-  ])('%s "%s" è rifiutato in ogni ambiente che si pubblica', (key, value) => {
-    const message = (env: string) =>
-      `${env} → ${places[key]} ha ancora il ${key} della base (${value}): `
-    for (const env of ['production', 'preview']) {
-      expect(problems(key, env, value)).toContain(message(env))
-      expect(problems(key, env, value, 'web-base')).not.toContain('della base')
-    }
-    // Il blocco locale non arriva mai sull'account
-    expect(problems(key, '', value)).not.toContain('della base')
+  // Due siti sullo stesso bucket si cancellano le immagini a vicenda con `yarn media:sync --prune`
+  it.each(['web-base-media', 'web-base-media-preview', 'web-base-media-local'])(
+    'bucket_name "%s" è rifiutato in ogni ambiente che si pubblica',
+    (value) => {
+      const key = 'bucket_name'
+      const message = (env: string) =>
+        `${env} → ${places[key]} ha ancora il ${key} della base (${value}): `
+      for (const env of ['production', 'preview']) {
+        expect(problems(key, env, value)).toContain(message(env))
+        expect(problems(key, env, value, 'web-base')).not.toContain('della base')
+      }
+      // Il blocco locale non arriva mai sull'account
+      expect(problems(key, '', value)).not.toContain('della base')
+    },
+  )
+
+  describe('il nome del Worker', () => {
+    const BASE_NAMES = ['web-base', 'web-base-preview', 'web-base-local']
+    const expected = { production: site.workerName, preview: `${site.workerName}-preview` }
+    const wrongName = (env: string, name: string, right: string) =>
+      `${env} → name è "${name}", ma da site/site.ts deve essere "${right}"`
+
+    // Con lo stesso nome il deploy sostituisce il Worker dell'altro. La riga dice già quale nome serve:
+    // quella sul valore della base rimasto sarebbe lo stesso errore detto due volte
+    it.each(BASE_NAMES)('"%s" in produzione o in anteprima ha una riga sola', (value) => {
+      for (const [env, right] of Object.entries(expected)) {
+        expect(problems('name', env, value).split('\n')).toEqual([wrongName(env, value, right)])
+      }
+    })
+
+    it('chi rinomina il progetto e dimentica i tre name vede una riga per blocco', () => {
+      const forgotten = problemsAfter((all) => {
+        all['']!.name = 'web-base-local'
+        all.production!.name = 'web-base'
+        all.preview!.name = 'web-base-preview'
+      })
+      expect(forgotten.split('\n')).toEqual([
+        wrongName('primo livello (locale)', 'web-base-local', `${site.workerName}-local`),
+        wrongName('production', 'web-base', expected.production),
+        wrongName('preview', 'web-base-preview', expected.preview),
+      ])
+    })
+
+    it.each(BASE_NAMES)(
+      '"%s" resta rifiutato come valore della base dove nessun nome è atteso',
+      (value) => {
+        // Un ambiente aggiunto dal progetto: site/site.ts non dice come deve chiamarsi
+        const added = problemsAfter((all) => {
+          all.collaudo = { ...structuredClone(all.preview!), name: value }
+        })
+        expect(added.split('\n')).toContainEqual(
+          expect.stringContaining(`collaudo → il blocco ha ancora il name della base (${value}): `),
+        )
+        expect(added).not.toContain('collaudo → name è')
+      },
+    )
+
+    it('gli altri valori della base nello stesso blocco restano segnalati', () => {
+      const both = problemsAfter((all) => {
+        all.production!.name = 'web-base'
+        all.production!.r2_buckets[0]!.bucket_name = 'web-base-media'
+      })
+      expect(both.split('\n')).toEqual([
+        wrongName('production', 'web-base', expected.production),
+        expect.stringContaining(
+          'production → r2_buckets.MEDIA ha ancora il bucket_name della base',
+        ),
+      ])
+    })
   })
 
   it('un nome che gli somiglia è un altro nome', () => {
@@ -616,17 +667,28 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
   it('un valore di primo livello, come il nome del Worker, sta nel blocco', () => {
     const list = [{ workerName: NAME, examples: { ...examples, name: [NAME, `${NAME}-preview`] } }]
     expect(check(NAME, { list })).toBe('')
+    // In un ambiente aggiunto dal progetto, di cui site/site.ts non dice il nome
     const problems = check('sito-nuovo', {
+      list,
+      change: (all) => {
+        all.collaudo = { ...structuredClone(all.preview!), name: NAME }
+      },
+    })
+    expect(problems.split('\n')).toContainEqual(
+      expect.stringContaining(
+        `collaudo → il blocco ha ancora il name del template "${NAME}" (${NAME}): `,
+      ),
+    )
+    // In produzione il nome atteso si sa: basta quella riga
+    const forgotten = check('sito-nuovo', {
       list,
       change: (all) => {
         all.production!.name = NAME
       },
     })
-    expect(problems.split('\n')).toContainEqual(
-      expect.stringContaining(
-        `production → il blocco ha ancora il name del template "${NAME}" (${NAME}): `,
-      ),
-    )
+    expect(forgotten.split('\n').filter((problem) => problem.includes(' name '))).toEqual([
+      `production → name è "${NAME}", ma da site/site.ts deve essere "sito-nuovo"`,
+    ])
   })
 
   // Un elenco rimasto indietro non protegge più nessuno, e nessuno se ne accorgerebbe

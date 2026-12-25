@@ -157,17 +157,22 @@ export function findWranglerProblems(
     production: names.production,
     preview: names.preview,
   }
+  /** Senza i `name` che hanno già la loro riga: quale nome serve lo dice quella */
+  const otherValues: Record<string, object> = {}
   const problems = Object.entries(configs).flatMap(([env, config]) => {
     const own = environmentProblems(env, config, project)
     const expected = expectedNames[env]
-    if (expected && config.name !== expected) {
+    const misnamed = expected !== undefined && config.name !== expected
+    if (misnamed) {
       own.unshift(`name è "${config.name}", ma da site/site.ts deve essere "${expected}"`)
     }
+    // Chi rinomina il progetto e dimentica `name` leggerebbe due righe per lo stesso errore
+    otherValues[env] = misnamed ? { ...config, name: undefined } : config
     return own.map((problem) => `${env || 'primo livello (locale)'} → ${problem}`)
   })
 
   problems.push(
-    ...findPublishedLeftovers(configs, site.workerName, templates),
+    ...findPublishedLeftovers(otherValues, site.workerName, templates),
     ...findOutdatedExamples(configs, site.workerName, templates),
   )
 
