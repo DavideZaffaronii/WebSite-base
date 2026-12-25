@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, rmSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { listEnvironments } from '../../../scripts/lib/read-wrangler.ts'
 import { EXAMPLE_TEMPLATE } from '../../fixtures/site-example/template.ts'
 
 /** Esegue il vero `nuxt build`, in cartelle separate per non toccare quelle normali. */
@@ -35,8 +36,11 @@ describe('yarn build senza ALLOW_EXAMPLE_DATA', () => {
     expect(output).toContain('Build bloccato')
     expect(output).toContain('dati di esempio')
     expect(output).toContain('/it/prova-privacy (privacy)')
-    // `yarn deploy` esegue il build e non `yarn lint`: i valori di un template devono fermare anche lui
-    for (const env of ['production', 'preview']) {
+    // `yarn deploy` esegue il build e non `yarn lint`: i valori di un template devono fermare anche lui, in
+    // ogni ambiente. Quali sono lo dice wrangler.jsonc: un progetto può averne altri, o togliere l'anteprima
+    const environments = listEnvironments()
+    expect(environments).toContain('production')
+    for (const env of environments) {
       expect(output).toMatch(
         new RegExp(
           `${env} → ratelimits\\.\\w+ ha ancora il namespace_id del template "${EXAMPLE_TEMPLATE}"`,

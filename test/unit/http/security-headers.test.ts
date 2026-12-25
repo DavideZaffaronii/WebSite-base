@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { BASE_WORKER_NAME } from '../../../scripts/lib/template-values.ts'
 import { resolveAppEnv } from '../../../server/utils/app-env.ts'
 import { describeError } from '../../../server/utils/http/describe-error.ts'
 import { hashPageScripts } from '../../../server/utils/http/page-scripts.ts'
@@ -9,19 +10,55 @@ import {
   serializeCsp,
 } from '../../../shared/security/csp.ts'
 import { security } from '../../../site/security.ts'
+import { site } from '../../../site/site.ts'
 
 describe('CSP', () => {
   it('non ammette script inline o eval', () => {
-    const csp = serializeCsp(security.csp)
-    expect(csp).toMatch(/script-src 'self'(;|$)/)
-    expect(csp).not.toContain('unsafe-eval')
-    // Unica eccezione documentata: gli attributi style
-    expect(csp.match(/'unsafe-inline'/g)).toHaveLength(1)
-    expect(csp).toContain("style-src-attr 'unsafe-inline'")
+    const isBase = site.workerName === BASE_WORKER_NAME
+    // Le aggiunte che site/security.ts ammette in un progetto. Nella base nessuna
+    const isAllowed = (source: string) =>
+      !isBase && (source === "'wasm-unsafe-eval'" || source.startsWith('https://'))
+    const scripts = security.csp['script-src']?.filter((source) => !isAllowed(source))
+    expect(scripts).toEqual(["'self'"])
+    // Senza virgolette comprende 'wasm-unsafe-eval'
+    expect(serializeCsp(security.csp)).not.toContain(isBase ? 'unsafe-eval' : "'unsafe-eval'")
+    // Unica eccezione documentata: gli attributi style. Un progetto può toglierla
+    const inline = Object.entries(security.csp).flatMap(([name, sources]) =>
+      sources.filter((source) => source === "'unsafe-inline'").map(() => name),
+    )
+    expect(['style-src-attr']).toEqual(isBase ? inline : expect.arrayContaining(inline))
+  })
+
+  it('nella base è quella prevista, fonte per fonte', () => {
+    // Un progetto può aggiungere fonti e direttive. Nella base un'aggiunta arriva a tutti i progetti: va
+    // decisa, e scritta anche qui
+    const expected = {
+      'default-src': ["'self'"],
+      'script-src': ["'self'"],
+      'script-src-attr': ["'none'"],
+      'style-src': ["'self'"],
+      'style-src-attr': ["'unsafe-inline'"],
+      'img-src': ["'self'", 'data:'],
+      'font-src': ["'self'"],
+      'connect-src': ["'self'"],
+      'worker-src': ["'self'"],
+      'object-src': ["'none'"],
+      'base-uri': ["'self'"],
+      'form-action': ["'self'"],
+      'frame-ancestors': ["'none'"],
+    }
+    const isBase = site.workerName === BASE_WORKER_NAME
+    expect(security.csp).toEqual(isBase ? expected : expect.anything())
   })
 
   it('si estende con i servizi attivi e il dominio delle immagini', () => {
-    const directives = resolveCspDirectives(security.csp, {
+    // Valori fissi: in site/security.ts un progetto può avere altre fonti e altre direttive
+    const csp = {
+      'default-src': ["'self'"],
+      'script-src': ["'self'"],
+      'img-src': ["'self'", 'data:'],
+    }
+    const directives = resolveCspDirectives(csp, {
       mediaOrigin: 'https://media.sito.example',
       services: [
         {
@@ -38,7 +75,11 @@ describe('CSP', () => {
     expect(directives['img-src']).toEqual(["'self'", 'data:', 'https://media.sito.example'])
     expect(directives['script-src']).toEqual(["'self'", 'https://mappe.example'])
     expect(directives['frame-src']).toEqual(["'self'", 'https://mappe.example'])
-    expect(security.csp['script-src']).toEqual(["'self'"])
+    expect(serializeCsp(directives)).toBe(
+      "default-src 'self'; script-src 'self' https://mappe.example; " +
+        "img-src 'self' data: https://media.sito.example; frame-src 'self' https://mappe.example",
+    )
+    expect(csp['script-src']).toEqual(["'self'"])
   })
 
   it('calcola gli hash dei soli script inline eseguibili', async () => {

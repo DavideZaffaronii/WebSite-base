@@ -11,12 +11,22 @@ export const LOCAL_ENV = ''
 /** `workerName` della base in site/site.ts: un template e ogni progetto ne hanno uno loro */
 export const BASE_WORKER_NAME = 'web-base'
 
-const BASE_VALUES = { namespace_id: ['1000', '1001', '1002'] }
+/**
+ * Con lo stesso `name` un deploy sostituisce il Worker dell'altro sito; con lo stesso bucket
+ * `yarn media:sync --prune` cancella le immagini dell'altro. Il dominio di `routes` non c'è: finisce in
+ * `.example`, che non esiste, quindi al deploy dà un errore, e un template può tenerlo com'è.
+ */
+export const BASE_VALUES = {
+  name: ['web-base-local', 'web-base', 'web-base-preview'],
+  namespace_id: ['1000', '1001', '1002'],
+  bucket_name: ['web-base-media-local', 'web-base-media', 'web-base-media-preview'],
+}
 
 /**
  * Campi di wrangler.jsonc che indicano una risorsa per nome o per numero in tutto l'account: contatori
- * (`ratelimits`), bucket, D1, KV e Hyperdrive (`id`), code, Vectorize, Analytics Engine. Non i Durable
- * Object, che appartengono al loro Worker, né domini e indirizzi: quelli di esempio finiscono in
+ * (`ratelimits`), bucket, D1, KV e Hyperdrive (`id`), code, Vectorize, Analytics Engine. Non `name`, che
+ * si chiama così anche in ogni binding: quello del Worker lo confronta `yarn lint` con site/site.ts. Non i
+ * Durable Object, che appartengono al loro Worker, né domini e indirizzi: quelli di esempio finiscono in
  * `.example`, che non esiste, e al deploy o al primo invio danno un errore.
  */
 const ACCOUNT_WIDE_KEYS = [
@@ -24,10 +34,35 @@ const ACCOUNT_WIDE_KEYS = [
   ...['queue', 'index_name', 'dataset'],
 ]
 
+/**
+ * Gli identificativi che per Cloudflare sono numeri interi, anche se scritti tra virgolette. Gli altri
+ * sono nomi, UUID o codici di lunghezza fissa: lì "0123" e "123" sono due valori diversi.
+ */
+const NUMERIC_KEYS = ['namespace_id']
+
+/**
+ * Il valore da confrontare: "01001", " 1001" e "1001.0" sono il numero 1001. Quali di queste forme
+ * Cloudflare accetti non è documentato: se ne accetta una, il contatore è quello. Si tengono le cifre e
+ * non un numero di JavaScript, che oltre 2^53 ne confonderebbe due vicini.
+ */
+export function canonicalValue(key: string, value: string): string {
+  if (!NUMERIC_KEYS.includes(key)) return value
+  return /^\+?0*(\d+)(?:\.0*)?$/.exec(value.trim())?.[1] ?? value
+}
+
+const includesValue = (key: string, values: readonly string[], value: string) =>
+  values.some((item) => canonicalValue(key, item) === canonicalValue(key, value))
+
+/** Come il valore è scritto nel file, e quanto vale se è scritto in un altro modo */
+function describeValue(key: string, value: string): string {
+  const canonical = canonicalValue(key, value)
+  return canonical === value ? value : `${JSON.stringify(value)}, cioè ${canonical}`
+}
+
 interface Found {
   key: string
   value: string
-  /** Es. `ratelimits.BURST_LIMITER` */
+  /** Es. `ratelimits.BURST_LIMITER`; per un campo di primo livello, come `name`, "il blocco" */
   place: string
 }
 
@@ -45,7 +80,9 @@ function findValues(node: unknown, keys: readonly string[], path: string[] = [])
   if (!isObject(node)) return []
   return Object.entries(node).flatMap(([key, value]) => {
     if (typeof value === 'string') {
-      return keys.includes(key) && value ? [{ key, value, place: path.join('.') }] : []
+      return keys.includes(key) && value
+        ? [{ key, value, place: path.join('.') || 'il blocco' }]
+        : []
     }
     return findValues(value, keys, [
       ...path,
@@ -72,10 +109,10 @@ export function findLeftovers(
     .flatMap(({ label, examples }) =>
       Object.entries(examples).flatMap(([field, values]) =>
         findValues(config, [field])
-          .filter(({ value }) => values.includes(value))
+          .filter(({ value }) => includesValue(field, values, value))
           .map(
             ({ key, value, place }) =>
-              `${place} ha ancora il ${key} ${label} (${value}): scegline uno che nessun altro progetto dell'account usa (docs/DEPLOY.md, passo 2)`,
+              `${place} ha ancora il ${key} ${label} (${describeValue(key, value)}): scegline uno che nessun altro progetto dell'account usa (docs/DEPLOY.md, passo 2)`,
           ),
       ),
     )
@@ -104,7 +141,8 @@ export function findOutdatedExamples(
 ): string[] {
   const own = templates.find((template) => template.workerName === workerName)
   if (!own) return []
-  const declares = (key: string, value: string) => own.examples[key]?.includes(value) ?? false
+  const declares = (key: string, value: string) =>
+    includesValue(key, own.examples[key] ?? [], value)
   const undeclared = Object.entries(configs)
     .filter(([env]) => env !== LOCAL_ENV)
     .flatMap(([env, config]) =>
@@ -118,7 +156,7 @@ export function findOutdatedExamples(
   const stale = Object.entries(own.examples).flatMap(([key, values]) => {
     const used = Object.values(configs).flatMap((config) => findValues(config, [key]))
     return values
-      .filter((value) => !used.some((found) => found.value === value))
+      .filter((value) => !used.some((found) => includesValue(key, [value], found.value)))
       .map((value) => `site/template.ts → ${key}: "${value}" non è più in questo file: toglilo`)
   })
   return [...undeclared, ...stale]

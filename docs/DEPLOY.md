@@ -38,6 +38,7 @@ L'ordine conta: **il deploy si rifiuta di partire se mancano i segreti** (`secre
 | Pagine legali     | Tutte quelle dichiarate in `site/site.ts` ([legal-templates](legal-templates/README.md)) |
 
 - **`namespace_id`** va cambiato in ogni progetto: [come sceglierlo](#scegliere-i-namespace_id).
+- **I nomi dei bucket** vanno cambiati allo stesso modo. Se però il sito è già online con un bucket che `yarn lint` ora rifiuta, il nome nuovo non sposta le immagini: [segui quest'ordine](BASE-COMUNE.md#un-progetto-online-con-un-bucket-della-base).
 - `yarn lint` controlla che `wrangler.jsonc` e `site/` coincidano.
 
 ### Scegliere i `namespace_id`
@@ -65,7 +66,7 @@ Prima del primo deploy sostituisci tutti i numeri che trovi nel file, perché ch
    npx wrangler versions view <version_id> --name <worker> --json
    ```
 
-`yarn lint` rifiuta i numeri ripetuti in blocchi diversi dello stesso progetto e, se `workerName` non è più quello della base, i numeri della base in produzione e in anteprima. Lo stesso vale per numeri, bucket e altri nomi del template da cui è nato il progetto, se il template [li ha dichiarati](BASE-COMUNE.md#un-template-e-i-progetti-che-ne-nascono): questi fermano anche `yarn build`. Nessun controllo può sapere quali usano gli altri progetti. Cambiare un numero dopo il deploy è sicuro: quel contatore riparte da zero.
+`yarn lint` rifiuta i numeri ripetuti in blocchi diversi dello stesso progetto e, se `workerName` non è più quello della base, i numeri, i bucket e i nomi dei Worker della base in produzione e in anteprima. Lo stesso numero con zeri davanti, spazi, un `+` o `.0` (`"01001"`) conta come quello; le altre scritture no (`"1e3"` non è 1000): usa solo cifre. Il controllo comprende anche numeri, bucket e altri nomi del template da cui è nato il progetto, se il template [li ha dichiarati](BASE-COMUNE.md#un-template-e-i-progetti-che-ne-nascono): questi fermano anche `yarn build`. Nessun controllo può sapere quali usano gli altri progetti. Cambiare un numero dopo il deploy è sicuro: quel contatore riparte da zero.
 
 Dopo aver sostituito i numeri esegui `yarn format`: con un numero più lungo la riga può dover andare a capo, e altrimenti `yarn lint` si ferma sulla formattazione di `wrangler.jsonc`.
 

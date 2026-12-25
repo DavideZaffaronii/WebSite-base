@@ -2,19 +2,41 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { ProjectEnv } from '../../../scripts/lib/project-env.ts'
 import { readWranglerConfigs } from '../../../scripts/lib/read-wrangler.ts'
+import {
+  BASE_VALUES,
+  BASE_WORKER_NAME,
+  findOutdatedExamples,
+} from '../../../scripts/lib/template-values.ts'
 import { findWranglerProblems } from '../../../scripts/lib/wrangler-config.ts'
 import { readGzipSize } from '../../../scripts/lib/worker-size.ts'
 import type { LimitsInput } from '../../../shared/site/limits-schema.ts'
 import { templatesSchema, type Templates } from '../../../shared/site/template-schema.ts'
-import { limits } from '../../../site/limits.ts'
-import { projectEnv, publicVars } from '../../../site/env.ts'
-import { site } from '../../../site/site.ts'
+import * as ownEnv from '../../../site/env.ts'
+import { limits as ownLimits } from '../../../site/limits.ts'
+import { site as ownSite } from '../../../site/site.ts'
 import { templates } from '../../../site/template.ts'
+import { exampleConfig } from '../../helpers/site-config.ts'
 
-const configs = readWranglerConfigs()
+/**
+ * Configurazione fissa: quella vera cambia in ogni progetto, che può avere altri contatori, risorse,
+ * ambienti e variabili, o nessuna anteprima. Con quella vera c'è una prova sola, che sia coerente.
+ */
+const configs = readWranglerConfigs('test/fixtures/site-example/wrangler.jsonc')
 type Configs = typeof configs
+const site = {
+  ...exampleConfig.site,
+  workerName: 'progetto-di-prova',
+  domain: 'www.prova.example',
+}
+// In test/fixtures/ i limiti comprendono gli endpoint del progetto, che possono volere altri contatori
+const limits: LimitsInput = {
+  ...exampleConfig.limits,
+  request: { ...exampleConfig.limits.request, endpoints: {} },
+}
+const publicVars: string[] = []
+const projectEnv: ProjectEnv = {}
 
-/** Applica una modifica a una copia della configurazione vera e restituisce i problemi trovati. */
+/** Applica una modifica a una copia della configurazione fissa e restituisce i problemi trovati. */
 function problemsAfter(
   change: (configs: Configs) => void,
   siteChanges = {},
@@ -37,8 +59,12 @@ function problemsAfter(
 
 describe('coerenza tra wrangler.jsonc e site/', () => {
   it('la configurazione della repo è coerente', () => {
-    const own = [{}, limits, publicVars, projectEnv, templates] as const
-    expect(problemsAfter(() => undefined, ...own)).toBe('')
+    const own = { site: ownSite, limits: ownLimits, ...ownEnv, templates }
+    expect(findWranglerProblems(readWranglerConfigs(), own)).toEqual([])
+  })
+
+  it('quella fissa dei test anche: ogni problema trovato qui sotto viene dalla modifica provata', () => {
+    expect(problemsAfter(() => undefined)).toBe('')
   })
 
   it('segnala nomi dei Worker diversi da site/site.ts', () => {
@@ -187,6 +213,15 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     expect(problems).toContain(ratelimits[0]!.namespace_id)
   })
 
+  it('due numeri uguali scritti in modo diverso sono lo stesso contatore', () => {
+    const problems = problemsAfter((all) => {
+      all.production!.ratelimits[0]!.namespace_id = '271828182'
+      all.preview!.ratelimits[0]!.namespace_id = '0271828182'
+    })
+    expect(problems).toContain('valori condivisi tra ambienti diversi')
+    expect(problems).toContain('271828182')
+  })
+
   it('segnala i namespace_id della base rimasti in un progetto che ha cambiato nome', () => {
     const problems = (workerName: string, env: string, namespace_id: string) =>
       problemsAfter(
@@ -212,6 +247,62 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     expect(problems('nuovo-nome', 'production', '481516234')).not.toContain(
       'ratelimits.PROVA_LIMITE',
     )
+    // Lo stesso numero scritto in un altro modo
+    expect(problems('nuovo-nome', 'production', '01001')).toContain(
+      'production → ratelimits.PROVA_LIMITE ha ancora il namespace_id della base ("01001", cioè 1001)',
+    )
+  })
+})
+
+describe('valori di esempio della base rimasti in un progetto', () => {
+  const set = {
+    name: (config: Configs[string], value: string) => (config.name = value),
+    bucket_name: (config: Configs[string], value: string) =>
+      (config.r2_buckets[0]!.bucket_name = value),
+  }
+  const places = { name: 'il blocco', bucket_name: 'r2_buckets.MEDIA' }
+  const problems = (key: keyof typeof set, env: string, value: string, workerName?: string) =>
+    problemsAfter((all) => set[key](all[env]!, value), workerName ? { workerName } : {})
+
+  it.each([
+    // Due siti sullo stesso bucket si cancellano le immagini a vicenda con `yarn media:sync --prune`
+    ...(['web-base-media', 'web-base-media-preview', 'web-base-media-local'] as const).map(
+      (value) => ['bucket_name', value] as const,
+    ),
+    // Con lo stesso nome il deploy sostituisce il Worker dell'altro
+    ...(['web-base', 'web-base-preview', 'web-base-local'] as const).map(
+      (value) => ['name', value] as const,
+    ),
+  ])('%s "%s" è rifiutato in ogni ambiente che si pubblica', (key, value) => {
+    const message = (env: string) =>
+      `${env} → ${places[key]} ha ancora il ${key} della base (${value}): `
+    for (const env of ['production', 'preview']) {
+      expect(problems(key, env, value)).toContain(message(env))
+      expect(problems(key, env, value, 'web-base')).not.toContain('della base')
+    }
+    // Il blocco locale non arriva mai sull'account
+    expect(problems(key, '', value)).not.toContain('della base')
+  })
+
+  it('un nome che gli somiglia è un altro nome', () => {
+    for (const value of ['web-base-media-2', 'mio-web-base-media', 'website-base-media']) {
+      expect(problems('bucket_name', 'production', value)).toBe('')
+    }
+  })
+
+  it('il dominio di esempio non è un valore condiviso: non esiste, e un template può tenerlo', () => {
+    const domain = exampleConfig.site.domain
+    const change = (all: Configs) => {
+      all.production!.routes = [{ pattern: domain, custom_domain: true }]
+    }
+    expect(domain).toMatch(/\.example$/)
+    expect(problemsAfter(change, { domain })).toBe('')
+  })
+
+  it('l’elenco è quello che c’è in wrangler.jsonc della base', () => {
+    // In un progetto, che ha un altro nome, non c'è nulla da confrontare
+    const base = { workerName: BASE_WORKER_NAME, examples: BASE_VALUES }
+    expect(findOutdatedExamples(readWranglerConfigs(), ownSite.workerName, [base])).toEqual([])
   })
 })
 
@@ -305,6 +396,66 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
     ])
   })
 
+  describe('un numero si confronta per quanto vale, non per come è scritto', () => {
+    const EXAMPLE = '662601631'
+    const list = [{ workerName: NAME, examples: { namespace_id: [EXAMPLE] } }]
+    const leftovers = (namespace_id: string) =>
+      check('sito-nuovo', {
+        list,
+        change: (all) => {
+          all.production!.ratelimits[0]!.namespace_id = namespace_id
+        },
+      })
+
+    it.each([
+      ...['0662601631', '000662601631', ' 662601631', '662601631 ', '\t662601631\n'],
+      ...['+662601631', '662601631.0', '662601631.', ' +0662601631.00 '],
+    ])('%j è il valore di esempio', (written) => {
+      expect(leftovers(written)).toContain(
+        `production → ratelimits.BURST_LIMITER ha ancora il namespace_id del template "${NAME}" (${JSON.stringify(written)}, cioè ${EXAMPLE})`,
+      )
+    })
+
+    it.each([
+      ...['6626016310', '66260163', '1662601631', '-662601631', '662601631.5', '662601631.01'],
+      ...['6626 01631', '662601631a', '0', ''],
+      // Per un programma sono lo stesso numero, ma come li legga Cloudflare non si sa: docs/DEPLOY.md dice
+      // di usare solo cifre
+      ...['6.62601631e8', '662601631e0', '0x277E7F9F', '662_601_631', '６６２６０１６３１'],
+    ])('%j è un altro valore', (written) => {
+      expect(leftovers(written)).toBe('')
+    })
+
+    it('numeri grandi e vicini restano diversi', () => {
+      // Oltre 2^53 un numero di JavaScript li confonderebbe
+      const big = [{ workerName: NAME, examples: { namespace_id: ['9007199254740992'] } }]
+      const written = (namespace_id: string) => (all: Configs) => {
+        all.production!.ratelimits[0]!.namespace_id = namespace_id
+      }
+      expect(check('sito-nuovo', { list: big, change: written('9007199254740993') })).toBe('')
+      expect(check('sito-nuovo', { list: big, change: written('09007199254740992') })).toContain(
+        'cioè 9007199254740992',
+      )
+    })
+
+    it('un nome fatto di cifre resta un nome: "0123" e "123" sono due bucket', () => {
+      const names = [{ workerName: NAME, examples: { bucket_name: ['123'], database_id: ['123'] } }]
+      const written = (value: string) => (all: Configs) => {
+        all.production!.r2_buckets[0]!.bucket_name = value
+        Object.assign(all.production!, {
+          d1_databases: [{ binding: 'PROVA_DB', database_id: value }],
+        })
+      }
+      expect(check('sito-nuovo', { list: names, change: written('0123') })).toBe('')
+      expect(check('sito-nuovo', { list: names, change: written('123') })).not.toBe('')
+    })
+
+    it('nel template l’elenco può avere lo stesso numero scritto in un altro modo', () => {
+      const own = { ...examples, namespace_id: examples.namespace_id.map((id) => `0${id}`) }
+      expect(check(NAME, { list: [{ workerName: NAME, examples: own }] })).toBe('')
+    })
+  })
+
   it('senza dichiarazione non cambia nulla', () => {
     expect(check('sito-nuovo', { list: [] })).toBe('')
   })
@@ -331,6 +482,22 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
     const problems = check('sito-nuovo', { list, change })
     expect(problems).toMatch(/production → routes\.\d+ ha ancora il pattern del template/)
     expect(problems).toContain('production → vars ha ancora il PUBLIC_APP_URL del template')
+  })
+
+  it('un valore di primo livello, come il nome del Worker, sta nel blocco', () => {
+    const list = [{ workerName: NAME, examples: { ...examples, name: [NAME, `${NAME}-preview`] } }]
+    expect(check(NAME, { list })).toBe('')
+    const problems = check('sito-nuovo', {
+      list,
+      change: (all) => {
+        all.production!.name = NAME
+      },
+    })
+    expect(problems.split('\n')).toContainEqual(
+      expect.stringContaining(
+        `production → il blocco ha ancora il name del template "${NAME}" (${NAME}): `,
+      ),
+    )
   })
 
   // Un elenco rimasto indietro non protegge più nessuno, e nessuno se ne accorgerebbe

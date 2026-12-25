@@ -3,7 +3,12 @@ import { expectedWorkerNames, type Site } from '../../shared/site/site-schema.ts
 import type { LimitsInput } from '../../shared/site/limits-schema.ts'
 import type { Templates } from '../../shared/site/template-schema.ts'
 import { requiredProjectVars, type ProjectEnv } from './project-env.ts'
-import { LOCAL_ENV, findOutdatedExamples, findPublishedLeftovers } from './template-values.ts'
+import {
+  LOCAL_ENV,
+  canonicalValue,
+  findOutdatedExamples,
+  findPublishedLeftovers,
+} from './template-values.ts'
 
 export { LOCAL_ENV }
 
@@ -158,7 +163,11 @@ export function findWranglerProblems(
 
   const all = Object.values(configs)
   const shared = [
-    ...duplicates(all.flatMap(({ ratelimits }) => ratelimits.map((item) => item.namespace_id))),
+    ...duplicates(
+      all.flatMap(({ ratelimits }) =>
+        ratelimits.map((item) => canonicalValue('namespace_id', item.namespace_id)),
+      ),
+    ),
     ...duplicates(all.flatMap(({ r2_buckets }) => r2_buckets.map((item) => item.bucket_name))),
   ]
   if (shared.length > 0) {

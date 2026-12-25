@@ -52,6 +52,15 @@ describe('documentazione', () => {
     },
   )
 
+  it('il passo a cui rimanda un valore rifiutato dice cosa fare se il sito è già online', () => {
+    // `yarn lint` rifiuta un bucket della base con "scegline uno… (docs/DEPLOY.md, passo 2)". Chi ha già
+    // le immagini lì e cambia solo il nome le lascia nel bucket vecchio
+    const leftovers = read(join(root, 'scripts/lib/template-values.ts'))
+    expect(leftovers).toContain('(docs/DEPLOY.md, passo 2)')
+    const step = /^## 2\. [\s\S]*?(?=^## 3\. )/m.exec(read(join(root, 'docs/DEPLOY.md')))?.[0]
+    expect(step).toContain('](BASE-COMUNE.md#un-progetto-online-con-un-bucket-della-base)')
+  })
+
   it('i comandi si possono incollare in zsh, che non riconosce i commenti', () => {
     // Senza `interactivecomments`, spento su macOS, un commento in coda diventa un argomento del
     // comando. Su una riga sua dà solo un errore, ma con un apostrofo la shell aspetta che si chiuda
