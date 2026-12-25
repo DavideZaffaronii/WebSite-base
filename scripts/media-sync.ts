@@ -18,13 +18,13 @@ import { resolveSiteDir } from '../modules/site/load.ts'
 import { mediaManifestSchema } from '../shared/site/media-schema.ts'
 import { openLocalStore, openRemoteStore, type MediaStore } from './lib/media/store.ts'
 import { pruneMedia, seedMedia, syncMedia } from './lib/media/sync.ts'
-import { readWranglerConfigs } from './lib/read-wrangler.ts'
+import { listEnvironments, readWranglerConfigs } from './lib/read-wrangler.ts'
 import { LOCAL_ENV } from './lib/wrangler-config.ts'
 
 const { values: args } = parseArgs({
   options: {
     remote: { type: 'boolean', default: false },
-    env: { type: 'string', default: 'production' },
+    env: { type: 'string' },
     'dry-run': { type: 'boolean', default: false },
     prune: { type: 'boolean', default: false },
     yes: { type: 'boolean', default: false },
@@ -49,6 +49,16 @@ function bucketName(env: string): string {
   return bucket.bucket_name
 }
 
+/** Ambiente del bucket remoto: uno di quelli pubblicati, mai il blocco locale di wrangler.jsonc. */
+function remoteEnv(): string {
+  const env = args.env ?? 'production'
+  const environments = listEnvironments()
+  if (!environments.includes(env)) {
+    throw new Error(`--env ammette solo ${environments.join(' o ')}`)
+  }
+  return env
+}
+
 function openRemote(): MediaStore {
   if (existsSync('.env')) process.loadEnvFile('.env')
   const result = remoteEnvSchema.safeParse(process.env)
@@ -58,7 +68,7 @@ function openRemote(): MediaStore {
   }
   return openRemoteStore({
     endpoint: `https://${result.data.R2_ACCOUNT_ID}.eu.r2.cloudflarestorage.com`,
-    bucket: bucketName(args.env),
+    bucket: bucketName(remoteEnv()),
     accessKeyId: result.data.R2_ACCESS_KEY_ID,
     secretAccessKey: result.data.R2_SECRET_ACCESS_KEY,
   })
@@ -74,6 +84,12 @@ async function confirm(count: number): Promise<boolean> {
 
 async function main() {
   if (args.seed && args.remote) throw new Error('--seed funziona solo sul bucket locale')
+  // Da sola sembrerebbe pubblicare sull'ambiente indicato, mentre scrive nel bucket locale
+  if (args.env !== undefined && !args.remote) {
+    throw new Error('--env vale solo con --remote: senza, le immagini vanno nel bucket locale')
+  }
+  // Prima di preparare le immagini: un nome sbagliato si scopre subito
+  if (args.remote) remoteEnv()
   // Con il manifest dei test, --prune cancellerebbe dal bucket le immagini vere
   if (process.env.SITE_DIR && !args.seed) {
     throw new Error('SITE_DIR serve solo ai test: toglila (unset SITE_DIR) e ripeti')

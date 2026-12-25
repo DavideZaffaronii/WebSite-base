@@ -284,3 +284,30 @@ it('non tocca un bucket con il manifest dei test rimasto in SITE_DIR', () => {
   expect(status).toBe(1)
   expect(stderr).toContain('SITE_DIR')
 })
+
+describe('--env', () => {
+  // Senza SITE_DIR dei test, e senza credenziali vere: nessuna di queste prove deve arrivare a un bucket
+  const { SITE_DIR: _, ...shell } = process.env
+  const env = { ...shell, R2_ACCOUNT_ID: '', R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '' }
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ['scripts/media-sync.ts', '--dry-run', ...args], {
+      env,
+      encoding: 'utf8',
+    })
+
+  it('senza --remote si ferma: le immagini andrebbero nel bucket locale, non in quello indicato', () => {
+    for (const name of ['preview', 'production']) {
+      const { status, stderr } = run('--env', name)
+      expect(status, name).toBe(1)
+      expect(stderr, name).toContain('--env vale solo con --remote')
+    }
+  })
+
+  it('ammette solo gli ambienti pubblicati, non il blocco locale né un nome inventato', () => {
+    for (const name of ['', 'prova', 'Production']) {
+      const { status, stderr } = run('--remote', '--env', name)
+      expect(status, name).toBe(1)
+      expect(stderr, name).toContain('--env ammette solo production o preview')
+    }
+  })
+})
