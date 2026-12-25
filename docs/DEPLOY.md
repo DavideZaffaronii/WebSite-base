@@ -40,6 +40,7 @@ L'ordine conta: **il deploy si rifiuta di partire se mancano i segreti** (`secre
 - **`namespace_id`** va cambiato in ogni progetto: [come sceglierlo](#scegliere-i-namespace_id).
 - **I nomi dei bucket** vanno cambiati allo stesso modo. Se però il sito è già online con un bucket che `yarn lint` ora rifiuta, il nome nuovo non sposta le immagini: [segui quest'ordine](BASE-COMUNE.md#un-progetto-online-con-un-bucket-della-base).
 - `yarn lint` controlla che `wrangler.jsonc` e `site/` coincidano.
+- **HSTS, da decidere prima di pubblicare.** Dal primo deploy il sito dichiara `Strict-Transport-Security: max-age=31536000; includeSubDomains` (`site/security.ts`): il browser di chi lo visita aprirà per un anno **solo in HTTPS** il nome scritto in `domain` e ogni nome che finisce con quello. Con `www.esempio.it` sono solo i nomi sotto `www`; con `esempio.it` sono **tutti i sottodomini**, anche quelli che con il sito non c'entrano (`intranet.esempio.it`, un vecchio gestionale). Se uno di questi risponde solo in HTTP, togli `; includeSubDomains` dalla regola prima del primo deploy: dopo, un browser che l'ha ricevuta la ricorda, e la correzione arriva solo a chi torna sul sito.
 
 ### Scegliere i `namespace_id`
 
@@ -210,8 +211,7 @@ Poi:
 
 1. **Dominio senza `www`.** Rules → Create rule → Redirect Rule, modello "Redirect from root to WWW". Se il dominio principale non ha già un record DNS, aggiungine uno con proxy attivo: tipo `AAAA`, nome `@`, valore `100::`.
 2. **Regola di rate limiting**: [ANTI-ABUSO.md](ANTI-ABUSO.md#regola-waf).
-3. **HSTS.** Il sito dichiara `max-age=31536000; includeSubDomains`: per un anno i browser apriranno **solo in HTTPS** anche tutti i sottodomini di quello usato. Se ne esiste uno senza HTTPS, modifica la regola in `site/security.ts` prima di pubblicare.
-4. Verifica le intestazioni su [securityheaders.com](https://securityheaders.com) e che la console del browser non riporti errori.
+3. Verifica le intestazioni su [securityheaders.com](https://securityheaders.com) e che la console del browser non riporti errori.
 
 ## Deploy successivi
 
