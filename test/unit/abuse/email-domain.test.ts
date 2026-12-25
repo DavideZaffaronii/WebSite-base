@@ -26,6 +26,11 @@ describe('nome a dominio', () => {
     for (const domain of [
       'localhost',
       'server.local',
+      // Nomi riservati, che non hanno un server di posta pubblico
+      'servizio.onion',
+      'db.internal',
+      'prova.invalid',
+      '1.0.0.127.in-addr.arpa',
       '127.0.0.1',
       '0x7f.1',
       '2130706433',
@@ -66,6 +71,21 @@ describe('server di posta', () => {
         signal?.addEventListener('abort', () => reject(new Error('scaduto')))
       })) as unknown as typeof fetch
     expect(await hasMailServer('azienda.it', { ...config, timeoutMs: 100 }, hanging)).toBeNull()
+  })
+
+  it('non segue i redirect del resolver: un 3xx è una risposta incerta', async () => {
+    const options: RequestInit[] = []
+    // Come fetch: segue il redirect, verso un indirizzo scelto da altri, salvo `redirect: 'manual'`
+    const fetcher = ((_: URL, init: RequestInit) => {
+      options.push(init)
+      return Promise.resolve(
+        init.redirect === 'manual'
+          ? new Response(null, { status: 302, headers: { Location: 'http://127.0.0.1/' } })
+          : Response.json(mx('10 mail.azienda.it.')),
+      )
+    }) as unknown as typeof fetch
+    expect(await hasMailServer('azienda.it', config, fetcher)).toBeNull()
+    expect(options.map(({ redirect }) => redirect)).toEqual(['manual'])
   })
 
   it('interroga solo il resolver configurato, con il solo dominio', async () => {
