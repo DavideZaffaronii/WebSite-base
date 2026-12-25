@@ -128,6 +128,8 @@ Un'intera sezione si sposta con una riga sola: `'/blog/**': { redirect: { to: '/
 
 Oppure, per elenchi lunghi, un file `public/_redirects` con una riga per indirizzo (`/chi-siamo.html /it/chi-siamo 301`). Il build unisce le due fonti in `_redirects`, che Cloudflare esegue senza il Worker. A parità di indirizzo vale la riga di `public/_redirects`.
 
+Quando due sezioni si sovrappongono (`/blog/**` e `/blog/2020/**`), in `routeRules` vale la più precisa, in qualunque ordine siano scritte: il build le scrive in `_redirects` in quell'ordine, perché Cloudflare usa la prima riga che corrisponde. Le righe con `*` di `public/_redirects` restano invece nell'ordine in cui le scrivi, e vengono prima di quelle di `routeRules`: lì metti tu per prima la più precisa.
+
 Il build controlla i redirect di tutte e due le fonti e si ferma se uno è scritto male (Cloudflare lo salterebbe con un solo avviso) o se lascia scegliere il sito di arrivo a chi prepara il link:
 
 - la destinazione inizia con `/` seguita da una parte fissa (`/it/notizie/:splat`), oppure con `https://` e un dominio scritto per intero (`https://shop.example/:splat`);

@@ -217,6 +217,38 @@ describe('_redirects', () => {
     expect(mergeRedirects('', rules)).toBe('/old /it/storia 301\n/old/* /it/:splat 301\n')
   })
 
+  // Cloudflare usa la prima riga che corrisponde, routeRules la regola più precisa
+  it('tra le sezioni di routeRules mette prima la più precisa, in qualunque ordine siano scritte', () => {
+    const rules = {
+      '/blog/**': to('/it/notizie/**', 301),
+      '/blog/2020/estate/**': to('/it/estate/**', 301),
+      '/blog/2020/**': to('/it/archivio/**', 301),
+    }
+    expect(
+      mergeRedirects('', rules)
+        .split('\n')
+        .filter((line) => line.includes('*')),
+    ).toEqual([
+      '/blog/2020/estate/* /it/estate/:splat 301',
+      '/blog/2020/* /it/archivio/:splat 301',
+      '/blog/* /it/notizie/:splat 301',
+    ])
+  })
+
+  it('le righe con `*` di public/_redirects restano nel loro ordine, prima di quelle di routeRules', () => {
+    const own = '/blog/* /it/notizie/:splat 301\n/blog/2020/vecchi/* /it/vecchi/:splat 301\n'
+    const rules = { '/blog/2020/**': to('/it/archivio/**', 301) }
+    expect(
+      mergeRedirects(own, rules)
+        .split('\n')
+        .filter((line) => line.includes('*')),
+    ).toEqual([
+      '/blog/* /it/notizie/:splat 301',
+      '/blog/2020/vecchi/* /it/vecchi/:splat 301',
+      '/blog/2020/* /it/archivio/:splat 301',
+    ])
+  })
+
   it('senza redirect non crea il file', () => {
     expect(mergeRedirects('', { '/it': {} })).toBe('')
   })

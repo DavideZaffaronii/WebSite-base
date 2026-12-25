@@ -230,13 +230,18 @@ export function mergeRedirects(current: string, rules: Record<string, RedirectRu
         : rows
     })
     .filter(({ from }) => !declared.has(from))
-    .map(({ line }) => line)
   // Cloudflare vuole prima le regole senza parti variabili
   const isVariable = (line: string) => /^\s*\S*(?:\*|\/:)/.test(line)
-  const lines = [...own, ...added]
+  // Tra quelle con una parte variabile Cloudflare usa la prima che corrisponde, routeRules la più
+  // precisa, cioè la più lunga: `/blog/2020/**` va scritta prima di `/blog/**`
+  const precise = added
+    .filter(({ line }) => isVariable(line))
+    .sort((a, b) => b.from.length - a.from.length)
   const sorted = [
-    ...lines.filter((line) => !isVariable(line)),
-    ...lines.filter((line) => isVariable(line)),
+    ...own.filter((line) => !isVariable(line)),
+    ...added.filter(({ line }) => !isVariable(line)).map(({ line }) => line),
+    ...own.filter((line) => isVariable(line)),
+    ...precise.map(({ line }) => line),
   ]
   return sorted.length > 0 ? `${sorted.join('\n')}\n` : ''
 }

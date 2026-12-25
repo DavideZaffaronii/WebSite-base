@@ -167,6 +167,8 @@ describe('redirect di un progetto (routeRules e public/_redirects)', () => {
   const rules = {
     '/chi-siamo.html': { redirect: { to: '/it', statusCode: 301 } },
     '/vecchio/**': { redirect: { to: '/it/nuovo/**', statusCode: 301 } },
+    // Scritta dopo, ma più precisa: deve valere lei
+    '/vecchio/2020/**': { redirect: { to: '/it/archivio/**', statusCode: 301 } },
   }
   writeFileSync(join(directory, '_redirects'), mergeRedirects('/prodotti.html /it 302\n', rules))
   for (const file of ['it.html', '404.html']) {
@@ -180,6 +182,8 @@ describe('redirect di un progetto (routeRules e public/_redirects)', () => {
     ['/vecchio', 301, '/it/nuovo'],
     ['/vecchio/estate', 301, '/it/nuovo/estate'],
     ['/vecchio/2024/estate?da=email', 301, '/it/nuovo/2024/estate?da=email'],
+    ['/vecchio/2020/estate', 301, '/it/archivio/estate'],
+    ['/vecchio/2020', 301, '/it/archivio'],
     // Un indirizzo scritto per uscire dal sito resta nel sito
     ['/vecchio//altro.example', 301, '/it/nuovo/altro.example'],
   ])('%s: %i verso %s, per browser e bot, senza Worker', async (path, status, location) => {
