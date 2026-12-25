@@ -1,0 +1,25 @@
+/**
+ * Valori di esempio del template da cui nasce il progetto. Ogni progetto li eredita, e se li tiene
+ * condivide qualcosa con gli altri nati dallo stesso template: con lo stesso `namespace_id` i contatori
+ * delle raffiche, con lo stesso bucket le immagini, con lo stesso database i dati.
+ *
+ * Lo compila solo un template. Finché il progetto si chiama `workerName` i valori sono ammessi; quando
+ * cambia nome, `yarn lint` e `yarn build` li rifiutano in produzione e in anteprima. Un progetto nato da un
+ * template lascia questo file com'è. Della base sono già controllati solo i `namespace_id` (1000–1002),
+ * che qui non si ripetono: ogni altro valore tenuto uguale al suo, come il nome di un bucket, va elencato.
+ * Spiegazione: docs/BASE-COMUNE.md, "Un template e i progetti che ne nascono".
+ *
+ * Esempio, con i nomi dei campi di wrangler.jsonc:
+ *   export const templates = defineTemplates([
+ *     {
+ *       workerName: 'mio-template',
+ *       examples: {
+ *         namespace_id: ['<numero locale>', '<numero di produzione>', '<numero di anteprima>'],
+ *         bucket_name: ['mio-template-media', 'mio-template-media-preview'],
+ *       },
+ *     },
+ *   ])
+ */
+import { defineTemplates } from '../shared/site/template-schema.ts'
+
+export const templates = defineTemplates([])

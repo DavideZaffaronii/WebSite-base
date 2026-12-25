@@ -7,13 +7,28 @@
  *
  *   yarn test:e2e --skip-build               riusa l'ultimo build
  *   yarn test:e2e test/e2e/contact.spec.ts   gli altri argomenti vanno a Playwright
+ *
+ * Solo nella base, e solo senza argomenti, ripete poi i test su una copia tutta statica
+ * (scripts/lib/static-site.ts). `yarn test:e2e --static` esegue soltanto quella, con gli altri argomenti.
  */
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+} from 'node:fs'
 import type { Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { parseEnv } from 'node:util'
 import { projectEnv } from '../site/env.ts'
+import { site } from '../site/site.ts'
 import { projectSetup } from '../test/e2e/project-setup.ts'
 import { localUrl, ports } from './lib/e2e-ports.ts'
 import { instanceVars, type E2eInstance } from './lib/e2e-setup.ts'
@@ -27,22 +42,26 @@ import {
   waitForUrl,
 } from './lib/processes.ts'
 import { readWranglerConfigs } from './lib/read-wrangler.ts'
+import { createStaticSite } from './lib/static-site.ts'
+import { BASE_WORKER_NAME } from './lib/template-values.ts'
 
 const STATE_DIR = '.wrangler/e2e'
 const VARIANT = 'variant'
 const args = process.argv.slice(2)
 const skipBuild = args.includes('--skip-build')
-const playwrightArgs = args.filter((arg) => arg !== '--skip-build')
+const onlyStatic = args.includes('--static')
+const playwrightArgs = args.filter((arg) => !['--skip-build', '--static'].includes(arg))
 
 /** Immagini dal Worker locale: valgono anche per un progetto con il dominio dei media già scelto */
 const buildEnv = { ALLOW_EXAMPLE_DATA: 'true', MEDIA_LOCAL: 'true' }
 
-async function run(title: string, command: string, commandArgs: string[], env = {}) {
+async function run(title: string, command: string, commandArgs: string[], env = {}, cwd?: string) {
   console.log(`\n▶ ${title}`)
   // Mai spawnSync: fermerebbe anche i finti servizi, che girano in questo processo
   const child = spawn(command, commandArgs, {
     stdio: ['ignore', 'inherit', 'inherit'],
     env: { ...process.env, ...env },
+    cwd,
     // Gruppo proprio: interrompendo i test si fermano anche i browser e il build
     detached: true,
   })
@@ -209,15 +228,75 @@ async function main() {
   }
 }
 
+/**
+ * Nella copia non si ripete `mobile`: dal tipo di schermo non dipende chi risponde. Senza dipendenze tra
+ * i gruppi, che lo richiamerebbero: con un solo processo l'ordine resta quello di playwright.config.ts.
+ */
+const STATIC_ARGS = [
+  ...['api', 'desktop', 'variant', 'logs'].map((project) => `--project=${project}`),
+  '--no-deps',
+]
+let staticSite: string | undefined
+
+async function testStaticSite() {
+  // Il percorso vero: su macOS la cartella temporanea è un collegamento, e i build confrontano percorsi
+  staticSite = realpathSync(mkdtempSync(join(tmpdir(), 'sito-statico-')))
+  createStaticSite(process.cwd(), staticSite)
+  try {
+    await run(
+      'Gli stessi test su un sito tutto statico',
+      process.execPath,
+      ['scripts/e2e.ts', ...(playwrightArgs.length > 0 ? playwrightArgs : STATIC_ARGS)],
+      {},
+      staticSite,
+    )
+  } finally {
+    saveStaticLogs(staticSite)
+  }
+}
+
+/** La copia si cancella: i log restano accanto agli altri, dove li mostra anche la CI. */
+function saveStaticLogs(copy: string) {
+  const source = `${copy}/${STATE_DIR}`
+  if (!existsSync(source)) return
+  mkdirSync(STATE_DIR, { recursive: true })
+  for (const name of readdirSync(source)) {
+    if (name.endsWith('.log')) cpSync(`${source}/${name}`, `${STATE_DIR}/statico-${name}`)
+  }
+  if (existsSync(`${source}/results`)) {
+    cpSync(`${source}/results`, `${STATE_DIR}/results-statico`, { recursive: true })
+  }
+}
+
+const removeStaticSite = () => {
+  if (staticSite) rmSync(staticSite, { recursive: true, force: true })
+}
+
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => void stopProcesses().then(() => process.exit(130)))
+  process.once(
+    signal,
+    () =>
+      void stopProcesses().then(() => {
+        removeStaticSite()
+        process.exit(130)
+      }),
+  )
 }
 
 try {
-  await main()
+  // In una derivata, e nella copia stessa, i test girano già sulla configurazione vera del progetto
+  const isBase = site.workerName === BASE_WORKER_NAME
+  if (onlyStatic && !isBase) throw new Error('--static serve solo alla base')
+  if (!onlyStatic) {
+    await main()
+    // La copia usa le stesse porte
+    await stopProcesses()
+  }
+  if (isBase && (onlyStatic || args.length === 0)) await testStaticSite()
 } catch (error) {
   console.error(`\n✖ ${error instanceof Error ? error.message : String(error)}`)
   process.exitCode = 1
 } finally {
   await stopProcesses()
+  removeStaticSite()
 }

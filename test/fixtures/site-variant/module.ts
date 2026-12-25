@@ -55,6 +55,12 @@ export default defineNuxtModule({
       route: FIXTURE_CACHE.file,
       handler: fileURLToPath(new URL('./text-file.ts', import.meta.url)),
     })
+    for (const route of [FIXTURE_CACHE.workerPage, FIXTURE_CACHE.workerMoved]) {
+      addServerHandler({
+        route,
+        handler: fileURLToPath(new URL('./worker-page.ts', import.meta.url)),
+      })
+    }
     addServerHandler({
       route: FIXTURE_FAULT.path,
       handler: fileURLToPath(new URL('./fault.ts', import.meta.url)),

@@ -12,14 +12,16 @@ import {
   installModule,
   useLogger,
 } from '@nuxt/kit'
+import type { Templates } from '../../shared/site/template-schema.ts'
 import {
   findConfigProblems,
   findMissingLegalPages,
   findPublishBlockers,
+  findTemplateProblems,
   findWarnings,
   type RoutePage,
 } from './checks.ts'
-import { loadSiteConfig } from './load.ts'
+import { loadSiteConfig, loadTemplates } from './load.ts'
 import { publicSiteData, serverSiteData } from './site-data.ts'
 
 const list = (items: string[]) => items.map((item) => `  - ${item}`).join('\n')
@@ -48,13 +50,27 @@ function addModuleTypes(
   )
 }
 
+/**
+ * Valori di un template rimasti in wrangler.jsonc. `yarn lint` li segnala già, ma `yarn deploy` esegue solo il
+ * build. Wrangler si carica solo se un template li dichiara, perché è pesante.
+ */
+async function findTemplateLeftovers(workerName: string, templates: Templates): Promise<string[]> {
+  if (templates.length === 0) return []
+  const { readWranglerConfigs } = await import('../../scripts/lib/read-wrangler.ts')
+  const { findPublishedLeftovers } = await import('../../scripts/lib/template-values.ts')
+  return findPublishedLeftovers(readWranglerConfigs(), workerName, templates).map(
+    (problem) => `wrangler.jsonc: ${problem}`,
+  )
+}
+
 export default defineNuxtModule({
   meta: { name: 'site' },
   async setup(_options, nuxt) {
     const logger = useLogger('site')
     const config = await loadSiteConfig(nuxt.options.rootDir)
+    const templates = await loadTemplates(nuxt.options.rootDir)
 
-    const problems = findConfigProblems(config)
+    const problems = [...findConfigProblems(config), ...findTemplateProblems(templates)]
     if (problems.length > 0) {
       throw new Error(`Configurazione del progetto non valida:\n${list(problems)}`)
     }
@@ -102,11 +118,14 @@ export default defineNuxtModule({
       })
     })
 
-    nuxt.hook('build:before', () => {
+    nuxt.hook('build:before', async () => {
       // `nuxt prepare` e Vitest non pubblicano nulla. `options.test` da solo non basta: vale anche con
       // TEST=1 o NODE_ENV=test nell'ambiente, e un build vero salterebbe il controllo
       if (nuxt.options._prepare || (nuxt.options.test && process.env.VITEST)) return
-      const blockers = findPublishBlockers(config, missingLegalPages)
+      const blockers = [
+        ...findPublishBlockers(config, missingLegalPages),
+        ...(await findTemplateLeftovers(config.site.workerName, templates)),
+      ]
       if (blockers.length === 0) return
       if (nuxt.options.dev || process.env.ALLOW_EXAMPLE_DATA === 'true') {
         logger.warn(`Il sito non è ancora pubblicabile:\n${list(blockers)}`)

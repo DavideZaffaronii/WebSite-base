@@ -1,10 +1,13 @@
 import type { Unstable_Config } from 'wrangler'
 import { expectedWorkerNames, type Site } from '../../shared/site/site-schema.ts'
 import type { LimitsInput } from '../../shared/site/limits-schema.ts'
+import type { Templates } from '../../shared/site/template-schema.ts'
 import { requiredProjectVars, type ProjectEnv } from './project-env.ts'
+import { LOCAL_ENV, findOutdatedExamples, findPublishedLeftovers } from './template-values.ts'
 
-/** Ambienti della base. Quelli in più, aggiunti da un progetto, passano gli stessi controlli. */
-export const LOCAL_ENV = ''
+export { LOCAL_ENV }
+
+/** Gli ambienti in più, aggiunti da un progetto, passano gli stessi controlli di quelli della base. */
 export type WranglerEnvConfig = Pick<
   Unstable_Config,
   | 'name'
@@ -18,10 +21,6 @@ export type WranglerEnvConfig = Pick<
   | 'workers_dev'
 >
 
-/** Nome e `namespace_id` scritti nella base: un progetto con un altro nome non deve tenere quei numeri */
-const BASE_WORKER_NAME = 'web-base'
-const BASE_NAMESPACE_IDS = ['1000', '1001', '1002']
-
 const BASE_SECRETS = ['ALTCHA_HMAC_KEY', 'LOG_HMAC_KEY']
 const SECRET_LIKE_NAME = /KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL/i
 /** Riservate ai test (TEST_HOOKS, TEST_*_URL): si passano solo da riga di comando */
@@ -34,12 +33,14 @@ interface ProjectConfig {
   publicVars: readonly string[]
   /** Da site/env.ts: variabili e segreti del progetto */
   projectEnv: ProjectEnv
+  /** Da site/template.ts: valori di esempio dei template da cui nasce il progetto */
+  templates?: Templates
 }
 
 function environmentProblems(
   env: string,
   config: WranglerEnvConfig,
-  { site, limits, publicVars, projectEnv }: ProjectConfig,
+  { limits, publicVars, projectEnv }: ProjectConfig,
 ) {
   const problems: string[] = []
   const vars = Object.keys(config.vars)
@@ -95,15 +96,6 @@ function environmentProblems(
       )
     }
   }
-  // Il primo livello non si pubblica: lì i numeri della base non toccano altri progetti
-  if (env !== LOCAL_ENV && site.workerName !== BASE_WORKER_NAME) {
-    for (const { name, namespace_id } of config.ratelimits) {
-      if (!BASE_NAMESPACE_IDS.includes(namespace_id)) continue
-      problems.push(
-        `ratelimits.${name} ha ancora il namespace_id della base (${namespace_id}): scegline uno che nessun altro progetto dell'account usa (docs/DEPLOY.md, passo 2)`,
-      )
-    }
-  }
   if (!config.durable_objects.bindings.some(({ name }) => name === 'LIMITER')) {
     problems.push('manca il binding Durable Object LIMITER')
   }
@@ -128,7 +120,7 @@ export function findWranglerProblems(
   configs: Record<string, WranglerEnvConfig>,
   project: ProjectConfig,
 ): string[] {
-  const { site } = project
+  const { site, templates = [] } = project
   const names = expectedWorkerNames(site.workerName)
   const expectedNames: Record<string, string> = {
     [LOCAL_ENV]: names.local,
@@ -143,6 +135,11 @@ export function findWranglerProblems(
     }
     return own.map((problem) => `${env || 'primo livello (locale)'} → ${problem}`)
   })
+
+  problems.push(
+    ...findPublishedLeftovers(configs, site.workerName, templates),
+    ...findOutdatedExamples(configs, site.workerName, templates),
+  )
 
   const { production, preview } = configs
   if (!production) problems.push('manca env.production')

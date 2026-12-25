@@ -65,7 +65,7 @@ Prima del primo deploy sostituisci tutti i numeri che trovi nel file, perché ch
    npx wrangler versions view <version_id> --name <worker> --json
    ```
 
-`yarn lint` rifiuta i numeri ripetuti in blocchi diversi dello stesso progetto e, se `workerName` non è più quello della base, i numeri della base in produzione e in anteprima. Non può sapere quali usano gli altri progetti. Cambiare un numero dopo il deploy è sicuro: quel contatore riparte da zero.
+`yarn lint` rifiuta i numeri ripetuti in blocchi diversi dello stesso progetto e, se `workerName` non è più quello della base, i numeri della base in produzione e in anteprima. Lo stesso vale per numeri, bucket e altri nomi del template da cui è nato il progetto, se il template [li ha dichiarati](BASE-COMUNE.md#un-template-e-i-progetti-che-ne-nascono): questi fermano anche `yarn build`. Nessun controllo può sapere quali usano gli altri progetti. Cambiare un numero dopo il deploy è sicuro: quel contatore riparte da zero.
 
 Dopo aver sostituito i numeri esegui `yarn format`: con un numero più lungo la riga può dover andare a capo, e altrimenti `yarn lint` si ferma sulla formattazione di `wrangler.jsonc`.
 

@@ -5,31 +5,44 @@
 import { localUrl, ports } from '../../scripts/lib/e2e-ports.ts'
 import { navigationsReachWorker } from '../../scripts/lib/read-wrangler.ts'
 import { FIXTURE_PAGES, INJECTED_CODE } from '../fixtures/site-variant/names.ts'
+import { readAnswerer } from '../helpers/answerer.ts'
+import { outputOf, workerUnlessStatic } from './support/answerer.ts'
 import { CSP, hashOf } from './support/csp.ts'
 import { expect, test } from './support/fixtures.ts'
 import { waitForHydration } from './support/page.ts'
 
 test.use({ baseURL: localUrl(ports.variant) })
 
-/** In un sito tutto statico il browser non può aprire una pagina resa dal Worker: c'è solo la statica */
-const skipWorkerPage = (isStatic: boolean) =>
+/**
+ * Vero se la pagina è un file. Quella affidata al Worker lo diventa in un progetto tutto statico, e il
+ * test vale lo stesso. Si salta in un caso solo: la crea il Worker, ma il progetto non gli fa arrivare
+ * chi naviga, e il browser riceverebbe il 404 statico.
+ */
+function isServedAsFile(path: string, byWorker: boolean): boolean {
+  if (!byWorker) {
+    expect(readAnswerer(outputOf('variant'), path), path).toBe('file')
+    return true
+  }
+  const answerer = workerUnlessStatic('variant', path)
   test.skip(
-    !isStatic && !navigationsReachWorker(),
+    answerer === 'worker' && !navigationsReachWorker(),
     'il progetto non fa arrivare le navigazioni al Worker (not_found_handling in wrangler.jsonc)',
   )
+  return answerer === 'file'
+}
 
-for (const [label, path, isStatic] of [
-  ['resa dal Worker', FIXTURE_PAGES.spa, false],
-  ['statica', FIXTURE_PAGES.spaStatic, true],
+for (const [label, path, byWorker] of [
+  ['resa dal Worker', FIXTURE_PAGES.spa, true],
+  ['statica', FIXTURE_PAGES.spaStatic, false],
 ] as const) {
   test(`pagina senza SSR, ${label}: nessuna violazione della CSP`, async ({
     page,
     pageProblems,
   }) => {
-    skipWorkerPage(isStatic)
+    const isFile = isServedAsFile(`/it/${path}`, byWorker)
     const response = await page.goto(`/it/${path}`)
     expect(response?.status()).toBe(200)
-    expect('etag' in response!.headers()).toBe(isStatic)
+    expect('etag' in response!.headers()).toBe(isFile)
     await expect(page.locator('h1')).toHaveText('Pagina di prova senza SSR')
     await waitForHydration(page)
     await page.waitForLoadState('networkidle')
@@ -39,14 +52,14 @@ for (const [label, path, isStatic] of [
   })
 }
 
-for (const [label, path, isStatic] of [
-  ['resa dal Worker', FIXTURE_PAGES.injected, false],
-  ['statica', FIXTURE_PAGES.injectedStatic, true],
+for (const [label, path, byWorker] of [
+  ['resa dal Worker', FIXTURE_PAGES.injected, true],
+  ['statica', FIXTURE_PAGES.injectedStatic, false],
 ] as const) {
   test(`script iniettato in una pagina ${label}: resta bloccato ovunque si trovi`, async ({
     page,
   }) => {
-    skipWorkerPage(isStatic)
+    const isFile = isServedAsFile(`/it/${path}`, byWorker)
     const violations: string[] = []
     page.on('console', (message) => {
       if (message.text().startsWith('CSP: script-src-elem inline')) violations.push(message.text())
@@ -57,6 +70,7 @@ for (const [label, path, isStatic] of [
       })
     })
     const response = await page.goto(`/it/${path}`)
+    expect('etag' in response!.headers()).toBe(isFile)
     const html = await response!.text()
     // Nel contenuto, nei due punti dei <Teleport>, nella descrizione della pagina e, nella sua
     // intestazione, in uno stile e in un <noscript>: lì è testo, ma il suo hash autorizzerebbe gli altri

@@ -47,15 +47,14 @@ const localizedPath = z
     }
   })
 
+export const workerNameSchema = z
+  .string()
+  .regex(/^[a-z0-9](?:[a-z0-9-]{0,52}[a-z0-9])?$/, 'solo minuscole, numeri e trattini, massimo 54')
+
 export const siteSchema = z
   .strictObject({
     projectName: z.string().trim().min(1),
-    workerName: z
-      .string()
-      .regex(
-        /^[a-z0-9](?:[a-z0-9-]{0,52}[a-z0-9])?$/,
-        'solo minuscole, numeri e trattini, massimo 54',
-      ),
+    workerName: workerNameSchema,
     domain: hostname,
     additionalDomains: z.array(hostname),
     previewDomain: hostname.nullable(),
