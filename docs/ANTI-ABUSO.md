@@ -135,7 +135,7 @@ Le letture (`GET` e `HEAD`) di norma non hanno limiti: in un sito vetrina non co
 },
 ```
 
-e il binding in `ratelimits` di `wrangler.jsonc`, **in ogni ambiente**, con gli stessi valori e un `namespace_id` diverso per ognuno ([come sceglierlo](DEPLOY.md#scegliere-i-namespace_id)); poi `yarn cf:types`. `yarn lint` controlla che ci sia e che coincida.
+e il binding in `ratelimits` di `wrangler.jsonc`, **in ogni ambiente**, con gli stessi valori e un `namespace_id` diverso per ognuno ([come sceglierlo](DEPLOY.md#scegliere-i-namespace_id)); poi `yarn cf:types`. `yarn lint` controlla che ci sia e che coincida. Se poi togli la regola, togli anche il binding: `yarn lint` rifiuta quelli che nessuna regola usa.
 
 - **Il conto è separato da quello delle scritture**: chi ha letto troppo può ancora inviare. Tutti i percorsi della stessa regola condividono un contatore per IP.
 - **`/api/account/**` non comprende `/api/account`**: se esiste, dichiaralo a parte. Una regola più specifica senza `readBurst`, per esempio quella di un upload, non toglie il limite di quella più larga.
@@ -241,6 +241,7 @@ Tutto in `site/limits.ts`, dove accanto a ogni valore c'è il motivo. Le modific
 | Piano Brevo a pagamento                             | `email.dailyCap`                                                                |
 
 - **`burst`** e ogni `readBurst` devono coincidere con `ratelimits` in `wrangler.jsonc`: lo controlla `yarn lint`. Anche ogni `burstBinding`, compreso quello di `request.defaults`, deve esserci in ogni ambiente: senza, il Worker risponde 503 a ogni invio che segue quella regola.
+- **Un binding di `ratelimits` che nessuna regola usa** ferma `yarn lint`: sembra un limite, ma non conta nulla. Si toglie da ogni ambiente (poi `yarn cf:types`), oppure si dichiara la regola che lo usa, con `burstBinding` o `readBurst`. `BURST_LIMITER` resta sempre: è quello di `burst`.
 - **Nessuna finestra oltre 24 ore**: lo impedisce lo schema, perché l'informativa privacy promette quel massimo.
 - **Difficoltà ALTCHA.** Sale da sola di livello quando un IP o tutto il sito chiedono molte verifiche. Il terzo livello è il **tetto massimo**: circa 2–3 secondi su un computer recente, di più su un telefono economico. Non alzarlo senza provarlo su un dispositivo lento.
 - **`blockDisposable: true`** rifiuta gli indirizzi usa e getta con un elenco open source (`disposable-email-domains-js`). Pesa circa 70 KB compressi sul Worker, solo se acceso. Si aggiorna con le dipendenze.

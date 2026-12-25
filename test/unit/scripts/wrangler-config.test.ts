@@ -201,6 +201,62 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     expect(problems).not.toContain('locale')
   })
 
+  describe('un binding di ratelimits che nessuna regola usa', () => {
+    const NAME = 'PROVA_LIMITER'
+    const rule = { contentTypes: ['application/json' as const], maxBodyBytes: 1024 }
+    const simple = { limit: 200, period: 60 as const }
+    /** Il binding c'è negli ambienti indicati; le regole sono quelle passate */
+    const problems = (
+      request: Partial<LimitsInput['request']> = {},
+      envs = ['', 'production', 'preview'],
+    ) =>
+      problemsAfter(
+        (all) => {
+          for (const env of envs) {
+            const namespace_id = `57721566${env.length}`
+            all[env]!.ratelimits.push({ name: NAME, simple, namespace_id })
+          }
+        },
+        {},
+        { ...limits, request: { ...limits.request, ...request } },
+      )
+    const message = (env: string) =>
+      `${env} → il binding ${NAME} di ratelimits non è usato in site/limits.ts: toglilo da ogni ambiente, oppure dichiara la regola che lo usa (burstBinding o readBurst)`
+
+    it('è segnalato in ogni ambiente, anche in quello locale', () => {
+      expect(problems().split('\n')).toEqual(
+        ['primo livello (locale)', 'production', 'preview'].map(message),
+      )
+      expect(problems({}, ['preview'])).toBe(message('preview'))
+      // Una regola che non nomina un binding usa BURST_LIMITER, non quello rimasto
+      expect(problems({ endpoints: { '/api/prova': rule } }, ['preview'])).toBe(message('preview'))
+    })
+
+    it.each<[string, Partial<LimitsInput['request']>]>([
+      ['la regola predefinita', { defaults: { ...rule, burstBinding: NAME } }],
+      ['una regola', { endpoints: { '/api/prova': { ...rule, burstBinding: NAME } } }],
+      [
+        'le letture di una regola',
+        {
+          endpoints: {
+            '/api/altro': rule,
+            '/api/prova/**': {
+              ...rule,
+              readBurst: { binding: NAME, limit: simple.limit, periodSeconds: simple.period },
+            },
+          },
+        },
+      ],
+    ])('non è segnalato se lo usa %s', (_, request) => {
+      expect(problems(request)).toBe('')
+    })
+
+    it('BURST_LIMITER serve sempre, anche se ogni regola ne indica un altro', () => {
+      const own = { ...rule, burstBinding: NAME }
+      expect(problems({ defaults: own, endpoints: { '/api/prova': own } })).toBe('')
+    })
+  })
+
   it('segnala ciò che manca o non coincide in un ambiente', () => {
     const problems = problemsAfter((all) => {
       const production = all.production!

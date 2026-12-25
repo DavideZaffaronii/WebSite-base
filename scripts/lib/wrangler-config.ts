@@ -102,6 +102,14 @@ function environmentProblems(
       )
     }
   }
+  // Un binding rimasto dopo aver tolto la sua regola fa credere che un limite ci sia ancora
+  const readBindings = Object.values(endpoints).map(({ readBurst }) => readBurst?.binding)
+  const used = ['BURST_LIMITER', ...burstBindings, ...readBindings]
+  for (const { name } of config.ratelimits.filter((ratelimit) => !used.includes(ratelimit.name))) {
+    problems.push(
+      `il binding ${name} di ratelimits non è usato in site/limits.ts: toglilo da ogni ambiente, oppure dichiara la regola che lo usa (burstBinding o readBurst)`,
+    )
+  }
   if (!config.durable_objects.bindings.some(({ name }) => name === 'LIMITER')) {
     problems.push('manca il binding Durable Object LIMITER')
   }
