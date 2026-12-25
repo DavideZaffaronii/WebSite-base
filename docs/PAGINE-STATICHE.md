@@ -150,6 +150,8 @@ Cloudflare legge al massimo 2000 righe per un indirizzo solo e 100 con una parte
 
 Un redirect verso un altro sito con il dominio scritto per intero è accettato: lo decide chi scrive la regola, non chi visita. Il controllo è nel build: usa sempre `yarn deploy`, perché dopo un build fallito in `.output/` resta il file non controllato.
 
+Il build controlla come è scritta la destinazione, **non che esista**: un errore di battitura (`/it/chi-siam`) porta al 404, e così una sezione spostata verso un indirizzo che non ha una pagina (`/blog` verso `/it/notizie`, se esistono solo le singole notizie). Prova i redirect con `yarn preview`, almeno un indirizzo per regola. In `yarn dev` funzionano solo quelli di `routeRules`: un indirizzo scritto in `public/_redirects` lì risponde 404, perché quel file lo legge Cloudflare (e Wrangler in `yarn preview`), non Nuxt.
+
 Per un indirizzo con un redirect di `routeRules` il build non crea nessun file, e un link interno che lo usa non ferma il build: funziona, con un passaggio in più. Meglio correggere il link. Un vecchio indirizzo scritto solo in `public/_redirects` il build invece non lo conosce: un link interno che lo usa lo ferma, come ogni link rotto.
 
 ## Come sono fatti i test

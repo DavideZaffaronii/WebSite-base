@@ -230,6 +230,12 @@ describe('redirect di un progetto (routeRules e public/_redirects)', () => {
     }
   })
 
+  it('la destinazione non è controllata: se lì non c’è una pagina si arriva al 404', async () => {
+    const { headers } = await get('/vecchio/estate', { navigate: true })
+    expect(headers.location).toBe('/it/nuovo/estate')
+    expect(summary(await get(headers.location!, { navigate: true }))).toEqual(fromFile(404))
+  })
+
   it('vale solo per gli indirizzi dichiarati', async () => {
     expect(summary(await get('/vecchio-negozio', { navigate: true }))).toEqual(fromFile(404))
     // Una riga di public/_redirects vale per l'indirizzo scritto, non per quello con la barra finale
