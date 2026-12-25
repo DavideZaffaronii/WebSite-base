@@ -161,20 +161,30 @@ for (const [name, fixtures] of [
     const server = localUrl(ports[name])
     const paths = await sitemapPaths(request, server)
     test.setTimeout(180_000 + paths.length * 1_000)
-    const get = async (path: string, status = 200) => {
+    const read = async (path: string, status = 200) => {
       const response = await request.get(`${server}${path}`, { maxRedirects: 0 })
       expect(response.status(), path).toBe(status)
-      return cacheOf(response.headers())
+      return response.headers()
     }
+    const get = async (path: string, status = 200) => cacheOf(await read(path, status))
     const { worker, file } = UNDECLARED_CACHE
     expect(readAnswerer(outputOf(name), STATIC_PAGE)).toBe('file')
     expect(await get(STATIC_PAGE)).toEqual(file)
     for (const path of paths) {
       // Si guarda il build e non l'etag: può averlo anche una pagina del Worker, es. con `swr`
       const isFile = readAnswerer(outputOf(name), path) === 'file'
-      const cache = await get(path)
-      if (isFile) expect(cache, path).toEqual(expectedFileCache(name, path))
-      else expect(cache['cache-control'], path).toBeTruthy()
+      const headers = await read(path)
+      if (isFile) {
+        expect(cacheOf(headers), path).toEqual(expectedFileCache(name, path))
+        continue
+      }
+      expect(headers['cache-control'], path).toBeTruthy()
+      // Qui basta un valore qualsiasi, perché lo sceglie il progetto. Se però ha risposto un file, è
+      // answerer.ts a non aver riconosciuto l'indirizzo, e un valore sbagliato passerebbe per una
+      // scelta. `cf-cache-status` lo scrive solo chi serve i file: il Worker di prova non ha una cache
+      expect(headers, `${path}: per il build la crea il Worker`).not.toHaveProperty(
+        'cf-cache-status',
+      )
     }
     for (const path of fixtures) {
       const answerer = workerUnlessStatic(name, path)
