@@ -354,6 +354,22 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
     expect(problems).toContain('production → vars ha ancora il PUBLIC_APP_URL del template')
   })
 
+  it('un valore di primo livello, come il nome del Worker, sta nel blocco', () => {
+    const list = [{ workerName: NAME, examples: { ...examples, name: [NAME, `${NAME}-preview`] } }]
+    expect(check(NAME, { list })).toBe('')
+    const problems = check('sito-nuovo', {
+      list,
+      change: (all) => {
+        all.production!.name = NAME
+      },
+    })
+    expect(problems.split('\n')).toContainEqual(
+      expect.stringContaining(
+        `production → il blocco ha ancora il name del template "${NAME}" (${NAME}): `,
+      ),
+    )
+  })
+
   // Un elenco rimasto indietro non protegge più nessuno, e nessuno se ne accorgerebbe
   it('nel template l’elenco deve corrispondere a wrangler.jsonc', () => {
     const stale = check(NAME, {

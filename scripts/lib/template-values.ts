@@ -27,7 +27,7 @@ const ACCOUNT_WIDE_KEYS = [
 interface Found {
   key: string
   value: string
-  /** Es. `ratelimits.BURST_LIMITER` */
+  /** Es. `ratelimits.BURST_LIMITER`; per un campo di primo livello, come `name`, "il blocco" */
   place: string
 }
 
@@ -45,7 +45,9 @@ function findValues(node: unknown, keys: readonly string[], path: string[] = [])
   if (!isObject(node)) return []
   return Object.entries(node).flatMap(([key, value]) => {
     if (typeof value === 'string') {
-      return keys.includes(key) && value ? [{ key, value, place: path.join('.') }] : []
+      return keys.includes(key) && value
+        ? [{ key, value, place: path.join('.') || 'il blocco' }]
+        : []
     }
     return findValues(value, keys, [
       ...path,
