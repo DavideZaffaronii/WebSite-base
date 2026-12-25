@@ -184,6 +184,8 @@ npx wrangler tail --env production
 3. Controlla che non sia nello spam e che SPF, DKIM e DMARC risultino superati (Gmail: "Mostra originale").
 4. Invia altre tre volte di seguito: la quarta deve essere rifiutata con l'invito ad aspettare.
 
+La prova consuma i limiti veri: tre invii accettati sono il massimo della giornata per quell'indirizzo email (`contactPerSender`) e tre dei dieci della rete da cui scrivi (`contactPerIp`). Per ripeterla nello stesso giorno aspetta dieci minuti e usa **un altro indirizzo**; con lo stesso il form rifiuta già il primo invio, ed è il comportamento voluto.
+
 Se il form risponde "servizio non disponibile" (`503`), il motivo è nei log:
 
 | Nel log                                   | Causa                                                                                                                                             | Rimedio                                                                                                                                                                                                             |
