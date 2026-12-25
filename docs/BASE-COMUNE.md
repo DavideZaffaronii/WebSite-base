@@ -72,7 +72,7 @@ Cambiare il nome in `wrangler.jsonc` non sposta le immagini. In quest'ordine:
 
 I test della base girano anche nelle derivate, dove la stessa pagina può arrivare da un'altra parte: nella base la crea il Worker, in un sito vetrina è un file. Un test che lo dà per scontato qui passa e là fallisce. Due difese:
 
-1. **`yarn test:e2e`, solo nella base**, dopo i test normali li ripete su una copia temporanea trasformata in un sito tutto statico: pagine prerenderizzate, redirect in `_redirects`, `/` statica e `not_found_handling: "404-page"`. La copia la prepara `scripts/lib/static-site.ts`; costa circa 5 minuti in più. Per eseguire solo questa parte: `yarn test:e2e --static`.
+1. **`yarn test:e2e`, solo nella base**, dopo i test normali li ripete su una copia temporanea trasformata in un sito tutto statico: pagine prerenderizzate, redirect in `_redirects`, `/` statica e `not_found_handling: "404-page"`. La copia la prepara `scripts/lib/static-site.ts`; costa circa 5 minuti in più. Succede **solo senza argomenti**: con `--skip-build` o con il nome di un file di test la copia statica non viene provata. Per eseguire solo questa parte, anche su un solo file: `yarn test:e2e --static`.
 2. **Una prova su ogni derivata**, in un clone temporaneo e mai nella repo vera. La copia della base non ha le pagine, i moduli e i test delle derivate:
 
    ```sh
