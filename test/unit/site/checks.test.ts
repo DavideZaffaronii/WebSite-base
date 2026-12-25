@@ -274,6 +274,57 @@ describe('findConfigProblems', () => {
     const site = { ...config.site, domain: 'https://www.azienda.example', locales: ['en' as const] }
     expect(findConfigProblems({ ...config, site })).toHaveLength(2)
   })
+
+  const { email, legalPages } = config.site
+  it.each([
+    ['un colore che non è #rrggbb', { themeColor: 'rosso' }, 'themeColor'],
+    ['una versione della policy sotto 1', { policyVersion: 0 }, 'policyVersion'],
+    [
+      'un destinatario che non è un indirizzo',
+      { email: { ...email, contactRecipient: 'ufficio' } },
+      'email.contactRecipient',
+    ],
+    [
+      'un mittente che non è un indirizzo',
+      { email: { ...email, sender: { ...email.sender, address: 'noreply' } } },
+      'email.sender.address',
+    ],
+    [
+      'un nome del mittente oltre 70 caratteri',
+      { email: { ...email, sender: { ...email.sender, name: 'a'.repeat(71) } } },
+      'email.sender.name',
+    ],
+    [
+      'una pagina legale senza la lingua davanti',
+      { legalPages: { ...legalPages, privacy: { it: '/privacy', en: '/en/privacy' } } },
+      'legalPages.privacy.it',
+    ],
+    [
+      'una pagina legale che finisce con /',
+      { legalPages: { ...legalPages, privacy: { it: '/it/privacy', en: '/en/privacy/' } } },
+      'legalPages.privacy.en',
+    ],
+  ])('in site.ts segnala %s', (_case, changes, field) => {
+    const site = { ...config.site, ...changes }
+    expect(findConfigProblems({ ...config, site })).toEqual([
+      expect.stringContaining(`site/site.ts → ${field}:`),
+    ])
+  })
+
+  it('di un servizio accetta solo origini https:// o wss:// senza percorso, e un id di minuscole', () => {
+    // Anche dove non arriva codice: lì il controllo sulle fonti lascerebbe passare `*` e `data:`
+    const sources = ['http://stats.example.com', 'https://stats.example.com/a.gif', 'data:', '*']
+    for (const source of sources) {
+      expect(findConfigProblems(withService({ 'img-src': [source] })), source).toContainEqual(
+        expect.stringContaining('site/site.ts → thirdPartyServices.0.csp.img-src.0:'),
+      )
+    }
+    const [service] = withService({}).site.thirdPartyServices
+    const site = { ...config.site, thirdPartyServices: [{ ...service!, id: 'Stats 1' }] }
+    expect(findConfigProblems({ ...config, site })).toEqual([
+      expect.stringContaining('site/site.ts → thirdPartyServices.0.id:'),
+    ])
+  })
 })
 
 describe('findMissingLegalPages', () => {
