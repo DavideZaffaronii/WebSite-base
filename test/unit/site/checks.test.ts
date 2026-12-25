@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   findConfigProblems,
+  findEncodedPagePaths,
   findMissingLegalPages,
   findPublishBlockers,
   findWarnings,
@@ -285,6 +286,51 @@ describe('findMissingLegalPages', () => {
     const site = { ...config.site, legalPages: { ...config.site.legalPages, terms } }
     const pages = legalPaths.map((path) => ({ path }))
     expect(findMissingLegalPages(site, pages)).toEqual(['/it/termini (terms)', '/en/terms (terms)'])
+  })
+})
+
+describe('findEncodedPagePaths', () => {
+  it('accetta gli indirizzi scritti senza caratteri da codificare, anche con parametri', () => {
+    const pages = [
+      { path: '/' },
+      { path: '/it' },
+      { path: '/it/chi-siamo' },
+      { path: '/it/listino_2026.v2~bozza' },
+      { path: '/it/prodotti/:id(\\d+)' },
+      { path: '/en/:slug(.*)*' },
+      { path: '/it/area', children: [{ path: 'profilo' }, { path: ':scheda?' }] },
+    ]
+    expect(findEncodedPagePaths(pages)).toEqual([])
+  })
+
+  it('elenca quelli con lettere accentate, spazi o `%`, come li ha scritti chi ha fatto la pagina', () => {
+    const pages = [
+      // Un file `caffè.vue`: Nuxt passa il percorso già codificato
+      { path: '/it/caff%C3%A8' },
+      // Un percorso tradotto, scritto in `definePageMeta`
+      { path: '/it/tè-verde' },
+      { path: '/en/about us' },
+      { path: '/it/sconto-100%' },
+      { path: '/it/ok' },
+    ]
+    expect(findEncodedPagePaths(pages)).toEqual([
+      '/it/caffè',
+      '/it/tè-verde',
+      '/en/about us',
+      '/it/sconto-100%',
+    ])
+  })
+
+  it('guarda anche le pagine annidate, e nomina ogni indirizzo una volta', () => {
+    const pages = [
+      { path: '/it/società', children: [{ path: 'chi-siamo' }, { path: 'attività' }] },
+      { path: '/it/societ%C3%A0' },
+    ]
+    expect(findEncodedPagePaths(pages)).toEqual([
+      '/it/società',
+      '/it/società/chi-siamo',
+      '/it/società/attività',
+    ])
   })
 })
 
