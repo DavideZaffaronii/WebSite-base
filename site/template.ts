@@ -22,4 +22,16 @@
  */
 import { defineTemplates } from '../shared/site/template-schema.ts'
 
-export const templates = defineTemplates([])
+export const templates = defineTemplates([
+  {
+    workerName: 'website-base',
+    examples: {
+      // `yarn build` non confronta i nomi dei Worker con site/site.ts: con uno di questi il deploy
+      // sostituirebbe un altro sito
+      name: ['website-base-local', 'website-base', 'website-base-preview'],
+      pattern: ['www.azienda.example'],
+      namespace_id: ['349649087', '263415783', '839679719'],
+      bucket_name: ['website-base-media-local', 'website-base-media', 'website-base-media-preview'],
+    },
+  },
+])
