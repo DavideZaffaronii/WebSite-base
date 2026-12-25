@@ -250,6 +250,9 @@ describe('regole per endpoint', () => {
       ['/api/a/%252F', '/api/a/**'],
       ['/api/a//', '/api/a/**'],
       ['/api/a/1%2F', '/api/a/**'],
+      // Anche minuscolo: `b%2fc` è un solo nome, non il percorso /api/a/b/c
+      ['/api/a/b%2Fc', '/api/a/**'],
+      ['/api/a/b%2fc', '/api/a/**'],
       ['/api/a/%20', '/api/a/**'],
       ['/api/a/b/%2F', '/api/a/b/**'],
       ['/api/a/b//', '/api/a/b/**'],
