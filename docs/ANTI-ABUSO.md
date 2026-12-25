@@ -240,7 +240,7 @@ Tutto in `site/limits.ts`, dove accanto a ogni valore c'è il motivo. Le modific
 | Il progetto invia anche email di sicurezza          | `email.ceilings.notification` sotto `dailyCap`, per riservare loro dello spazio |
 | Piano Brevo a pagamento                             | `email.dailyCap`                                                                |
 
-- **`burst`** e ogni `readBurst` devono coincidere con `ratelimits` in `wrangler.jsonc`: lo controlla `yarn lint`.
+- **`burst`** e ogni `readBurst` devono coincidere con `ratelimits` in `wrangler.jsonc`: lo controlla `yarn lint`. Anche ogni `burstBinding`, compreso quello di `request.defaults`, deve esserci in ogni ambiente: senza, il Worker risponde 503 a ogni invio che segue quella regola.
 - **Nessuna finestra oltre 24 ore**: lo impedisce lo schema, perché l'informativa privacy promette quel massimo.
 - **Difficoltà ALTCHA.** Sale da sola di livello quando un IP o tutto il sito chiedono molte verifiche. Il terzo livello è il **tetto massimo**: circa 2–3 secondi su un computer recente, di più su un telefono economico. Non alzarlo senza provarlo su un dispositivo lento.
 - **`blockDisposable: true`** rifiuta gli indirizzi usa e getta con un elenco open source (`disposable-email-domains-js`). Pesa circa 70 KB compressi sul Worker, solo se acceso. Si aggiorna con le dipendenze.

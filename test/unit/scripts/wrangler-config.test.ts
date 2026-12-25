@@ -157,6 +157,27 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     expect(problems).not.toContain('production →')
   })
 
+  it('anche il binding della regola predefinita deve esserci in ogni ambiente', () => {
+    // Senza, ogni scrittura su un percorso che non ha una regola sua risponderebbe 503
+    const defaults = { ...limits.request.defaults, burstBinding: 'PROVA_LIMITER' }
+    const problems = (...envs: string[]) =>
+      problemsAfter(
+        (all) => {
+          for (const env of envs) {
+            const simple = { limit: 200, period: 60 as const }
+            const namespace_id = `57721566${env.length}`
+            all[env]!.ratelimits.push({ name: 'PROVA_LIMITER', simple, namespace_id })
+          }
+        },
+        {},
+        { ...limits, request: { ...limits.request, defaults } },
+      )
+    expect(problems('', 'production').split('\n')).toEqual([
+      'preview → manca ratelimits.PROVA_LIMITER, usato in site/limits.ts',
+    ])
+    expect(problems('', 'production', 'preview')).toBe('')
+  })
+
   it('un limite sulle letture deve esserci in ogni ambiente, con gli stessi valori', () => {
     const readBurst = { binding: 'PROVA_LETTURE', limit: 100, periodSeconds: 60 as const }
     const endpoint = { contentTypes: ['application/json' as const], maxBodyBytes: 1024, readBurst }

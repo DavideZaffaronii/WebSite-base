@@ -86,13 +86,14 @@ function environmentProblems(
       `ratelimits.BURST_LIMITER deve coincidere con burst in site/limits.ts (${limit} ogni ${periodSeconds} secondi)`,
     )
   }
-  const burstBindings = Object.values(limits.request.endpoints).map((rule) => rule.burstBinding)
+  const { defaults, endpoints } = limits.request
+  const burstBindings = [defaults, ...Object.values(endpoints)].map((rule) => rule.burstBinding)
   for (const name of new Set(burstBindings)) {
     if (name && !config.ratelimits.some((ratelimit) => ratelimit.name === name)) {
       problems.push(`manca ratelimits.${name}, usato in site/limits.ts`)
     }
   }
-  for (const [endpoint, { readBurst }] of Object.entries(limits.request.endpoints)) {
+  for (const [endpoint, { readBurst }] of Object.entries(endpoints)) {
     if (!readBurst) continue
     const found = config.ratelimits.find(({ name }) => name === readBurst.binding)?.simple
     if (found?.limit !== readBurst.limit || found.period !== readBurst.periodSeconds) {
