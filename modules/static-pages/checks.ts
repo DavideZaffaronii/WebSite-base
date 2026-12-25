@@ -162,7 +162,7 @@ function assertRedirect(
   if (/\p{Cc}/u.test(from + to)) fail('gli indirizzi contengono caratteri di controllo')
   if (!from.startsWith('/')) fail('l\'indirizzo di partenza deve iniziare con "/"')
   if (status !== undefined && !statuses.includes(status)) {
-    fail(`stato ${status} non valido: usa 301 o 302`)
+    fail(`stato ${status} non valido: usa uno tra ${statuses.join(', ')}`)
   }
   const target = JSON.stringify(to)
   if (to.includes('\\')) {
@@ -196,8 +196,64 @@ function assertRedirect(
   }
 }
 
+/** Come Cloudflare riconosce una parte variabile nell'indirizzo di partenza. */
+const VARIABLE = /\*|:[A-Za-z]\w*/
+const isVariable = (from: string) => VARIABLE.test(from)
+
+/** I limiti di Cloudflare: ciò che li supera viene saltato, con un solo avviso. */
+const LIMITS = { lineLength: 2000, fixedLines: 2000, variableLines: 100 }
+
+/**
+ * Una riga che Cloudflare accetta ma legge in un altro modo, o che scarta: a volte senza nemmeno un
+ * avviso. Il redirect non esisterebbe, o varrebbe per indirizzi diversi da quelli scritti. Ogni caso è
+ * stato provato con Wrangler.
+ */
+function assertLine(origin: string, from: string, to: string, status: string | undefined) {
+  const fail = (problem: string): never => {
+    throw new Error(`${origin}: ${problem}`)
+  }
+  const [source, target] = [JSON.stringify(from), JSON.stringify(to)]
+  if (/[?#]/.test(from)) {
+    fail(
+      `${source} contiene "?" o "#", ma Cloudflare guarda solo il percorso: la regola varrebbe con qualsiasi parametro. Togli quella parte`,
+    )
+  }
+  // `*` si chiama `splat`
+  const names = [...from.matchAll(new RegExp(VARIABLE, 'g'))].map(([part]) =>
+    part === '*' ? 'splat' : part.slice(1),
+  )
+  if (new Set(names).size < names.length) {
+    fail(
+      `${source} usa due volte la stessa parte variabile: Cloudflare scarta la regola senza avvisare`,
+    )
+  }
+  if (to.includes('*')) {
+    fail(
+      `in ${target} "*" non è una parte variabile: in routeRules si scrive "/**" alla fine, in public/_redirects ":splat"`,
+    )
+  }
+  const unknown = [...to.replace(/^https:/, '').matchAll(/:([A-Za-z]\w*)/g)]
+    .map(([, name]) => name!)
+    .find((name) => !names.includes(name))
+  if (unknown) {
+    fail(
+      `${target} usa ":${unknown}", che l'indirizzo di partenza non definisce: resterebbe scritto così nell'indirizzo di arrivo`,
+    )
+  }
+  if (!to.startsWith('/')) {
+    if (status === '200') fail('con lo stato 200 la destinazione deve essere una pagina del sito')
+    return
+  }
+  if (/\/index(?:\.html)?$/.test(to.split(/[?#]/, 1)[0]!)) {
+    fail(
+      `${target} finisce con "/index" o "/index.html": Cloudflare lo riporta all'indirizzo senza, e in alcuni casi scarta la regola. Scrivi l'indirizzo della pagina, per esempio "/it"`,
+    )
+  }
+}
+
 /** Le righe di `public/_redirects`, senza i commenti, controllate come i redirect di `routeRules`. */
 function assertOwnLines(lines: string[]) {
+  const seen = new Set<string>()
   for (const line of lines.filter((line) => !line.startsWith('#'))) {
     const origin = `_redirects, riga ${JSON.stringify(line)}`
     const [from, to, status, ...rest] = line.split(/\s+/)
@@ -205,6 +261,36 @@ function assertOwnLines(lines: string[]) {
       throw new Error(`${origin}: troppe parti, bastano indirizzo, destinazione e stato`)
     }
     assertRedirect(origin, from!, to, status, LINE_STATUSES)
+    assertLine(origin, from!, to!, status)
+    if (seen.has(from!)) {
+      throw new Error(
+        `${origin}: ${JSON.stringify(from)} è già in un'altra riga, e Cloudflare usa solo la prima`,
+      )
+    }
+    seen.add(from!)
+  }
+}
+
+/** Ferma il build se Cloudflare salterebbe una parte del file. */
+function assertLimits(lines: string[]) {
+  const rules = lines.filter((line) => !line.startsWith('#'))
+  const long = rules.find((line) => line.length > LIMITS.lineLength)
+  if (long) {
+    throw new Error(
+      `_redirects, riga "${long.slice(0, 80)}…": supera i ${LIMITS.lineLength} caratteri, e Cloudflare la salterebbe`,
+    )
+  }
+  const variable = rules.filter((line) => isVariable(line.split(/\s+/, 1)[0]!)).length
+  const fixed = rules.length - variable
+  if (fixed > LIMITS.fixedLines) {
+    throw new Error(
+      `_redirects ha ${fixed} righe per un indirizzo solo: Cloudflare ne legge ${LIMITS.fixedLines} e salta le altre. Un redirect di routeRules ne occupa due, con e senza la barra finale`,
+    )
+  }
+  if (variable > LIMITS.variableLines) {
+    throw new Error(
+      `_redirects ha ${variable} righe con una parte variabile ("*" o ":nome"): Cloudflare ne legge ${LIMITS.variableLines} e salta le altre`,
+    )
   }
 }
 
@@ -234,32 +320,37 @@ export function mergeRedirects(current: string, rules: Record<string, RedirectRu
     const { to, statusCode } = rules[path]!.redirect!
     const origin = `Redirect da ${JSON.stringify(path)}`
     assertRedirect(origin, path, to, String(statusCode), REDIRECT_STATUSES)
+    const add = (from: string, target: string) => {
+      assertLine(origin, from, target, String(statusCode))
+      lines.set(from, `${from} ${target} ${statusCode}`)
+    }
     if (!isSection(path)) {
-      for (const from of bothForms(path)) lines.set(from, `${from} ${to} ${statusCode}`)
+      for (const from of bothForms(path)) add(from, to)
       continue
     }
     const section = path.slice(0, -'/**'.length)
     // Per Nitro `/vecchio/**` comprende `/vecchio`, per Cloudflare no
     for (const from of section ? bothForms(section) : []) {
-      if (!exact.has(from)) lines.set(from, `${from} ${to.replace(/\/\*\*$/, '')} ${statusCode}`)
+      if (!exact.has(from)) add(from, to.replace(/\/\*\*$/, ''))
     }
-    lines.set(`${section}/*`, `${section}/* ${to.replace(/\/\*\*$/, '/:splat')} ${statusCode}`)
+    add(`${section}/*`, to.replace(/\/\*\*$/, '/:splat'))
   }
   const added = [...lines]
     .map(([from, line]) => ({ from, line }))
     .filter(({ from }) => !declared.has(from))
-  // Cloudflare vuole prima le regole senza parti variabili
-  const isVariable = (line: string) => /^\s*\S*(?:\*|\/:)/.test(line)
-  // Tra quelle con una parte variabile Cloudflare usa la prima che corrisponde, routeRules la più
+  const ownIsVariable = (line: string) => isVariable(line.split(/\s+/, 1)[0]!)
+  // Tra le righe con una parte variabile Cloudflare usa la prima che corrisponde, routeRules la più
   // precisa, cioè la più lunga: `/blog/2020/**` va scritta prima di `/blog/**`
   const precise = added
-    .filter(({ line }) => isVariable(line))
+    .filter(({ from }) => isVariable(from))
     .sort((a, b) => b.from.length - a.from.length)
+  // Cloudflare vuole prima le regole senza parti variabili
   const sorted = [
-    ...own.filter((line) => !isVariable(line)),
-    ...added.filter(({ line }) => !isVariable(line)).map(({ line }) => line),
-    ...own.filter((line) => isVariable(line)),
+    ...own.filter((line) => !ownIsVariable(line)),
+    ...added.filter(({ from }) => !isVariable(from)).map(({ line }) => line),
+    ...own.filter((line) => ownIsVariable(line)),
     ...precise.map(({ line }) => line),
   ]
+  assertLimits(sorted)
   return sorted.length > 0 ? `${sorted.join('\n')}\n` : ''
 }

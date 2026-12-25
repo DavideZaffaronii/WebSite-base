@@ -137,7 +137,13 @@ Il build controlla i redirect di tutte e due le fonti e si ferma se uno è scrit
 - la destinazione inizia con `/` seguita da una parte fissa (`/it/notizie/:splat`), oppure con `https://` e un dominio scritto per intero (`https://shop.example/:splat`);
 - sono rifiutati `/:splat`, `/**`, `//altro.example`, `https://:splat`, `https://shop.example:splat` e le barre rovesciate: con `/vecchio/* /:splat` l'indirizzo `/vecchio//altro.example` porterebbe a `//altro.example`, cioè a un altro sito, con il dominio del cliente nel link;
 - sono rifiutati anche `.` e `..` in qualsiasi punto di un indirizzo, pure scritti `%2e`: Cloudflare li risolve quando legge la riga, e `/it/../:splat` diventerebbe `/:splat`;
+- l'indirizzo di partenza è un percorso, senza `?` e `#`: Cloudflare guarda solo quello, e la regola varrebbe con qualsiasi parametro;
+- ogni parte variabile (`*`, `:nome`) compare una volta sola nell'indirizzo di partenza, e la destinazione usa solo quelle che lì sono definite (`:splat` per `*`): altrimenti Cloudflare scarta la regola senza avvisare, o lascia `:splat` scritto così nell'indirizzo di arrivo;
+- la destinazione non finisce con `/index` o `/index.html`: si scrive l'indirizzo della pagina (`/it`);
+- in `public/_redirects` ogni indirizzo di partenza sta in una riga sola: Cloudflare userebbe la prima e salterebbe le altre;
 - lo stato è `301`, `302`, `303`, `307` o `308`. In `public/_redirects` si può omettere (vale `302`) o scrivere `200`, che mostra un'altra pagina del sito senza cambiare indirizzo.
+
+Cloudflare legge al massimo 2000 righe per un indirizzo solo e 100 con una parte variabile, ognuna di 2000 caratteri al massimo, e salta il resto: se `_redirects` ne ha di più il build si ferma. Un redirect di `routeRules` per un indirizzo solo occupa due righe, con e senza la barra finale.
 
 Un redirect verso un altro sito con il dominio scritto per intero è accettato: lo decide chi scrive la regola, non chi visita. Il controllo è nel build: usa sempre `yarn deploy`, perché dopo un build fallito in `.output/` resta il file non controllato.
 

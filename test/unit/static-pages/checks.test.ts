@@ -179,6 +179,21 @@ describe('_redirects', () => {
     ['a /it 301', 'deve iniziare con "/"'],
     ['https://sito.example/a /it 301', 'deve iniziare con "/"'],
     ['/a\u0000 /it 301', 'caratteri di controllo'],
+    // Cloudflare guarda solo il percorso: la regola varrebbe per `/cerca` con qualsiasi parametro
+    ['/cerca?q=vino /it 301', 'solo il percorso'],
+    ['/pagina#parte /it 301', 'solo il percorso'],
+    // Scartate senza nemmeno un avviso
+    ['/a/*/b/* /it/:splat 301', 'due volte'],
+    ['/p/:id/:id /it/p/:id 301', 'due volte'],
+    ['/a/*/:splat /it 301', 'due volte'],
+    // Resterebbero scritte così nell'indirizzo di arrivo
+    ['/a /it/:splat 301', 'non definisce'],
+    ['/p/:id /it/p/:nome 301', 'non definisce'],
+    ['/blog/* /it/notizie/* 301', '":splat"'],
+    // Saltate con un avviso
+    ['/a https://altro.example/pagina 200', 'stato 200'],
+    ['/blog/* /it/index.html 301', '/index'],
+    ['/blog/ /it/index 301', '/index'],
   ])('rifiuta la riga scritta a mano %j (%s)', (line, reason) => {
     expect(() => mergeRedirects(`/prima /it 301\n${line}\n`, {})).toThrow(reason)
     expect(() => mergeRedirects(`${line}\r\n`, {})).toThrow(`riga ${JSON.stringify(line)}`)
@@ -268,6 +283,58 @@ describe('_redirects', () => {
       '/blog/2020/vecchi/* /it/vecchi/:splat 301',
       '/blog/2020/* /it/archivio/:splat 301',
     ])
+  })
+
+  it('rifiuta due righe per lo stesso indirizzo: Cloudflare userebbe solo la prima', () => {
+    expect(() => mergeRedirects('/a /it 301\n/b /it 301\n/a /en 301\n', {})).toThrow(
+      'riga "/a /en 301": "/a" è già in un\'altra riga',
+    )
+  })
+
+  it('rifiuta una riga più lunga di 2000 caratteri, che Cloudflare salterebbe', () => {
+    const line = (length: number) => `/a /it/${'x'.repeat(length - '/a /it/ 301'.length)} 301\n`
+    expect(mergeRedirects(line(2000), {})).toBe(line(2000))
+    expect(() => mergeRedirects(line(2001), {})).toThrow('2000 caratteri')
+    expect(() => mergeRedirects('', { '/a': to(`/it/${'x'.repeat(2000)}`, 301) })).toThrow(
+      '2000 caratteri',
+    )
+  })
+
+  it('dice quali stati sono ammessi', () => {
+    expect(() => mergeRedirects('/a /it 404\n', {})).toThrow('200, 301, 302, 303, 307, 308')
+    expect(() => mergeRedirects('', { '/a': to('/it', 200) })).toThrow('301, 302, 303, 307, 308')
+  })
+
+  // Oltre questi numeri Cloudflare salta le righe, con un solo avviso
+  describe('limiti di Cloudflare', () => {
+    const fixed = (count: number) =>
+      Array.from({ length: count }, (_, index) => `/vecchia-${index} /it 301\n`).join('')
+    const variable = (count: number) =>
+      Array.from({ length: count }, (_, index) => `/sezione-${index}/* /it 301\n`).join('')
+
+    it('2000 righe per un indirizzo solo e 100 con una parte variabile sono ammesse', () => {
+      const lines = fixed(2000) + variable(100)
+      expect(mergeRedirects(lines, {})).toBe(lines)
+    })
+
+    it('una riga in più ferma il build', () => {
+      expect(() => mergeRedirects(fixed(2001), {})).toThrow('2001 righe')
+      expect(() => mergeRedirects(variable(101), {})).toThrow('101 righe')
+    })
+
+    it('contano anche le righe che il build aggiunge per routeRules', () => {
+      // Due righe: con e senza la barra finale
+      expect(() => mergeRedirects(fixed(1999), { '/a': to('/it', 301) })).toThrow('2001 righe')
+      expect(() => mergeRedirects(variable(100), { '/a/**': to('/it', 301) })).toThrow('101 righe')
+    })
+
+    it('una parte variabile è ciò che Cloudflare legge come tale, anche in mezzo a un indirizzo', () => {
+      const lines = Array.from(
+        { length: 101 },
+        (_, index) => `/wiki-${index}/Categoria:Vini /it 301\n`,
+      )
+      expect(() => mergeRedirects(lines.join(''), {})).toThrow('101 righe')
+    })
   })
 
   it('senza redirect non crea il file', () => {
