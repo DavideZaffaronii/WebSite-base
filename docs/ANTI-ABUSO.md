@@ -357,7 +357,8 @@ Non ruotare `LOG_HMAC_KEY` durante un attacco: azzererebbe tutti i contatori.
 
 ## Privacy
 
-- IP ed email non vengono mai scritti in chiaro, né nei log né nei contatori: solo impronte HMAC con `LOG_HMAC_KEY`.
+- IP ed email non vengono mai scritti in chiaro, né nei log né nei contatori delle quote (livello 3): solo impronte HMAC con `LOG_HMAC_KEY`.
+- Fa eccezione il conteggio delle **raffiche** (livello 2): al binding di Cloudflare il Worker passa l'IP così com'è (per IPv6 il prefisso /64) insieme al nome del contatore. Non lo salva nessuno dei nostri archivi: lo usa Cloudflare, che quell'IP lo riceve comunque con ogni richiesta, per un contatore che dura quanto la finestra: al massimo un minuto.
 - I **contatori** si cancellano da soli alla scadenza della finestra, al massimo dopo 24 ore. La chiave non cambia ogni giorno, altrimenti a mezzanotte ripartirebbero da zero.
 - Nei **log** l'impronta dell'IP cambia ogni giorno. Cloudflare li conserva al massimo 7 giorni.
 - `invocation_logs: false` in `wrangler.jsonc`: Cloudflare non registra indirizzi visitati, intestazioni o IP di ogni richiesta. Non riattivarlo.
