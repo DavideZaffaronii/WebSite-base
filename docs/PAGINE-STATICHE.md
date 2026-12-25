@@ -128,6 +128,8 @@ Un'intera sezione si sposta con una riga sola: `'/blog/**': { redirect: { to: '/
 
 Un redirect di `routeRules` vale con e senza la barra finale, come in `yarn dev`: `/chi-siamo` e `/chi-siamo/` portano alla stessa pagina, perché il build scrive una riga per ciascuno (non per gli indirizzi con un'estensione, come `/chi-siamo.html`). Dentro una sezione la barra finale resta nella destinazione: `/blog/estate/` porta a `/it/notizie/estate/`, e da lì Cloudflare a `/it/notizie/estate`, con un passaggio in più.
 
+In `routeRules` l'unica parte variabile è `/**` alla fine, nell'indirizzo di partenza e nella destinazione: le altre forme (`*` in mezzo, `:nome` nella destinazione) Nuxt e Cloudflare le leggono in due modi diversi, e il build le rifiuta. Si scrivono in `public/_redirects`, con le regole di Cloudflare.
+
 Oppure, per elenchi lunghi, un file `public/_redirects` con una riga per indirizzo (`/chi-siamo.html /it/chi-siamo 301`). Il build unisce le due fonti in `_redirects`, che Cloudflare esegue senza il Worker. A parità di indirizzo vale la riga di `public/_redirects`. Una riga di questo file vale solo per l'indirizzo scritto: se il vecchio sito usava la barra finale, scrivi `/chi-siamo/ /it/chi-siamo 301`, o tutte e due le forme.
 
 Quando due sezioni si sovrappongono (`/blog/**` e `/blog/2020/**`), in `routeRules` vale la più precisa, in qualunque ordine siano scritte: il build le scrive in `_redirects` in quell'ordine, perché Cloudflare usa la prima riga che corrisponde. Le righe con `*` di `public/_redirects` restano invece nell'ordine in cui le scrivi, e vengono prima di quelle di `routeRules`: lì metti tu per prima la più precisa.

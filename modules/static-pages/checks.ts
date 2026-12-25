@@ -251,6 +251,37 @@ function assertLine(origin: string, from: string, to: string, status: string | u
   }
 }
 
+/**
+ * Le forme che `routeRules` e Cloudflare leggono in due modi: il redirect farebbe una cosa in `yarn dev`
+ * e un'altra sul sito pubblicato. Provate con il router di Nitro e con Wrangler.
+ */
+function assertRouteRule(origin: string, path: string, to: string) {
+  const fail = (problem: string): never => {
+    throw new Error(`${origin}: ${problem}`)
+  }
+  const isSection = path.endsWith('/**')
+  const fixed = isSection ? path.slice(0, -'/**'.length) : path
+  // Per routeRules `*` è una parte sola dell'indirizzo, per Cloudflare tutto ciò che segue
+  if (fixed.includes('*')) {
+    fail(
+      'in routeRules "*" vale solo alla fine dell\'indirizzo, scritto "/**". Le altre forme si scrivono in public/_redirects',
+    )
+  }
+  // routeRules non applicherebbe mai la regola, Cloudflare leggerebbe `:nome` come parte variabile
+  if (/[^/]:/.test(fixed)) {
+    fail('routeRules non riconosce ":" in mezzo a una parte dell\'indirizzo')
+  }
+  if (!isSection && to.endsWith('/**')) {
+    fail('"/**" nella destinazione vale solo se anche l\'indirizzo di partenza finisce con "/**"')
+  }
+  const name = /:[A-Za-z]\w*/.exec(to.replace(/^https:/, ''))?.[0]
+  if (name) {
+    fail(
+      `routeRules non sostituisce "${name}" nella destinazione: usa "/**", o scrivi la riga in public/_redirects`,
+    )
+  }
+}
+
 /** Le righe di `public/_redirects`, senza i commenti, controllate come i redirect di `routeRules`. */
 function assertOwnLines(lines: string[]) {
   const seen = new Set<string>()
@@ -320,6 +351,7 @@ export function mergeRedirects(current: string, rules: Record<string, RedirectRu
     const { to, statusCode } = rules[path]!.redirect!
     const origin = `Redirect da ${JSON.stringify(path)}`
     assertRedirect(origin, path, to, String(statusCode), REDIRECT_STATUSES)
+    assertRouteRule(origin, path, to)
     const add = (from: string, target: string) => {
       assertLine(origin, from, target, String(statusCode))
       lines.set(from, `${from} ${target} ${statusCode}`)

@@ -149,6 +149,30 @@ describe('_redirects', () => {
     },
   )
 
+  // In `yarn dev` il redirect farebbe una cosa, sul sito pubblicato un'altra: per routeRules `*` è una
+  // parte sola dell'indirizzo e `:id` nella destinazione resta scritto così, per Cloudflare no
+  it.each([
+    ['/a/*/b', to('/it', 301), '"/**"'],
+    ['/sezione/*', to('/it', 301), '"/**"'],
+    ['/m/**/x', to('/it', 301), '"/**"'],
+    ['/a**', to('/it', 301), '"/**"'],
+    ['/wiki/Categoria:Vini', to('/it', 301), '":"'],
+    ['/a', to('/it/**', 301), "anche l'indirizzo di partenza"],
+    ['/p/:id', to('/it/prodotti/:id', 301), 'non sostituisce ":id"'],
+    ['/vecchio/**', to('/it/nuovo/:splat', 301), 'non sostituisce ":splat"'],
+  ])(
+    'rifiuta %j → %j: routeRules e Cloudflare lo leggono in due modi (%s)',
+    (from, rule, reason) => {
+      expect(() => mergeRedirects('', { [from]: rule })).toThrow(reason)
+    },
+  )
+
+  it('accetta in routeRules una parte con un nome, se la destinazione è fissa', () => {
+    expect(mergeRedirects('', { '/p/:id': to('/it/prodotti', 301) })).toBe(
+      '/p/:id/ /it/prodotti 301\n/p/:id /it/prodotti 301\n',
+    )
+  })
+
   // Le righe di `public/_redirects` arrivano a Cloudflare così come sono: valgono le stesse regole
   it.each([
     ['/old/* /:splat 301', 'fuori dal sito'],
