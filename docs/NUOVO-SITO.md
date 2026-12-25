@@ -51,11 +51,11 @@ yarn install
 yarn lint && yarn typecheck && yarn test && yarn test:e2e
 ```
 
-Come risolvere i conflitti: [BASE-COMUNE.md](BASE-COMUNE.md#aggiornare-una-derivata). Sono pochi se si modificano solo i file di progetto elencati lì e i test del template indicati al [passo 4](#4-pagine-e-grafica), dove si toccano solo selettori e indirizzi.
+Come risolvere i conflitti: [BASE-COMUNE.md](BASE-COMUNE.md#aggiornare-una-derivata). Sono pochi se si modificano solo i file di progetto elencati lì e i test del template indicati al [passo 4](#4-pagine-e-grafica), dove si toccano solo selettori e indirizzi. Per il sito i file del template valgono come quelli della base: in un conflitto su `test/e2e/static-site.spec.ts` tieni la versione del template (`git checkout --theirs <file>`) e riapplica i tuoi selettori; nei due test della homepage segnaposto, che sono file di progetto, tieni la tua.
 
 ### Con "Use this template"
 
-**[Tu]** Pagina di `WebSite-base` su GitHub → **Use this template** → **Create a new repository** → privata. Poi `git clone` della repository nuova.
+**[Tu]** Pagina di `WebSite-base` su GitHub → **Use this template** → **Create a new repository** → privata. Poi `git clone` della repository nuova. Il pulsante compare solo se in `WebSite-base` è attiva la spunta **Settings → Template repository**.
 
 ### Primo avvio
 
