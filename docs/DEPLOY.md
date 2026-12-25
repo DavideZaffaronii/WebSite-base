@@ -234,7 +234,7 @@ yarn deploy
 È un secondo Worker, con risorse proprie: bucket, segreti, contatori e tutto ciò che il blocco `preview` di `wrangler.jsonc` elenca. Serve a mostrare modifiche prima di pubblicarle; le pagine dicono ai motori di ricerca di non indicizzarle.
 
 1. Crea i bucket e le altre risorse del blocco `preview` (passo 4: di norma il nome finisce con `-preview`) e inserisci tutti i [segreti](#6-segreti-di-produzione) con `--env preview`, con valori nuovi.
-2. `yarn deploy --env preview`. Vale lo stesso controllo della produzione: anche l'anteprima è su Internet, invia email vere e raccoglie i dati di chi scrive, quindi servono dati aziendali e pagine legali veri. Un sito ancora con i dati di esempio si mostra in locale, con `yarn preview`.
+2. `yarn deploy --env preview`. Vale lo stesso controllo della produzione: anche l'anteprima è su Internet, invia email vere e raccoglie i dati di chi scrive, quindi servono dati aziendali e pagine legali veri. Un sito ancora con i dati di esempio si mostra in locale: `ALLOW_EXAMPLE_DATA=true yarn build`, poi `yarn preview`.
 3. L'indirizzo è `https://<nome>-preview.<account>.workers.dev`. **Il form funziona solo con un dominio proprio**: indicalo in `previewDomain` (`site/site.ts`) e nelle `routes` del blocco `preview`, perché le richieste da `workers.dev` vengono rifiutate.
 
 Le immagini arrivano comunque da `mediaDomain`, cioè dal bucket delle immagini di produzione. Le email partono davvero: usa un destinatario di prova.
