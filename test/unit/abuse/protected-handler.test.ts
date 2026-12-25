@@ -75,6 +75,14 @@ describe('defineProtectedHandler', () => {
     }
   })
 
+  it('le risposte di errore non restano in nessuna cache', async () => {
+    for (const response of ['invalid', 'rate_limited', 'unavailable'] as const) {
+      const handler = protect(() => Promise.reject(new AbuseRejection('controllo', response)))
+      const reply = await serve(handler).post()
+      expect(reply.headers.get('Cache-Control'), response).toBe('no-store')
+    }
+  })
+
   it('due blocchi diversi danno la stessa risposta: né il body né le intestazioni dicono quale', async () => {
     const blocked = (reason: string) =>
       serve(protect(() => Promise.reject(new AbuseRejection(reason, 'invalid')))).post()
