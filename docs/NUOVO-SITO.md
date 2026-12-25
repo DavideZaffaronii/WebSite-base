@@ -87,10 +87,10 @@ In un secondo terminale `mailpit` riceve le email di prova. Infine `yarn dev` ap
 4. `yarn setup:dev` ricrea le immagini di prova nel bucket locale con il nome nuovo.
 5. `yarn format`, perché con un numero più lungo la riga può andare a capo. Poi `yarn lint`: controlla che `site/` e `wrangler.jsonc` coincidano ed elenca i valori del template rimasti in `production` e `preview` (nomi dei Worker, dominio, `bucket_name`, `namespace_id`), con il punto in cui si trovano. Gli stessi valori bloccano anche `yarn build`. Quelli rimasti nel blocco locale li segnala `yarn test`.
 
-L'elenco dei valori da non tenere è in `site/template.ts`: **lascialo com'è**. Tre cose che nessun controllo può dirti:
+L'elenco dei valori da non tenere è in `site/template.ts`: **lascialo com'è**. Tre cose che questi comandi non possono dirti:
 
 - finché `workerName` è `website-base` i valori del template sono ammessi: cambialo per primo;
-- i numeri, i bucket e i nomi usati dagli **altri** siti dell'account non li conosce nessun comando;
+- quali numeri, bucket e nomi usano gli **altri** siti dell'account: vanno controllati a mano ([per i numeri](DEPLOY.md#scegliere-i-namespace_id));
 - un mittente rimasto quello di esempio (`email.sender`) si scopre solo all'[invio di prova](#14-verifica-finale), perché quel dominio non esiste.
 
 ## 3. Dati aziendali
