@@ -325,8 +325,10 @@ describe('yarn deploy', () => {
     }
   })
 
-  // Wrangler li legge tutti, uno sopra l'altro: provato con `wrangler deploy --dry-run`
+  // Wrangler li legge tutti, uno sopra l'altro: provato con `wrangler deploy --dry-run`. Il primo lo
+  // legge Yarn, e lo passa a `yarn build`: provato con `yarn node -p process.env.NOME`
   it.each([
+    ['.env.yarn', []],
     ['.env', []],
     ['.env.local', []],
     ['.env.production', []],
@@ -364,6 +366,20 @@ describe('yarn deploy', () => {
     expect(collect([])).toEqual({ A: 'shell', B: 'env', C: 'env', D: '', SOLO_PRODUZIONE: 'x' })
     expect(collect(['--env', 'preview'])).toMatchObject({ SOLO_ANTEPRIMA: 'x' })
     expect(collect(['--env', 'preview'])).not.toHaveProperty('SOLO_PRODUZIONE')
+  })
+
+  it('una variabile di .env.yarn vince anche sulla shell, come nei comandi avviati da Yarn', () => {
+    const files: Record<string, string> = {
+      '.env.yarn': 'NODE_ENV=test\nSOLO_YARN=x\n',
+      '.env': 'NODE_ENV=production\n',
+    }
+    const collect = (shell: Record<string, string>) =>
+      collectVariables([], shell, (name) => files[name])
+    expect(collect({ NODE_ENV: 'production' })).toEqual({ NODE_ENV: 'test', SOLO_YARN: 'x' })
+    expect(plan([], collect({ NODE_ENV: 'production' })).ok).toBe(false)
+    // Senza quel file resta la regola di prima
+    files['.env.yarn'] = ''
+    expect(plan([], collect({ NODE_ENV: 'production' })).ok).toBe(true)
   })
 
   // Forme che `nuxt build` legge, perché usa dotenv, e che `parseEnv` di Node salta o legge vuote

@@ -116,32 +116,40 @@ function parseTarget(args: readonly string[]): string | null {
 }
 
 /**
+ * Yarn lo legge da solo e ne passa le variabili a ogni comando che avvia, quindi anche a `yarn build`
+ * lanciato da qui. Se lo script è partito con `yarn deploy` sono già nella shell; avviato in un altro
+ * modo (`node scripts/deploy.ts`) no, e arriverebbero al build senza essere viste.
+ */
+const YARN_FILE = '.env.yarn'
+
+/**
  * File da cui `yarn deploy` riceve variabili oltre che dalla shell: `nuxt build` legge solo .env,
  * `wrangler deploy` anche gli altri, compresi quelli dell'ambiente su cui si pubblica.
  */
 function dotenvFiles(args: readonly string[]): string[] {
   const target = parseTarget(args)
-  return ['.env', '.env.local', ...(target ? [`.env.${target}`, `.env.${target}.local`] : [])]
+  const ofTarget = target ? [`.env.${target}`, `.env.${target}.local`] : []
+  return [YARN_FILE, '.env', '.env.local', ...ofTarget]
 }
 
 /**
  * Tutte le variabili che il build e Wrangler possono ricevere. La shell vince sui file, tranne quando
- * la variabile lì è vuota: Wrangler allora usa quella del file.
+ * la variabile lì è vuota: Wrangler allora usa quella del file. Su tutto vince .env.yarn, perché Yarn
+ * mette le sue variabili al posto di quelle della shell.
  */
 export function collectVariables(
   args: readonly string[],
   shell: Env,
   readFile: (name: string) => string | undefined,
 ): Env {
+  const read = (name: string) => readDotenv(readFile(name) ?? '')
   // .env per ultimo: è quello di `nuxt build`, per cui contano anche i valori
-  const files = dotenvFiles(args)
-    .toReversed()
-    .map((name) => readDotenv(readFile(name) ?? ''))
+  const files = dotenvFiles(args).toReversed().map(read)
   const merged: Record<string, string | undefined> = Object.assign({}, ...files)
   for (const [name, value] of Object.entries(shell)) {
     if (value || !(name in merged)) merged[name] = value
   }
-  return merged
+  return Object.assign(merged, read(YARN_FILE))
 }
 
 export type Step = [command: string, ...args: string[]]
