@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { ProjectEnv } from '../../../scripts/lib/project-env.ts'
 import { readWranglerConfigs } from '../../../scripts/lib/read-wrangler.ts'
+import {
+  BASE_VALUES,
+  BASE_WORKER_NAME,
+  findOutdatedExamples,
+} from '../../../scripts/lib/template-values.ts'
 import { findWranglerProblems } from '../../../scripts/lib/wrangler-config.ts'
 import { readGzipSize } from '../../../scripts/lib/worker-size.ts'
 import type { LimitsInput } from '../../../shared/site/limits-schema.ts'
@@ -246,6 +251,58 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     expect(problems('nuovo-nome', 'production', '01001')).toContain(
       'production → ratelimits.PROVA_LIMITE ha ancora il namespace_id della base ("01001", cioè 1001)',
     )
+  })
+})
+
+describe('valori di esempio della base rimasti in un progetto', () => {
+  const set = {
+    name: (config: Configs[string], value: string) => (config.name = value),
+    bucket_name: (config: Configs[string], value: string) =>
+      (config.r2_buckets[0]!.bucket_name = value),
+  }
+  const places = { name: 'il blocco', bucket_name: 'r2_buckets.MEDIA' }
+  const problems = (key: keyof typeof set, env: string, value: string, workerName?: string) =>
+    problemsAfter((all) => set[key](all[env]!, value), workerName ? { workerName } : {})
+
+  it.each([
+    // Due siti sullo stesso bucket si cancellano le immagini a vicenda con `yarn media:sync --prune`
+    ...(['web-base-media', 'web-base-media-preview', 'web-base-media-local'] as const).map(
+      (value) => ['bucket_name', value] as const,
+    ),
+    // Con lo stesso nome il deploy sostituisce il Worker dell'altro
+    ...(['web-base', 'web-base-preview', 'web-base-local'] as const).map(
+      (value) => ['name', value] as const,
+    ),
+  ])('%s "%s" è rifiutato in ogni ambiente che si pubblica', (key, value) => {
+    const message = (env: string) =>
+      `${env} → ${places[key]} ha ancora il ${key} della base (${value}): `
+    for (const env of ['production', 'preview']) {
+      expect(problems(key, env, value)).toContain(message(env))
+      expect(problems(key, env, value, 'web-base')).not.toContain('della base')
+    }
+    // Il blocco locale non arriva mai sull'account
+    expect(problems(key, '', value)).not.toContain('della base')
+  })
+
+  it('un nome che gli somiglia è un altro nome', () => {
+    for (const value of ['web-base-media-2', 'mio-web-base-media', 'website-base-media']) {
+      expect(problems('bucket_name', 'production', value)).toBe('')
+    }
+  })
+
+  it('il dominio di esempio non è un valore condiviso: non esiste, e un template può tenerlo', () => {
+    const domain = exampleConfig.site.domain
+    const change = (all: Configs) => {
+      all.production!.routes = [{ pattern: domain, custom_domain: true }]
+    }
+    expect(domain).toMatch(/\.example$/)
+    expect(problemsAfter(change, { domain })).toBe('')
+  })
+
+  it('l’elenco è quello che c’è in wrangler.jsonc della base', () => {
+    // In un progetto, che ha un altro nome, non c'è nulla da confrontare
+    const base = { workerName: BASE_WORKER_NAME, examples: BASE_VALUES }
+    expect(findOutdatedExamples(readWranglerConfigs(), ownSite.workerName, [base])).toEqual([])
   })
 })
 

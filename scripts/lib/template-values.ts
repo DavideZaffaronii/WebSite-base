@@ -11,12 +11,22 @@ export const LOCAL_ENV = ''
 /** `workerName` della base in site/site.ts: un template e ogni progetto ne hanno uno loro */
 export const BASE_WORKER_NAME = 'web-base'
 
-const BASE_VALUES = { namespace_id: ['1000', '1001', '1002'] }
+/**
+ * Con lo stesso `name` un deploy sostituisce il Worker dell'altro sito; con lo stesso bucket
+ * `yarn media:sync --prune` cancella le immagini dell'altro. Il dominio di `routes` non c'è: finisce in
+ * `.example`, che non esiste, quindi al deploy dà un errore, e un template può tenerlo com'è.
+ */
+export const BASE_VALUES = {
+  name: ['web-base-local', 'web-base', 'web-base-preview'],
+  namespace_id: ['1000', '1001', '1002'],
+  bucket_name: ['web-base-media-local', 'web-base-media', 'web-base-media-preview'],
+}
 
 /**
  * Campi di wrangler.jsonc che indicano una risorsa per nome o per numero in tutto l'account: contatori
- * (`ratelimits`), bucket, D1, KV e Hyperdrive (`id`), code, Vectorize, Analytics Engine. Non i Durable
- * Object, che appartengono al loro Worker, né domini e indirizzi: quelli di esempio finiscono in
+ * (`ratelimits`), bucket, D1, KV e Hyperdrive (`id`), code, Vectorize, Analytics Engine. Non `name`, che
+ * si chiama così anche in ogni binding: quello del Worker lo confronta `yarn lint` con site/site.ts. Non i
+ * Durable Object, che appartengono al loro Worker, né domini e indirizzi: quelli di esempio finiscono in
  * `.example`, che non esiste, e al deploy o al primo invio danno un errore.
  */
 const ACCOUNT_WIDE_KEYS = [
