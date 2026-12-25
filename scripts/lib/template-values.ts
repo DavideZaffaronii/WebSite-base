@@ -24,6 +24,31 @@ const ACCOUNT_WIDE_KEYS = [
   ...['queue', 'index_name', 'dataset'],
 ]
 
+/**
+ * Gli identificativi che per Cloudflare sono numeri interi, anche se scritti tra virgolette. Gli altri
+ * sono nomi, UUID o codici di lunghezza fissa: lì "0123" e "123" sono due valori diversi.
+ */
+const NUMERIC_KEYS = ['namespace_id']
+
+/**
+ * Il valore da confrontare: "01001", " 1001" e "1001.0" sono il numero 1001. Quali di queste forme
+ * Cloudflare accetti non è documentato: se ne accetta una, il contatore è quello. Si tengono le cifre e
+ * non un numero di JavaScript, che oltre 2^53 ne confonderebbe due vicini.
+ */
+export function canonicalValue(key: string, value: string): string {
+  if (!NUMERIC_KEYS.includes(key)) return value
+  return /^\+?0*(\d+)(?:\.0*)?$/.exec(value.trim())?.[1] ?? value
+}
+
+const includesValue = (key: string, values: readonly string[], value: string) =>
+  values.some((item) => canonicalValue(key, item) === canonicalValue(key, value))
+
+/** Come il valore è scritto nel file, e quanto vale se è scritto in un altro modo */
+function describeValue(key: string, value: string): string {
+  const canonical = canonicalValue(key, value)
+  return canonical === value ? value : `${JSON.stringify(value)}, cioè ${canonical}`
+}
+
 interface Found {
   key: string
   value: string
@@ -74,10 +99,10 @@ export function findLeftovers(
     .flatMap(({ label, examples }) =>
       Object.entries(examples).flatMap(([field, values]) =>
         findValues(config, [field])
-          .filter(({ value }) => values.includes(value))
+          .filter(({ value }) => includesValue(field, values, value))
           .map(
             ({ key, value, place }) =>
-              `${place} ha ancora il ${key} ${label} (${value}): scegline uno che nessun altro progetto dell'account usa (docs/DEPLOY.md, passo 2)`,
+              `${place} ha ancora il ${key} ${label} (${describeValue(key, value)}): scegline uno che nessun altro progetto dell'account usa (docs/DEPLOY.md, passo 2)`,
           ),
       ),
     )
@@ -106,7 +131,8 @@ export function findOutdatedExamples(
 ): string[] {
   const own = templates.find((template) => template.workerName === workerName)
   if (!own) return []
-  const declares = (key: string, value: string) => own.examples[key]?.includes(value) ?? false
+  const declares = (key: string, value: string) =>
+    includesValue(key, own.examples[key] ?? [], value)
   const undeclared = Object.entries(configs)
     .filter(([env]) => env !== LOCAL_ENV)
     .flatMap(([env, config]) =>
@@ -120,7 +146,7 @@ export function findOutdatedExamples(
   const stale = Object.entries(own.examples).flatMap(([key, values]) => {
     const used = Object.values(configs).flatMap((config) => findValues(config, [key]))
     return values
-      .filter((value) => !used.some((found) => found.value === value))
+      .filter((value) => !used.some((found) => includesValue(key, [value], found.value)))
       .map((value) => `site/template.ts → ${key}: "${value}" non è più in questo file: toglilo`)
   })
   return [...undeclared, ...stale]

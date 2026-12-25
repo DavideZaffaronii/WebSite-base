@@ -208,6 +208,15 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     expect(problems).toContain(ratelimits[0]!.namespace_id)
   })
 
+  it('due numeri uguali scritti in modo diverso sono lo stesso contatore', () => {
+    const problems = problemsAfter((all) => {
+      all.production!.ratelimits[0]!.namespace_id = '271828182'
+      all.preview!.ratelimits[0]!.namespace_id = '0271828182'
+    })
+    expect(problems).toContain('valori condivisi tra ambienti diversi')
+    expect(problems).toContain('271828182')
+  })
+
   it('segnala i namespace_id della base rimasti in un progetto che ha cambiato nome', () => {
     const problems = (workerName: string, env: string, namespace_id: string) =>
       problemsAfter(
@@ -232,6 +241,10 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     }
     expect(problems('nuovo-nome', 'production', '481516234')).not.toContain(
       'ratelimits.PROVA_LIMITE',
+    )
+    // Lo stesso numero scritto in un altro modo
+    expect(problems('nuovo-nome', 'production', '01001')).toContain(
+      'production → ratelimits.PROVA_LIMITE ha ancora il namespace_id della base ("01001", cioè 1001)',
     )
   })
 })
@@ -324,6 +337,63 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
     expect(moved.split('\n')).toEqual([
       expect.stringContaining('production → ratelimits.BURST_LIMITER ha ancora il namespace_id'),
     ])
+  })
+
+  describe('un numero si confronta per quanto vale, non per come è scritto', () => {
+    const EXAMPLE = '662601631'
+    const list = [{ workerName: NAME, examples: { namespace_id: [EXAMPLE] } }]
+    const leftovers = (namespace_id: string) =>
+      check('sito-nuovo', {
+        list,
+        change: (all) => {
+          all.production!.ratelimits[0]!.namespace_id = namespace_id
+        },
+      })
+
+    it.each([
+      ...['0662601631', '000662601631', ' 662601631', '662601631 ', '\t662601631\n'],
+      ...['+662601631', '662601631.0', '662601631.', ' +0662601631.00 '],
+    ])('%j è il valore di esempio', (written) => {
+      expect(leftovers(written)).toContain(
+        `production → ratelimits.BURST_LIMITER ha ancora il namespace_id del template "${NAME}" (${JSON.stringify(written)}, cioè ${EXAMPLE})`,
+      )
+    })
+
+    it.each([
+      ...['6626016310', '66260163', '1662601631', '-662601631', '662601631.5', '662601631.01'],
+      ...['6626 01631', '662601631a', '0', ''],
+    ])('%j è un altro valore', (written) => {
+      expect(leftovers(written)).toBe('')
+    })
+
+    it('numeri grandi e vicini restano diversi', () => {
+      // Oltre 2^53 un numero di JavaScript li confonderebbe
+      const big = [{ workerName: NAME, examples: { namespace_id: ['9007199254740992'] } }]
+      const written = (namespace_id: string) => (all: Configs) => {
+        all.production!.ratelimits[0]!.namespace_id = namespace_id
+      }
+      expect(check('sito-nuovo', { list: big, change: written('9007199254740993') })).toBe('')
+      expect(check('sito-nuovo', { list: big, change: written('09007199254740992') })).toContain(
+        'cioè 9007199254740992',
+      )
+    })
+
+    it('un nome fatto di cifre resta un nome: "0123" e "123" sono due bucket', () => {
+      const names = [{ workerName: NAME, examples: { bucket_name: ['123'], database_id: ['123'] } }]
+      const written = (value: string) => (all: Configs) => {
+        all.production!.r2_buckets[0]!.bucket_name = value
+        Object.assign(all.production!, {
+          d1_databases: [{ binding: 'PROVA_DB', database_id: value }],
+        })
+      }
+      expect(check('sito-nuovo', { list: names, change: written('0123') })).toBe('')
+      expect(check('sito-nuovo', { list: names, change: written('123') })).not.toBe('')
+    })
+
+    it('nel template l’elenco può avere lo stesso numero scritto in un altro modo', () => {
+      const own = { ...examples, namespace_id: examples.namespace_id.map((id) => `0${id}`) }
+      expect(check(NAME, { list: [{ workerName: NAME, examples: own }] })).toBe('')
+    })
   })
 
   it('senza dichiarazione non cambia nulla', () => {
