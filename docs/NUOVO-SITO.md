@@ -118,10 +118,10 @@ L'elenco dei valori da non tenere è in `site/template.ts`: **lascialo com'è**.
   </template>
   ```
 
-  I testi vanno in `i18n/locales/it/project.json` e `i18n/locales/en/project.json`, con le stesse chiavi. Titolo e descrizione sono obbligatori: un test li pretende. La pagina diventa da sola un file statico ed entra nella sitemap ([PAGINE-STATICHE.md](PAGINE-STATICHE.md)).
+  I testi vanno in `i18n/locales/it/project.json` e `i18n/locales/en/project.json`, con le stesse chiavi. Titolo e descrizione sono obbligatori: `yarn test:e2e` li pretende in ogni pagina, insieme a un solo `<h1>` con del testo e a un titolo diverso da quello delle altre pagine. La pagina diventa da sola un file statico ed entra nella sitemap ([PAGINE-STATICHE.md](PAGINE-STATICHE.md)).
 
 - **Titoli e descrizioni segnaposto**: in `project.json` di ogni lingua riscrivi `home.title`, `home.description`, `contact.title` e `contact.description`. Una chiave uguale a quella di `base.json` la sostituisce. Se te ne dimentichi, su Google il sito si chiama "Pagina segnaposto".
-- **Anteprima nei social e nelle chat**: in `app/app.vue`, una volta per tutte le pagine. L'immagine si prepara come le altre ([passo 7](#7-immagini)), con il nome `anteprima` e larga almeno 1280 pixel, in proporzione 1,91:1 (es. 1280×670). L'indirizzo è completo solo con `mediaDomain` compilato, come i social richiedono:
+- **Anteprima nei social e nelle chat**: in `app/app.vue`, una volta per tutte le pagine. L'immagine si prepara come le altre ([passo 7](#7-immagini)), con il nome `anteprima` e larga almeno 1280 pixel, in proporzione 1,91:1 (es. 1280×670). **Preparala prima di aggiungere queste righe**: finché `anteprima` non è in `site/media.json` ogni pagina si ferma con un errore. L'indirizzo è completo solo con `mediaDomain` compilato, come i social richiedono:
 
   ```ts
   const preview = useMedia('anteprima')
@@ -139,7 +139,7 @@ L'elenco dei valori da non tenere è in `site/template.ts`: **lascialo com'è**.
 
 - **Homepage** (`app/pages/index.vue`) e **pagina di errore** (`app/error.vue`) sono segnaposto: vanno rifatte. Nella homepage deve comparire la partita IVA. Per la pagina di errore leggi prima [come funziona il 404](PAGINE-STATICHE.md#pagina-404).
 - **Footer** di ogni pagina: partita IVA, link a privacy, cookie policy, note legali e accessibilità (`useLegalLink('privacy')`).
-- **Test da adattare**: `test/e2e/placeholder-pages.spec.ts` descrive la homepage segnaposto. Riscrivilo per quella vera. `test/e2e/static-site.spec.ts` si aspetta che la pagina di errore abbia un `<main>` con il titolo, un `<h1>` e il link alla homepage: se la struttura cambia adatta i selettori. Gli indirizzi della pagina contatti (`/it/contatti`, `/en/contact`) conviene non cambiarli: sono scritti lì, in `test/output/static-pages.test.ts` e in diversi test della base.
+- **Test da adattare**: `test/e2e/placeholder-pages.spec.ts` e `test/nuxt/placeholder-home.test.ts` descrivono la homepage segnaposto, con l'elenco dei dati aziendali e l'immagine di esempio. Riscrivili per quella vera, oppure elimina il secondo se la homepage non ha più quell'elenco: finché restano com'erano, `yarn test` e `yarn test:e2e` falliscono. `test/e2e/static-site.spec.ts` si aspetta che la pagina di errore abbia un `<main>` con dentro il titolo in un `<h1>` e il link alla homepage, e che nel 404 senza lingua ogni testo stia in un suo `<div lang="…">` con il link della sua lingua: se la struttura cambia adatta i selettori. Gli indirizzi della pagina contatti (`/it/contatti`, `/en/contact`) conviene non cambiarli: sono scritti lì, in `test/output/static-pages.test.ts` e in diversi test della base.
 - **Telefono prima di tutto**: [MOBILE.md](MOBILE.md).
 - **Vecchi indirizzi** di un sito che si rifà: [redirect](PAGINE-STATICHE.md#redirect), così chi li ha salvati e i motori di ricerca trovano le pagine nuove.
 
@@ -198,7 +198,7 @@ Dettagli: [IMMAGINI.md](IMMAGINI.md#aggiungere-unimmagine).
 1. account intestato al cliente, con verifica in due passaggi. Il limite gratuito (300 email al giorno) è per account: non condividerlo tra clienti;
 2. dominio mittente dedicato (es. `mail.rossi.it`), con i record **DKIM**, **SPF** (se Brevo lo indica) e **DMARC** in Cloudflare → DNS, nuvola grigia;
 3. mittente uguale a `email.sender` di `site/site.ts`;
-4. chiave API limitata alle email transazionali. Brevo la mostra **una volta sola**: inseriscila subito con il comando del [passo 12](#12-segreti-di-produzione);
+4. chiave API limitata alle email transazionali. Brevo la mostra **una volta sola**: inseriscila subito con il terzo comando del [passo 12](#12-segreti-di-produzione), `npx wrangler secret put BREVO_API_KEY --env production`;
 5. blocco degli IP sconosciuti **disattivato**, altrimenti nessuna email parte;
 6. contratto sul trattamento dei dati accettato e archiviato.
 
@@ -244,11 +244,13 @@ Se un valore finisce per sbaglio in una chat o in un commit: [SEGRETI.md](SEGRET
 
    `yarn build` va **dopo** i test: `yarn test:e2e` rifà il build con le immagini locali, che non va pubblicato.
 
-3. **[Tu]** `yarn deploy`, dal terminale. Rifà il build e pubblica. Se nella shell o nei file `.env` c'è una variabile che cambierebbe il build o la destinazione si ferma prima e dice come toglierla ([quali](DEPLOY.md#8-primo-deploy)). Non collegare la repository a Workers Builds nella dashboard: lì [non funziona](DEPLOY.md#vie-di-pubblicazione-non-supportate).
+3. **[Tu]** Decidi l'HSTS, **prima** del primo deploy: [DEPLOY.md, passo 2](DEPLOY.md#2-configurazione-del-progetto). Conta se `domain` è il dominio senza `www` e il cliente ha altri sottodomini che rispondono solo in HTTP: dopo il deploy i browser ricordano la regola per un anno.
+
+4. **[Tu]** `yarn deploy`, dal terminale. Rifà il build e pubblica. Se nella shell o nei file `.env` c'è una variabile che cambierebbe il build o la destinazione si ferma prima e dice come toglierla ([quali](DEPLOY.md#8-primo-deploy)). Non collegare la repository a Workers Builds nella dashboard: lì [non funziona](DEPLOY.md#vie-di-pubblicazione-non-supportate).
 
    Al primo deploy Cloudflare crea il record DNS e il certificato del dominio. Prima elimina, in DNS → Records, un eventuale record con lo stesso nome.
 
-4. **[Tu]** Impostazioni del dominio: [DEPLOY.md, passo 10](DEPLOY.md#10-impostazioni-del-dominio). Spegni Email Address Obfuscation, Web Analytics e Rocket Loader; crea il redirect dal dominio senza `www`.
+5. **[Tu]** Impostazioni del dominio: [DEPLOY.md, passo 10](DEPLOY.md#10-impostazioni-del-dominio). Spegni Email Address Obfuscation, Web Analytics e Rocket Loader; accendi Always Use HTTPS; crea il redirect dal dominio senza `www`.
 
 ## 14. Verifica finale
 
@@ -257,7 +259,7 @@ Se un valore finisce per sbaglio in una chat o in un commit: [SEGRETI.md](SEGRET
 - [ ] Il sito aperto da un telefono vero, in entrambe le lingue
 - [ ] Nessun errore nella console del browser, su ogni pagina
 - [ ] Anteprima dei risultati di ricerca: titolo e descrizione giusti in ogni pagina
-- [ ] **[Tu]** Sito registrato su [Google Search Console](https://search.google.com/search-console) e sitemap inviata: `https://<dominio>/sitemap_index.xml`
+- [ ] **[Tu]** Sito registrato su [Google Search Console](https://search.google.com/search-console) e sitemap inviata: `https://<dominio>/sitemap_index.xml`. Per dimostrare che il sito è tuo scegli il record DNS (TXT) e aggiungilo in Cloudflare → DNS: non richiede modifiche al sito
 - [ ] [CHECKLIST-LEGALE.md](CHECKLIST-LEGALE.md#prima-di-andare-online) completata
 - [ ] **[Tu]** Avviso di consumo per R2: dashboard → Notifications → Add → Usage Based Billing
 - [ ] Al cliente: chi rinnova il dominio, chi riceve i messaggi, per quanto tempo si conservano
