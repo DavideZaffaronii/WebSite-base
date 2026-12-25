@@ -28,6 +28,7 @@ Se ci sono conflitti:
 
 - in `yarn.lock`: `git checkout --theirs yarn.lock`, poi `yarn install` lo completa con le dipendenze del progetto;
 - in un file (a) della tabella sotto: tieni la versione della base;
+- in un file (b): tieni la versione del progetto (`git checkout --ours <file>`);
 - in un file (c): tieni entrambe le parti, ognuna nel proprio blocco.
 
 Lo stesso schema vale tra un template e un sito creato da quel template, se il sito è nato come **clone** (con il template tenuto come remote). "Use this template" di GitHub crea invece una repo senza storia, che non può ricevere aggiornamenti in questo modo.
@@ -112,6 +113,14 @@ git merge --no-commit base/main
 Poi `yarn install`, i controlli di sempre e `git commit`.
 
 Non serve altro, ma due doppioni si possono togliere: una copia di `withinOneWindow` nei test del progetto si importa ora da `test/e2e/support/limits.ts`, e un test proprio sulle richieste malformate alle route `/api/` lo sostituisce `test/e2e/api/malformed.spec.ts`, che con [`apiProbe`](#punti-di-estensione) arriva anche dietro un accesso.
+
+### Una volta sola: se la derivata è ferma a `base-v1.0.6` o prima
+
+Non c'è nulla da spostare. Tre cose nuove possono però fermare il merge o i controlli su ciò che il progetto ha già:
+
+1. **Homepage.** La base ha completato quella segnaposto, `app/pages/index.vue`, e le ha dato un test, `test/nuxt/placeholder-home.test.ts`: sono entrambi [file del progetto](#b-file-di-progetto-fatti-per-essere-cambiati). Se il progetto ha già la sua homepage, git segnala un conflitto: tieni la tua (`git checkout --ours app/pages/index.vue`), poi riscrivi o elimina il test, che prova una pagina che non c'è più e fa fallire `yarn test`.
+2. **`wrangler.jsonc`, `ratelimits`.** `yarn lint` ora si ferma su un binding che nessuna regola di `site/limits.ts` usa ([cosa fare](ANTI-ABUSO.md#regolare-i-limiti)) e, in produzione e in anteprima, su un `namespace_id` che non è scritto con le sole cifre.
+3. **Pagine con lettere accentate o spazi nell'indirizzo**, dal nome del file (`app/pages/caffè.vue`) o dal percorso tradotto in `definePageMeta`. Il build ora si ferma e le elenca: nella sitemap finivano con un indirizzo che risponde `404`. Si rinominano con lettere senza accento, cifre e trattini; il titolo della pagina resta com'è.
 
 ## A chi appartiene ogni file
 
