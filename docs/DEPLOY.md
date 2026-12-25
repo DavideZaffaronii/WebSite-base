@@ -38,6 +38,7 @@ L'ordine conta: **il deploy si rifiuta di partire se mancano i segreti** (`secre
 | Pagine legali     | Tutte quelle dichiarate in `site/site.ts` ([legal-templates](legal-templates/README.md)) |
 
 - **`namespace_id`** va cambiato in ogni progetto: [come sceglierlo](#scegliere-i-namespace_id).
+- **I nomi dei bucket** vanno cambiati allo stesso modo. Se però il sito è già online con un bucket che `yarn lint` ora rifiuta, il nome nuovo non sposta le immagini: [segui quest'ordine](BASE-COMUNE.md#un-progetto-online-con-un-bucket-della-base).
 - `yarn lint` controlla che `wrangler.jsonc` e `site/` coincidano.
 
 ### Scegliere i `namespace_id`
