@@ -94,12 +94,25 @@ interface RedirectRule {
 export const redirectSources = (rules: Record<string, RedirectRule>) =>
   Object.keys(rules).filter((path) => rules[path]?.redirect)
 
+/** Per `routeRules` `/vecchio/` e `/vecchio` sono lo stesso indirizzo. */
+const withoutSlash = (path: string) => (path.length > 1 ? path.replace(/\/+$/, '') : path)
+
+/**
+ * Le due forme di un indirizzo che `routeRules` manda altrove: per Cloudflare `/vecchio` e `/vecchio/`
+ * sono indirizzi diversi, e una riga vale per uno solo. Con un'estensione (`/vecchio.html`) la forma
+ * con la barra finale non la scrive nessuno.
+ */
+function bothForms(path: string): string[] {
+  const bare = withoutSlash(path)
+  return bare === '/' || /\.[^/.]+$/.test(bare) ? [bare] : [bare, `${bare}/`]
+}
+
 /**
  * Per ogni redirect Nuxt aggiunge una pagina vuota all'elenco delle pagine, e scrive `/vecchio/**` come
  * `/vecchio/:pathMatch(.*)`. Non sono pagine del sito: risponde Cloudflare, con `_redirects`.
  */
 export const redirectPages = (rules: Record<string, RedirectRule>) =>
-  redirectSources(rules).map((path) => path.replace(/\/[^/]*\*\*/, '/:pathMatch(.*)'))
+  redirectSources(rules).map((path) => withoutSlash(path.replace(/\/[^/]*\*\*/, '/:pathMatch(.*)')))
 
 /**
  * Riconosce gli indirizzi che un redirect di `routeRules` manda altrove: `/vecchio/**` vale per
@@ -108,7 +121,7 @@ export const redirectPages = (rules: Record<string, RedirectRule>) =>
  */
 export function isRedirected(rules: Record<string, RedirectRule>) {
   const sources = redirectSources(rules)
-  const exact = new Set(sources.filter((path) => !path.endsWith('/**')))
+  const exact = new Set(sources.filter((path) => !path.endsWith('/**')).flatMap(bothForms))
   const sections = sources
     .filter((path) => path.endsWith('/**'))
     .map((path) => path.slice(0, -'/**'.length))
@@ -210,25 +223,30 @@ export function mergeRedirects(current: string, rules: Record<string, RedirectRu
     .filter(Boolean)
   assertOwnLines(own)
   const declared = new Set(own.map((line) => line.split(/\s+/)[0]))
-  const added = redirectSources(rules)
-    // Doppioni interni di Nuxt, uno per ogni redirect
-    .filter((path) => !path.endsWith('/_payload.json'))
-    .flatMap((path) => {
-      const { to, statusCode } = rules[path]!.redirect!
-      const origin = `Redirect da ${JSON.stringify(path)}`
-      assertRedirect(origin, path, to, String(statusCode), REDIRECT_STATUSES)
-      const row = (from: string, target: string) => ({
-        from,
-        line: `${from} ${target} ${statusCode}`,
-      })
-      if (!path.endsWith('/**')) return [row(path, to)]
-      const section = path.slice(0, -'/**'.length)
-      const rows = [row(`${section}/*`, to.replace(/\/\*\*$/, '/:splat'))]
-      // Per Nitro `/vecchio/**` comprende `/vecchio`, per Cloudflare no
-      return section && !rules[section]?.redirect
-        ? [row(section, to.replace(/\/\*\*$/, '')), ...rows]
-        : rows
-    })
+  // Doppioni interni di Nuxt, uno per ogni redirect
+  const sources = redirectSources(rules).filter((path) => !path.endsWith('/_payload.json'))
+  const isSection = (path: string) => path.endsWith('/**')
+  // Una regola scritta per un indirizzo solo vince su una sezione che lo comprende
+  const exact = new Set(sources.filter((path) => !isSection(path)).flatMap(bothForms))
+  // Una riga per indirizzo di partenza, nell'ordine in cui sono scritte le regole
+  const lines = new Map<string, string>()
+  for (const path of sources) {
+    const { to, statusCode } = rules[path]!.redirect!
+    const origin = `Redirect da ${JSON.stringify(path)}`
+    assertRedirect(origin, path, to, String(statusCode), REDIRECT_STATUSES)
+    if (!isSection(path)) {
+      for (const from of bothForms(path)) lines.set(from, `${from} ${to} ${statusCode}`)
+      continue
+    }
+    const section = path.slice(0, -'/**'.length)
+    // Per Nitro `/vecchio/**` comprende `/vecchio`, per Cloudflare no
+    for (const from of section ? bothForms(section) : []) {
+      if (!exact.has(from)) lines.set(from, `${from} ${to.replace(/\/\*\*$/, '')} ${statusCode}`)
+    }
+    lines.set(`${section}/*`, `${section}/* ${to.replace(/\/\*\*$/, '/:splat')} ${statusCode}`)
+  }
+  const added = [...lines]
+    .map(([from, line]) => ({ from, line }))
     .filter(({ from }) => !declared.has(from))
   // Cloudflare vuole prima le regole senza parti variabili
   const isVariable = (line: string) => /^\s*\S*(?:\*|\/:)/.test(line)

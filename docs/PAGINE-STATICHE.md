@@ -126,7 +126,9 @@ Scrivi sempre lo stato: `301` dice ai motori di ricerca che lo spostamento è de
 
 Un'intera sezione si sposta con una riga sola: `'/blog/**': { redirect: { to: '/it/notizie/**', statusCode: 301 } }` porta `/blog/estate` a `/it/notizie/estate`, e `/blog` a `/it/notizie`.
 
-Oppure, per elenchi lunghi, un file `public/_redirects` con una riga per indirizzo (`/chi-siamo.html /it/chi-siamo 301`). Il build unisce le due fonti in `_redirects`, che Cloudflare esegue senza il Worker. A parità di indirizzo vale la riga di `public/_redirects`.
+Un redirect di `routeRules` vale con e senza la barra finale, come in `yarn dev`: `/chi-siamo` e `/chi-siamo/` portano alla stessa pagina, perché il build scrive una riga per ciascuno (non per gli indirizzi con un'estensione, come `/chi-siamo.html`). Dentro una sezione la barra finale resta nella destinazione: `/blog/estate/` porta a `/it/notizie/estate/`, e da lì Cloudflare a `/it/notizie/estate`, con un passaggio in più.
+
+Oppure, per elenchi lunghi, un file `public/_redirects` con una riga per indirizzo (`/chi-siamo.html /it/chi-siamo 301`). Il build unisce le due fonti in `_redirects`, che Cloudflare esegue senza il Worker. A parità di indirizzo vale la riga di `public/_redirects`. Una riga di questo file vale solo per l'indirizzo scritto: se il vecchio sito usava la barra finale, scrivi `/chi-siamo/ /it/chi-siamo 301`, o tutte e due le forme.
 
 Quando due sezioni si sovrappongono (`/blog/**` e `/blog/2020/**`), in `routeRules` vale la più precisa, in qualunque ordine siano scritte: il build le scrive in `_redirects` in quell'ordine, perché Cloudflare usa la prima riga che corrisponde. Le righe con `*` di `public/_redirects` restano invece nell'ordine in cui le scrivi, e vengono prima di quelle di `routeRules`: lì metti tu per prima la più precisa.
 

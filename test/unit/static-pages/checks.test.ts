@@ -111,7 +111,7 @@ describe('_redirects', () => {
       '/it/prezzi': {},
     }
     expect(mergeRedirects('', rules)).toBe(
-      '/vecchio /it/nuovo 301\n/sitemap.xml /sitemap_index.xml 307\n/vecchio/* /it/nuovo/:splat 301\n',
+      '/vecchio /it/nuovo 301\n/vecchio/ /it/nuovo 301\n/sitemap.xml /sitemap_index.xml 307\n/vecchio/* /it/nuovo/:splat 301\n',
     )
   })
 
@@ -200,7 +200,7 @@ describe('_redirects', () => {
     expect(mergeRedirects(`${lines.join('\n')}\n`, {})).toBe(`${lines.join('\n')}\n`)
     const rules = { '/shop/**': to('https://shop.example/**', 301), '/x': to('/', 302) }
     expect(mergeRedirects('', rules)).toBe(
-      '/shop https://shop.example 301\n/x / 302\n/shop/* https://shop.example/:splat 301\n',
+      '/shop https://shop.example 301\n/shop/ https://shop.example 301\n/x / 302\n/x/ / 302\n/shop/* https://shop.example/:splat 301\n',
     )
   })
 
@@ -208,13 +208,34 @@ describe('_redirects', () => {
     const current =
       '/chi-siamo.html /it/chi-siamo 301\n/sitemap.xml /altra.xml 301\n/old/* /it 302\n'
     expect(mergeRedirects(current, { '/sitemap.xml': to('/x.xml'), '/a': to('/it') })).toBe(
-      '/chi-siamo.html /it/chi-siamo 301\n/sitemap.xml /altra.xml 301\n/a /it 307\n/old/* /it 302\n',
+      '/chi-siamo.html /it/chi-siamo 301\n/sitemap.xml /altra.xml 301\n/a /it 307\n/a/ /it 307\n/old/* /it 302\n',
     )
   })
 
   it('una regola scritta per la sezione vince su quella che comprende anche le sue pagine', () => {
     const rules = { '/old/**': to('/it/**', 301), '/old': to('/it/storia', 301) }
-    expect(mergeRedirects('', rules)).toBe('/old /it/storia 301\n/old/* /it/:splat 301\n')
+    const lines = '/old /it/storia 301\n/old/ /it/storia 301\n/old/* /it/:splat 301\n'
+    expect(mergeRedirects('', rules)).toBe(lines)
+    expect(mergeRedirects('', Object.fromEntries(Object.entries(rules).reverse()))).toBe(lines)
+  })
+
+  // Per routeRules `/chi-siamo/` e `/chi-siamo` sono lo stesso indirizzo, per Cloudflare due: senza la
+  // seconda riga i vecchi indirizzi di un sito che li scriveva con la barra finale darebbero 404
+  it.each(['/chi-siamo', '/chi-siamo/'])('%s vale con e senza la barra finale', (from) => {
+    expect(mergeRedirects('', { [from]: to('/it/chi-siamo', 301) })).toBe(
+      '/chi-siamo /it/chi-siamo 301\n/chi-siamo/ /it/chi-siamo 301\n',
+    )
+  })
+
+  it('un indirizzo con un’estensione, o "/", non ha una seconda forma', () => {
+    const rules = { '/chi-siamo.html': to('/it', 301), '/': to('/it', 302) }
+    expect(mergeRedirects('', rules)).toBe('/chi-siamo.html /it 301\n/ /it 302\n')
+  })
+
+  it('la riga del progetto vale anche per la sola forma con la barra finale', () => {
+    expect(mergeRedirects('/a/ /it/altro 301\n', { '/a': to('/it', 301) })).toBe(
+      '/a/ /it/altro 301\n/a /it 301\n',
+    )
   })
 
   // Cloudflare usa la prima riga che corrisponde, routeRules la regola più precisa

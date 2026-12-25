@@ -166,6 +166,7 @@ describe('redirect di un progetto (routeRules e public/_redirects)', () => {
   afterAll(() => rmSync(directory, { recursive: true, force: true }))
   const rules = {
     '/chi-siamo.html': { redirect: { to: '/it', statusCode: 301 } },
+    '/storia': { redirect: { to: '/it', statusCode: 301 } },
     '/vecchio/**': { redirect: { to: '/it/nuovo/**', statusCode: 301 } },
     // Scritta dopo, ma più precisa: deve valere lei
     '/vecchio/2020/**': { redirect: { to: '/it/archivio/**', statusCode: 301 } },
@@ -179,9 +180,15 @@ describe('redirect di un progetto (routeRules e public/_redirects)', () => {
   it.each([
     ['/chi-siamo.html', 301, '/it'],
     ['/prodotti.html', 302, '/it'],
+    // Con o senza barra finale, come in `yarn dev`
+    ['/storia', 301, '/it'],
+    ['/storia/', 301, '/it'],
     ['/vecchio', 301, '/it/nuovo'],
+    ['/vecchio/', 301, '/it/nuovo'],
     ['/vecchio/estate', 301, '/it/nuovo/estate'],
     ['/vecchio/2024/estate?da=email', 301, '/it/nuovo/2024/estate?da=email'],
+    // Dentro una sezione la barra finale resta: la toglie Cloudflare al passaggio successivo
+    ['/vecchio/estate/', 301, '/it/nuovo/estate/'],
     ['/vecchio/2020/estate', 301, '/it/archivio/estate'],
     ['/vecchio/2020', 301, '/it/archivio'],
     // Un indirizzo scritto per uscire dal sito resta nel sito
@@ -196,6 +203,9 @@ describe('redirect di un progetto (routeRules e public/_redirects)', () => {
 
   it('vale solo per gli indirizzi dichiarati', async () => {
     expect(summary(await get('/vecchio-negozio', { navigate: true }))).toEqual(fromFile(404))
+    // Una riga di public/_redirects vale per l'indirizzo scritto, non per quello con la barra finale
+    expect(summary(await get('/prodotti.html/', { navigate: true }))).toEqual(fromFile(404))
+    expect(summary(await get('/chi-siamo.html/', { navigate: true }))).toEqual(fromFile(404))
     expect(summary(await get('/it', { navigate: true }))).toEqual(fromFile(200))
   })
 })

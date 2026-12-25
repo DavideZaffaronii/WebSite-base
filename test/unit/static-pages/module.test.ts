@@ -142,14 +142,22 @@ describe('pagine da creare', () => {
   })
 
   it('non gli indirizzi che un redirect manda altrove', async () => {
-    const pages = [...PAGES, { path: '/chi-siamo.html' }, { path: '/it/vecchia' }]
+    // Nuxt dà alla pagina vuota il percorso scritto nella regola, barra finale compresa
+    const pages = [
+      ...PAGES,
+      { path: '/chi-siamo.html' },
+      { path: '/it/vecchia' },
+      { path: '/it/storia/' },
+    ]
     const routeRules = {
       '/chi-siamo.html': { redirect: { to: '/it', statusCode: 301 } },
       '/it/vecchia': { redirect: { to: '/it', statusCode: 301 } },
+      '/it/storia/': { redirect: { to: '/it', statusCode: 301 } },
     }
     const routes = await (await build({ pages, routeRules })).routes()
     expect(routes).not.toContain('/chi-siamo.html')
     expect(routes).not.toContain('/it/vecchia')
+    expect(routes).not.toContain('/it/storia')
     expect(routes).toContain('/it/contatti')
   })
 
@@ -157,14 +165,35 @@ describe('pagine da creare', () => {
     const routeRules = {
       '/chi-siamo.html': { redirect: { to: '/it', statusCode: 301 } },
       '/vecchio/**': { redirect: { to: '/it/notizie/**', statusCode: 301 } },
+      '/storia': { redirect: { to: '/it', statusCode: 301 } },
+      '/azienda/': { redirect: { to: '/it', statusCode: 301 } },
       '/it/contatti': { prerender: true },
     }
     const { routes, isIgnored } = await build({ routeRules })
     await routes()
-    for (const path of ['/chi-siamo.html', '/vecchio', '/vecchio/a/b', '/vecchio/a?b=1']) {
+    for (const path of [
+      '/chi-siamo.html',
+      '/vecchio',
+      '/vecchio/',
+      '/vecchio/a/b',
+      '/vecchio/a?b=1',
+      '/storia',
+      '/storia/',
+      '/storia/?da=email',
+      '/azienda',
+      '/azienda/',
+    ]) {
       expect(isIgnored(path), path).toBe(true)
     }
-    for (const path of ['/it', '/it/contatti', '/vecchio-negozio', '/chi-siamo']) {
+    // `/chi-siamo.html/` non ha una riga in `_redirects`: un link che lo usa è un link rotto
+    for (const path of [
+      '/it',
+      '/it/contatti',
+      '/vecchio-negozio',
+      '/chi-siamo',
+      '/chi-siamo.html/',
+      '/storia/a',
+    ]) {
       expect(isIgnored(path), path).toBe(false)
     }
   })
@@ -266,7 +295,7 @@ describe('_redirects', () => {
     writeFileSync(join(publicDir, '_redirects'), '/prodotti.html /it/servizi 301\n')
     await compiled()
     expect(readFileSync(join(publicDir, '_redirects'), 'utf8')).toBe(
-      '/prodotti.html /it/servizi 301\n/vecchio /it/notizie 301\n/vecchio/* /it/notizie/:splat 301\n',
+      '/prodotti.html /it/servizi 301\n/vecchio /it/notizie 301\n/vecchio/ /it/notizie 301\n/vecchio/* /it/notizie/:splat 301\n',
     )
   })
 
