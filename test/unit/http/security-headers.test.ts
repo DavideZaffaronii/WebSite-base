@@ -261,7 +261,14 @@ describe('intestazioni finali del Worker', () => {
   it('una pagina resa dal Worker non si conserva, se la route non dice altro', () => {
     const cacheControl = (path: string, response: Response) =>
       finalizeResponse(path, response, 'production').headers.get('Cache-Control')
-    for (const type of ['text/html', 'text/html;charset=utf-8', 'Text/HTML; charset=utf-8']) {
+    const types = [
+      'text/html',
+      'text/html;charset=utf-8',
+      'Text/HTML; charset=utf-8',
+      // XHTML è una pagina anche lei
+      'application/xhtml+xml',
+    ]
+    for (const type of types) {
       expect(cacheControl('/it/account', html({ 'Content-Type': type })), type).toBe('no-store')
     }
     // Anche i redirect: quello di "/" dipende dalla lingua, quello di un accesso da chi è entrato

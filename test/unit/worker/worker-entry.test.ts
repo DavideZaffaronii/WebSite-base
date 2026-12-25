@@ -1,5 +1,6 @@
 /** Ingresso del Worker: i controlli fatti prima che la richiesta arrivi a Nuxt. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { hashForLog } from '../../../server/utils/abuse/log.ts'
 import { UNDECLARED_ENDPOINT } from '../../../server/utils/abuse/request-guard.ts'
 import worker from '../../../server/worker-entry.ts'
 import nitro, { forwarded } from '../../helpers/preset-entry.ts'
@@ -181,6 +182,12 @@ describe('richieste che modificano dati', () => {
     await call(createEnv(), { path: '/api/contact', headers })
     expect(logs().map(({ purpose }) => purpose)).toEqual(['altro', '/api/contact'])
     expect(JSON.stringify(logs())).not.toContain(IP)
+  })
+
+  it('nei log l’IP c’è solo come impronta del giorno, fatta con LOG_HMAC_KEY', async () => {
+    await call(createEnv(), { headers: { Origin: 'https://altro.example' } })
+    const fingerprint = await hashForLog(TEST_SECRETS.LOG_HMAC_KEY, IP, Date.now())
+    expect(logs()).toEqual([expect.objectContaining({ event: 'abuse_block', ip: fingerprint })])
   })
 })
 
@@ -445,9 +452,16 @@ describe('ogni risposta', () => {
 
   it('una sitemap che non esiste è un 404, senza passare da Nuxt', async () => {
     // Le sitemap sono file creati al build: il modulo, se interpellato, risponderebbe 500
-    for (const method of ['GET', 'POST']) {
-      const response = await call(createEnv(), { method, path: '/__sitemap__/inesistente.xml' })
-      expect(response.status, method).toBe(404)
+    const cases = ['GET', 'POST'].flatMap((method) =>
+      // Anche con le barre doppie, che Cloudflare può unire prima del Worker
+      ['/__sitemap__/inesistente.xml', '//__sitemap__/inesistente.xml'].map((path) => ({
+        method,
+        path,
+      })),
+    )
+    for (const { method, path } of cases) {
+      const response = await call(createEnv(), { method, path })
+      expect(response.status, `${method} ${path}`).toBe(404)
       expect(response.headers.get('Cache-Control')).toBe('no-store')
       expect(response.headers.get('Content-Security-Policy')).toContain("default-src 'self'")
     }
