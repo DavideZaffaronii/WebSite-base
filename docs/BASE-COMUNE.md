@@ -36,7 +36,7 @@ Lo stesso schema vale tra un template e un sito creato da quel template, se il s
 
 Un progetto eredita dal template tutto `wrangler.jsonc`, compresi i valori che indicano una risorsa per numero o per nome in tutto l'account Cloudflare. Se li tiene, il deploy riesce lo stesso e due siti si trovano a condividere qualcosa: con lo stesso `namespace_id` i contatori delle raffiche, con lo stesso bucket le immagini, con lo stesso database i dati.
 
-I `namespace_id` della base li riconosce già `yarn lint`. **I propri li dichiara il template**, in `site/template.ts`, con i nomi dei campi di `wrangler.jsonc`:
+Della base `yarn lint` riconosce già i `namespace_id` (1000–1002), e solo quelli: non i nomi dei suoi bucket (`web-base-media…`). **I propri valori li dichiara il template**, in `site/template.ts`, con i nomi dei campi di `wrangler.jsonc`. Se ha tenuto un bucket con il nome della base, elenca anche quello:
 
 ```ts
 export const templates = defineTemplates([

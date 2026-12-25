@@ -5,7 +5,8 @@
  *
  * Lo compila solo un template. Finché il progetto si chiama `workerName` i valori sono ammessi; quando
  * cambia nome, `yarn lint` e `yarn build` li rifiutano in produzione e in anteprima. Un progetto nato da un
- * template lascia questo file com'è. Quelli della base sono già controllati: qui non si ripetono.
+ * template lascia questo file com'è. Della base sono già controllati solo i `namespace_id` (1000–1002),
+ * che qui non si ripetono: ogni altro valore tenuto uguale al suo, come il nome di un bucket, va elencato.
  * Spiegazione: docs/BASE-COMUNE.md, "Un template e i progetti che ne nascono".
  *
  * Esempio, con i nomi dei campi di wrangler.jsonc:
