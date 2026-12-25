@@ -1,7 +1,7 @@
 import { limits as base } from '../../../site/limits.ts'
-import { defineLimits } from '../../../shared/site/limits-schema.ts'
+import { defineLimits, type LimitsInput } from '../../../shared/site/limits-schema.ts'
 import { withinCap } from '../within-cap.ts'
-import { FIXTURE_READS } from './names.ts'
+import { FIXTURE_LIMITED, FIXTURE_READS } from './names.ts'
 
 const DAY = 86_400
 const DAILY_CAP = 5
@@ -15,6 +15,14 @@ export const limits = defineLimits({
       // Il binding della base, l'unico che c'è di sicuro in wrangler.jsonc: per provare basta
       [`${FIXTURE_READS}/**`]: {
         ...base.request.defaults,
+        readBurst: { binding: 'BURST_LIMITER', ...base.burst },
+      },
+    },
+    pages: {
+      // Il progetto può non dichiararne: allora il suo tipo non ha proprio la chiave
+      ...(base.request as LimitsInput['request']).pages,
+      [FIXTURE_LIMITED.group]: {
+        paths: [FIXTURE_LIMITED.root, `${FIXTURE_LIMITED.root}/**`],
         readBurst: { binding: 'BURST_LIMITER', ...base.burst },
       },
     },

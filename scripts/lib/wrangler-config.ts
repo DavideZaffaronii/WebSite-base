@@ -102,25 +102,30 @@ function environmentProblems(
       `ratelimits.${name} ha un namespace_id che non è un numero intero positivo scritto con sole cifre (${JSON.stringify(namespace_id)}): niente zeri iniziali, segni, spazi o altre notazioni (docs/DEPLOY.md, passo 2)`,
     )
   }
-  const { defaults, endpoints } = limits.request
+  const { defaults, endpoints, pages = {} } = limits.request
   const burstBindings = [defaults, ...Object.values(endpoints)].map((rule) => rule.burstBinding)
   for (const name of new Set(burstBindings)) {
     if (name && !config.ratelimits.some((ratelimit) => ratelimit.name === name)) {
       problems.push(`manca ratelimits.${name}, usato in site/limits.ts`)
     }
   }
-  for (const [endpoint, { readBurst }] of Object.entries(endpoints)) {
-    if (!readBurst) continue
-    const found = config.ratelimits.find(({ name }) => name === readBurst.binding)?.simple
-    if (found?.limit !== readBurst.limit || found.period !== readBurst.periodSeconds) {
+  // Letture: quelle degli endpoint, poi quelle dei gruppi di pagine
+  const readBursts = [
+    ...Object.entries(endpoints).map(([endpoint, rule]) => [endpoint, rule.readBurst] as const),
+    ...Object.entries(pages).map(
+      ([group, { readBurst }]) => [`pages.${group}`, readBurst] as const,
+    ),
+  ].flatMap(([owner, readBurst]) => (readBurst ? [{ owner, ...readBurst }] : []))
+  for (const { owner, binding, limit, periodSeconds } of readBursts) {
+    const found = config.ratelimits.find(({ name }) => name === binding)?.simple
+    if (found?.limit !== limit || found.period !== periodSeconds) {
       problems.push(
-        `ratelimits.${readBurst.binding} deve esistere e coincidere con readBurst di ${endpoint} in site/limits.ts (${readBurst.limit} ogni ${readBurst.periodSeconds} secondi)`,
+        `ratelimits.${binding} deve esistere e coincidere con readBurst di ${owner} in site/limits.ts (${limit} ogni ${periodSeconds} secondi)`,
       )
     }
   }
   // Un binding rimasto dopo aver tolto la sua regola fa credere che un limite ci sia ancora
-  const readBindings = Object.values(endpoints).map(({ readBurst }) => readBurst?.binding)
-  const used = ['BURST_LIMITER', ...burstBindings, ...readBindings]
+  const used = ['BURST_LIMITER', ...burstBindings, ...readBursts.map(({ binding }) => binding)]
   for (const { name } of config.ratelimits.filter((ratelimit) => !used.includes(ratelimit.name))) {
     problems.push(
       `il binding ${name} di ratelimits non è usato in site/limits.ts: toglilo da ogni ambiente, oppure dichiara la regola che lo usa (burstBinding o readBurst)`,

@@ -71,6 +71,16 @@ const policySchema = z.strictObject({
   burstBinding: bindingName.default('BURST_LIMITER'),
 })
 
+/** Percorso esatto, oppure con `/**` finale */
+const pathPattern = z.string().regex(/^\/[\w/.-]*(?:\/\*\*)?$/)
+
+/** Un contatore di `ratelimits` per le letture, con i valori che ha in wrangler.jsonc */
+const readBurstSchema = z.strictObject({
+  binding: bindingName,
+  limit: z.int().min(1),
+  periodSeconds: burstPeriod,
+})
+
 const endpointSchema = policySchema.extend({
   /**
    * Conta le raffiche anche sulle letture (GET e HEAD), che di norma passano senza limiti. Vuole un
@@ -78,13 +88,17 @@ const endpointSchema = policySchema.extend({
    * una pagina fa più letture a visita, quindi serve un limite più largo di quello delle scritture.
    * Non si può dichiarare in `defaults`, dove varrebbe per ogni pagina del sito.
    */
-  readBurst: z
-    .strictObject({
-      binding: bindingName,
-      limit: z.int().min(1),
-      periodSeconds: burstPeriod,
-    })
-    .optional(),
+  readBurst: readBurstSchema.optional(),
+})
+
+/**
+ * Raffiche sulle letture di un gruppo di pagine rese dal Worker, es. l'area riservata di una web app
+ * (docs/ANTI-ABUSO.md). I percorsi si scrivono senza la lingua: `/account` vale per `/it/account` e
+ * `/en/account`. Tutto il gruppo ha un solo contatore per IP, in ogni lingua.
+ */
+const pageGroupSchema = z.strictObject({
+  paths: z.array(pathPattern).min(1),
+  readBurst: readBurstSchema,
 })
 
 export const limitsSchema = z
@@ -92,8 +106,9 @@ export const limitsSchema = z
     request: z.strictObject({
       /** Regole per gli endpoint non elencati: le più strette */
       defaults: policySchema,
-      /** Percorso esatto, oppure con `/**` finale */
-      endpoints: z.record(z.string().regex(/^\/[\w/.-]*(?:\/\*\*)?$/), endpointSchema),
+      endpoints: z.record(pathPattern, endpointSchema),
+      /** Gruppi di pagine con un limite sulle letture, ognuno con un nome. Di serie nessuno */
+      pages: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), pageGroupSchema).default({}),
     }),
     burst: z.strictObject({
       limit: z.int().min(1),
@@ -193,6 +208,7 @@ export const limitsSchema = z
 export type Limits = z.output<typeof limitsSchema>
 export type LimitsInput = z.input<typeof limitsSchema>
 export type EndpointPolicy = z.output<typeof endpointSchema>
+export type ReadBurst = z.output<typeof readBurstSchema>
 export type Quota = z.output<typeof quotaSchema>
 export type Lockout = z.output<typeof lockoutSchema>
 

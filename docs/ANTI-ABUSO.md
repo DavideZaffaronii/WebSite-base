@@ -139,9 +139,32 @@ e il binding in `ratelimits` di `wrangler.jsonc`, **in ogni ambiente**, con gli 
 
 - **Il conto è separato da quello delle scritture**: chi ha letto troppo può ancora inviare. Tutti i percorsi della stessa regola condividono un contatore per IP.
 - **`/api/account/**` non comprende `/api/account`**: se esiste, dichiaralo a parte. Una regola più specifica senza `readBurst`, per esempio quella di un upload, non toglie il limite di quella più larga.
-- **Oltre il limite** la risposta è il solito `429` in JSON, con `Retry-After`. Va bene per un'API; su una pagina chi la apre vedrebbe il JSON.
-- **Non vale per le chiamate interne**: una pagina resa dal Worker che legge `/api/account/…` con `useFetch` non passa da qui. Se è la pagina a interrogare il database, il percorso da limitare è il suo.
+- **Oltre il limite** la risposta è il solito `429` in JSON, con `Retry-After`. Va bene per un'API; su una pagina chi la apre vedrebbe il JSON: per le pagine si dichiara un [gruppo](#le-pagine-di-unarea).
+- **Non vale per le chiamate interne**: una pagina resa dal Worker che legge `/api/account/…` con `useFetch` non passa da qui. Se è la pagina a interrogare il database, il percorso da limitare è il suo: [le pagine di un'area](#le-pagine-di-unarea).
 - Come il resto del livello 2 è approssimato, è separato per ogni data center e in `yarn dev` è spento.
+
+#### Le pagine di un'area
+
+Una pagina ha un indirizzo per lingua, e spesso un nome diverso in ognuna (`/it/area-riservata/sicurezza`, `/en/members/security`). Invece di una regola per indirizzo si dichiara un **gruppo** in `request.pages`, accanto a `endpoints`, con i percorsi scritti **senza la lingua**. Per un'area in due lingue:
+
+```ts
+pages: {
+  account: {
+    // /it/area-riservata, /en/members e tutto ciò che sta sotto
+    paths: ['/area-riservata', '/area-riservata/**', '/members', '/members/**'],
+    readBurst: { binding: 'PAGE_LIMITER', limit: 120, periodSeconds: 60 },
+  },
+},
+```
+
+Il binding va in `ratelimits` come quello di un endpoint: in ogni ambiente, con gli stessi valori, e `yarn lint` lo controlla. Di serie non c'è nessun gruppo, e nessuna lettura di pagina si conta.
+
+- **Un contatore solo per tutto il gruppo**, per IP: le pagine elencate contano insieme, in tutte le lingue. Il nome del gruppo (minuscole, cifre e trattini) è quello che compare nei log, in `purpose`: `pages:account`.
+- **I percorsi** si scrivono come quelli degli endpoint: esatti, oppure con `/**` finale, che non comprende il percorso stesso. `/members` vale per `/en/members`, per `/it/members` e per `/members`: se le lingue hanno lo stesso nome basta scriverlo una volta. Un percorso scritto con la lingua (`/it/area-riservata`) vale solo per quella. Scrivere l'indirizzo in un altro modo (una barra in più, una lettera codificata) non lo toglie dal gruppo.
+- **Conta solo ciò che arriva al Worker**: le pagine rese a ogni richiesta, con o senza SSR (`ssr: false`), e gli indirizzi inesistenti sotto quei percorsi. Una pagina prerenderizzata è un file: Cloudflare la serve senza passare dal Worker, quindi lì il limite non vale, e non serve.
+- **Non sostituisce `readBurst` sugli endpoint**: dopo la prima pagina Nuxt naviga nel browser e al Worker chiede solo i dati, da `/api/…`. Un'area riservata vuole entrambi. Se un endpoint con `readBurst` copre lo stesso indirizzo vale la sua regola: una lettura si conta una volta sola.
+- **Oltre il limite** chi apre la pagina nel browser riceve un `429` con una pagina essenziale: un titolo e una riga di testo nella lingua dell'indirizzo, o in quella predefinita se l'indirizzo non ne ha una. Ha `Retry-After` e `no-store`, come ogni altro rifiuto. Chi non chiede una pagina (`fetch()`, un programma: `Accept` senza `text/html`) e ogni percorso sotto `/api/` ricevono il `429` in JSON.
+- **Non è la pagina di errore del progetto**, di proposito. Quella la prepara Nuxt, e chi insiste oltre il limite farebbe lavorare il Worker quanto una pagina vera: in locale più di una pagina `ssr: false`, cioè più che senza limite. La pagina del limite è testo fisso, scritto dal Worker in `server/utils/abuse/limited-page.ts`: non esegue codice del progetto, non legge la sessione e non contiene nulla della richiesta. È senza grafica, come la pagina di errore della base. Tieni il limite largo abbastanza perché una persona non la incontri: conta anche chi ricarica, e vale il conto qui sotto.
 
 **Quando no.** Il rischio è bloccare chi non fa nulla di male: un ufficio, una scuola o molti telefoni della stessa rete mobile escono da **un solo IP**, e una pagina può fare 5 o 10 letture a visita, che raddoppiano con i ricaricamenti. Conta le letture della pagina più pesante e moltiplica per le persone che possono usarla insieme dietro lo stesso IP: con 10 letture a pagina, 200 al minuto sono 20 pagine al minuto per tutto l'ufficio. Nel dubbio parti largo, e guarda nei log gli eventi `abuse_block` con `reason` `burst` e il nome della regola in `purpose`. Per un limite preciso per persona, e non per IP, usa una quota sull'account: `guard.enforceQuota('letture', { key: 'account:123' })`, che però costa una chiamata al Durable Object a ogni lettura.
 

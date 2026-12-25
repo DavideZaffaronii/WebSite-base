@@ -3,7 +3,7 @@
  * modifica dati, qualunque sia l'endpoint: lo applica server/worker-entry.ts, quindi nessun
  * endpoint può dimenticarlo. Regole per endpoint: `request` in site/limits.ts.
  */
-import type { EndpointPolicy, Limits } from '../../../shared/site/limits-schema'
+import type { EndpointPolicy, Limits, ReadBurst } from '../../../shared/site/limits-schema'
 import type { Site } from '../../../shared/site/site-schema'
 import type { AppEnv } from '../app-env'
 
@@ -66,18 +66,22 @@ export function normalizePathname(pathname: string): string {
  */
 export const UNDECLARED_ENDPOINT = '*'
 
+/** Le regole delle scritture e degli endpoint: chi le usa non ha bisogno dei gruppi di pagine */
+type EndpointRules = Pick<Limits['request'], 'defaults' | 'endpoints'>
+
+/** `/api/a/**` comprende ciò che sta sotto `/api/a/`, non `/api/a` */
+const matches = (pattern: string, path: string) =>
+  pattern === path || (pattern.endsWith('/**') && path.startsWith(pattern.slice(0, -2)))
+
 /**
  * Regole che valgono per un percorso: quella esatta, poi quelle `/**` dalla più specifica. `pathname` è
  * quello della richiesta, com'è arrivato: conta la forma che legge il router, e solo se lì non c'è
  * nessuna regola quella larga.
  */
-function matchingRules(pathname: string, endpoints: Limits['request']['endpoints']) {
+function matchingRules(pathname: string, endpoints: EndpointRules['endpoints']) {
   const rulesFor = (path: string) =>
     Object.entries(endpoints)
-      .filter(
-        ([pattern]) =>
-          pattern === path || (pattern.endsWith('/**') && path.startsWith(pattern.slice(0, -2))),
-      )
+      .filter(([pattern]) => matches(pattern, path))
       .sort(([a], [b]) => Number(b === path) - Number(a === path) || b.length - a.length)
   const routed = rulesFor(routedPathname(pathname))
   return routed.length > 0 ? routed : rulesFor(normalizePathname(pathname))
@@ -91,7 +95,7 @@ function matchingRules(pathname: string, endpoints: Limits['request']['endpoints
  */
 export function findEndpoint(
   pathname: string,
-  { defaults, endpoints }: Limits['request'],
+  { defaults, endpoints }: EndpointRules,
 ): { endpoint: string; policy: EndpointPolicy } {
   const [match] = matchingRules(pathname, endpoints)
   return match
@@ -106,12 +110,70 @@ export function findEndpoint(
  */
 export function findReadBurst(
   pathname: string,
-  { endpoints }: Limits['request'],
+  { endpoints }: Pick<EndpointRules, 'endpoints'>,
 ): { endpoint: string; readBurst: NonNullable<EndpointPolicy['readBurst']> } | null {
   for (const [endpoint, { readBurst }] of matchingRules(pathname, endpoints)) {
     if (readBurst) return { endpoint, readBurst }
   }
   return null
+}
+
+/**
+ * Inizio del nome con cui si contano le letture di un gruppo di pagine. Non inizia con `/`, quindi non
+ * coincide con nessun endpoint dichiarabile.
+ */
+export const PAGE_GROUP_PREFIX = 'pages:'
+
+/** `/it/account` → `/account`, `/it` → `/`. Un percorso senza una lingua davanti resta com'è. */
+function withoutLocale(path: string, locales: readonly string[]): string {
+  const [, first = '', ...rest] = path.split('/')
+  return locales.includes(first) ? `/${rest.join('/')}` : path
+}
+
+/** Lingua con cui inizia un percorso (`/en/account` → `en`), o `null`. Serve solo a scegliere un testo. */
+export function pathLocale<Locale extends string>(
+  pathname: string,
+  locales: readonly Locale[],
+): Locale | null {
+  const [, first] = normalizePathname(pathname).split('/')
+  return locales.find((locale) => locale === first) ?? null
+}
+
+/**
+ * Limite di raffiche del gruppo di pagine a cui appartiene un percorso (`request.pages`), o `null`.
+ * `endpoint` è il nome con cui contare: quello del gruppo, così tutte le sue pagine e tutte le lingue
+ * hanno un contatore solo.
+ *
+ * Le pagine le sceglie il router di Vue, non quello di Nitro: come legga ogni forma dell'indirizzo
+ * dipende dalla pagina. Qui basta quindi che il percorso corrisponda in una delle due forme, con o
+ * senza la lingua: contare una richiesta in più costa meno che lasciarne passare una senza limite.
+ * Tra più gruppi vale il percorso esatto, poi quello `/**` più specifico.
+ */
+export function findPageBurst(
+  pathname: string,
+  pages: Limits['request']['pages'],
+  locales: readonly string[],
+): { endpoint: string; readBurst: ReadBurst } | null {
+  const groups = Object.entries(pages)
+  if (groups.length === 0) return null
+  const forms = [routedPathname(pathname), normalizePathname(pathname)].flatMap((path) => [
+    path,
+    withoutLocale(path, locales),
+  ])
+  const [found] = groups
+    .flatMap(([name, { paths, readBurst }]) =>
+      paths
+        .filter((pattern) => forms.some((form) => matches(pattern, form)))
+        .map((pattern) => ({ name, pattern, readBurst })),
+    )
+    .sort(
+      (a, b) =>
+        Number(a.pattern.endsWith('/**')) - Number(b.pattern.endsWith('/**')) ||
+        b.pattern.length - a.pattern.length,
+    )
+  return found
+    ? { endpoint: `${PAGE_GROUP_PREFIX}${found.name}`, readBurst: found.readBurst }
+    : null
 }
 
 export function isAllowedOrigin(origin: string, site: Site, appEnv: AppEnv): boolean {
@@ -130,7 +192,7 @@ function hasTrustedOrigin(headers: Headers, site: Site, appEnv: AppEnv): boolean
 
 export function checkRequestHead(
   { method, pathname, headers }: RequestHead,
-  context: { request: Limits['request']; site: Site; appEnv: AppEnv },
+  context: { request: EndpointRules; site: Site; appEnv: AppEnv },
 ): GuardResult {
   const { endpoint, policy } = findEndpoint(pathname, context.request)
   if (isReadMethod(method)) return { ok: true, endpoint, policy }

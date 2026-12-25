@@ -201,6 +201,30 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
     expect(problems).not.toContain('locale')
   })
 
+  it('il limite di un gruppo di pagine deve esserci in ogni ambiente, con gli stessi valori', () => {
+    const readBurst = { binding: 'PROVA_PAGINE', limit: 60, periodSeconds: 60 as const }
+    const pages = { area: { paths: ['/area', '/area/**'], readBurst } }
+    const after = (values: Record<string, number>) =>
+      problemsAfter(
+        (all) => {
+          for (const [env, limit] of Object.entries(values)) {
+            const simple = { limit, period: 60 as const }
+            const namespace_id = `16180339${env.length}`
+            all[env]!.ratelimits.push({ name: 'PROVA_PAGINE', simple, namespace_id })
+          }
+        },
+        {},
+        { ...limits, request: { ...limits.request, pages } },
+      )
+    expect(after({ '': 60, production: 60, preview: 60 })).toBe('')
+    const message = (env: string) =>
+      `${env} → ratelimits.PROVA_PAGINE deve esistere e coincidere con readBurst di pages.area in site/limits.ts (60 ogni 60 secondi)`
+    expect(after({ '': 60, production: 20 }).split('\n')).toEqual([
+      message('production'),
+      message('preview'),
+    ])
+  })
+
   describe('un binding di ratelimits che nessuna regola usa', () => {
     const NAME = 'PROVA_LIMITER'
     const rule = { contentTypes: ['application/json' as const], maxBodyBytes: 1024 }
@@ -242,6 +266,17 @@ describe('coerenza tra wrangler.jsonc e site/', () => {
             '/api/altro': rule,
             '/api/prova/**': {
               ...rule,
+              readBurst: { binding: NAME, limit: simple.limit, periodSeconds: simple.period },
+            },
+          },
+        },
+      ],
+      [
+        'un gruppo di pagine',
+        {
+          pages: {
+            area: {
+              paths: ['/area/**'],
               readBurst: { binding: NAME, limit: simple.limit, periodSeconds: simple.period },
             },
           },

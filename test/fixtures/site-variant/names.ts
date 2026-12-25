@@ -57,3 +57,15 @@ export const FIXTURE_FAULT = {
 
 /** Percorso con un limite di raffiche sulle letture. Non esiste: finché il limite non scatta è un 404 */
 export const FIXTURE_READS = '/api/e2e-fixture-reads'
+
+/** Gruppo di pagine con un limite sulle letture (`request.pages`), dichiarato senza la lingua */
+export const FIXTURE_LIMITED = {
+  group: 'e2e-fixture',
+  root: '/e2e-fixture-limited',
+  /** Resa dal Worker, in ogni lingua (`/it/e2e-fixture-limited`) */
+  page: 'e2e-fixture-limited',
+  /** Senza SSR, in ogni lingua */
+  spa: 'e2e-fixture-limited/spa',
+  /** Scritta da un gestore, senza lingua: del Worker anche in un progetto tutto statico */
+  worker: '/e2e-fixture-limited/worker',
+} as const
