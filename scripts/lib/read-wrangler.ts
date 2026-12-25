@@ -5,17 +5,20 @@ import { LOCAL_ENV, type WranglerEnvConfig } from './wrangler-config.ts'
 const CONFIG_FILE = 'wrangler.jsonc'
 
 /** Ambienti dichiarati in wrangler.jsonc, senza quello locale di primo livello. */
-export function listEnvironments(): string[] {
-  const { rawConfig } = experimental_readRawConfig({ config: CONFIG_FILE })
+export function listEnvironments(config = CONFIG_FILE): string[] {
+  const { rawConfig } = experimental_readRawConfig({ config })
   return Object.keys(rawConfig.env ?? {})
 }
 
-/** Configurazione effettiva di ogni ambiente, con i valori ereditati già risolti da Wrangler. */
-export function readWranglerConfigs(): Record<string, WranglerEnvConfig> {
+/**
+ * Configurazione effettiva di ogni ambiente, con i valori ereditati già risolti da Wrangler. Un altro
+ * file lo indicano solo i test.
+ */
+export function readWranglerConfigs(config = CONFIG_FILE): Record<string, WranglerEnvConfig> {
   return Object.fromEntries(
-    [LOCAL_ENV, ...listEnvironments()].map((env) => [
+    [LOCAL_ENV, ...listEnvironments(config)].map((env) => [
       env,
-      unstable_readConfig({ config: CONFIG_FILE, env }, { hideWarnings: true }),
+      unstable_readConfig({ config, env }, { hideWarnings: true }),
     ]),
   )
 }

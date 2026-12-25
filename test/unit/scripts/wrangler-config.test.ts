@@ -6,15 +6,32 @@ import { findWranglerProblems } from '../../../scripts/lib/wrangler-config.ts'
 import { readGzipSize } from '../../../scripts/lib/worker-size.ts'
 import type { LimitsInput } from '../../../shared/site/limits-schema.ts'
 import { templatesSchema, type Templates } from '../../../shared/site/template-schema.ts'
-import { limits } from '../../../site/limits.ts'
-import { projectEnv, publicVars } from '../../../site/env.ts'
-import { site } from '../../../site/site.ts'
+import * as ownEnv from '../../../site/env.ts'
+import { limits as ownLimits } from '../../../site/limits.ts'
+import { site as ownSite } from '../../../site/site.ts'
 import { templates } from '../../../site/template.ts'
+import { exampleConfig } from '../../helpers/site-config.ts'
 
-const configs = readWranglerConfigs()
+/**
+ * Configurazione fissa: quella vera cambia in ogni progetto, che può avere altri contatori, risorse,
+ * ambienti e variabili, o nessuna anteprima. Con quella vera c'è una prova sola, che sia coerente.
+ */
+const configs = readWranglerConfigs('test/fixtures/site-example/wrangler.jsonc')
 type Configs = typeof configs
+const site = {
+  ...exampleConfig.site,
+  workerName: 'progetto-di-prova',
+  domain: 'www.prova.example',
+}
+// In test/fixtures/ i limiti comprendono gli endpoint del progetto, che possono volere altri contatori
+const limits: LimitsInput = {
+  ...exampleConfig.limits,
+  request: { ...exampleConfig.limits.request, endpoints: {} },
+}
+const publicVars: string[] = []
+const projectEnv: ProjectEnv = {}
 
-/** Applica una modifica a una copia della configurazione vera e restituisce i problemi trovati. */
+/** Applica una modifica a una copia della configurazione fissa e restituisce i problemi trovati. */
 function problemsAfter(
   change: (configs: Configs) => void,
   siteChanges = {},
@@ -37,8 +54,12 @@ function problemsAfter(
 
 describe('coerenza tra wrangler.jsonc e site/', () => {
   it('la configurazione della repo è coerente', () => {
-    const own = [{}, limits, publicVars, projectEnv, templates] as const
-    expect(problemsAfter(() => undefined, ...own)).toBe('')
+    const own = { site: ownSite, limits: ownLimits, ...ownEnv, templates }
+    expect(findWranglerProblems(readWranglerConfigs(), own)).toEqual([])
+  })
+
+  it('quella fissa dei test anche: ogni problema trovato qui sotto viene dalla modifica provata', () => {
+    expect(problemsAfter(() => undefined)).toBe('')
   })
 
   it('segnala nomi dei Worker diversi da site/site.ts', () => {

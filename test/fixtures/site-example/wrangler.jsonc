@@ -1,0 +1,65 @@
+{
+  // Configurazione fissa per i test di `yarn lint` (test/unit/scripts/wrangler-config.test.ts): quella vera
+  // cambia in ogni progetto, che può aggiungere contatori, risorse e ambienti o togliere l'anteprima.
+  // Nessun valore è della base. `yarn dev`, `yarn deploy` e gli altri comandi non la leggono.
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "progetto-di-prova-local",
+  "main": "../../../.output/server/index.mjs",
+  "compatibility_date": "2026-12-01",
+  "observability": { "logs": { "enabled": true, "invocation_logs": false } },
+
+  "vars": { "APP_ENV": "development", "EMAIL_PROVIDER": "mailpit" },
+  "secrets": { "required": ["ALTCHA_HMAC_KEY", "LOG_HMAC_KEY"] },
+  "durable_objects": { "bindings": [{ "name": "LIMITER", "class_name": "Limiter" }] },
+  "ratelimits": [
+    {
+      "name": "BURST_LIMITER",
+      "namespace_id": "314159265",
+      "simple": { "limit": 20, "period": 60 },
+    },
+  ],
+  "r2_buckets": [
+    { "binding": "MEDIA", "bucket_name": "progetto-di-prova-media-local", "jurisdiction": "eu" },
+  ],
+
+  "env": {
+    "production": {
+      "name": "progetto-di-prova",
+      "routes": [{ "pattern": "www.prova.example", "custom_domain": true }],
+      "vars": { "APP_ENV": "production", "EMAIL_PROVIDER": "brevo" },
+      "secrets": { "required": ["ALTCHA_HMAC_KEY", "LOG_HMAC_KEY", "BREVO_API_KEY"] },
+      "durable_objects": { "bindings": [{ "name": "LIMITER", "class_name": "Limiter" }] },
+      "ratelimits": [
+        {
+          "name": "BURST_LIMITER",
+          "namespace_id": "358979323",
+          "simple": { "limit": 20, "period": 60 },
+        },
+      ],
+      "r2_buckets": [
+        { "binding": "MEDIA", "bucket_name": "progetto-di-prova-media", "jurisdiction": "eu" },
+      ],
+    },
+    "preview": {
+      "name": "progetto-di-prova-preview",
+      "routes": [],
+      "vars": { "APP_ENV": "preview", "EMAIL_PROVIDER": "brevo" },
+      "secrets": { "required": ["ALTCHA_HMAC_KEY", "LOG_HMAC_KEY", "BREVO_API_KEY"] },
+      "durable_objects": { "bindings": [{ "name": "LIMITER", "class_name": "Limiter" }] },
+      "ratelimits": [
+        {
+          "name": "BURST_LIMITER",
+          "namespace_id": "846264338",
+          "simple": { "limit": 20, "period": 60 },
+        },
+      ],
+      "r2_buckets": [
+        {
+          "binding": "MEDIA",
+          "bucket_name": "progetto-di-prova-media-preview",
+          "jurisdiction": "eu",
+        },
+      ],
+    },
+  },
+}
