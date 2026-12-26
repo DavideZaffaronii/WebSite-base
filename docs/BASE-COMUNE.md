@@ -122,6 +122,19 @@ Non c'è nulla da spostare. Tre cose nuove possono però fermare il merge o i co
 2. **`wrangler.jsonc`, `ratelimits`.** `yarn lint` ora si ferma su un binding che nessuna regola di `site/limits.ts` usa ([cosa fare](ANTI-ABUSO.md#regolare-i-limiti)) e, in produzione e in anteprima, su un `namespace_id` che non è scritto con le sole cifre.
 3. **Pagine con lettere accentate o spazi nell'indirizzo**, dal nome del file (`app/pages/caffè.vue`) o dal percorso tradotto in `definePageMeta`. Il build ora si ferma e le elenca: nella sitemap finivano con un indirizzo che risponde `404`. Si rinominano con lettere senza accento, cifre e trattini; il titolo della pagina resta com'è.
 
+### Una volta sola: se la derivata è ferma a `base-v1.0.7` o prima
+
+Non c'è nulla da spostare. Alcuni controlli nuovi possono però fermarsi su ciò che il progetto ha già:
+
+1. **Domini condivisi nella CSP.** Dove si esegue codice (`script-src`, `worker-src`) `yarn lint` e il build rifiutano i domini su cui può pubblicare chiunque, come `cdn.jsdelivr.net`: [cosa fare](COOKIE.md#un-dominio-su-cui-pubblica-chiunque).
+2. **Una CSP in `routeRules`** ora segue le stesse regole di quella del sito, e il build si ferma se non le rispetta: [quando e come usarla](#la-csp-di-una-singola-route).
+3. **Cache.** Ogni risposta del Worker senza un `Cache-Control` riceve `no-store`, non più solo le pagine e le API. Se il progetto ha una route che serve file, immagini o altro da tenere in cache, deve [dichiararlo](#cache-delle-risposte-del-worker).
+4. **Pagine di un gruppo** (`request.pages`). Le scritture su quei percorsi ricevono `405`. Un gestore del progetto che lì riceve dati fuori da `/api/` va dichiarato in `request.endpoints`: [i dettagli](ANTI-ABUSO.md#le-pagine-di-unarea). Un test del progetto che si aspetta altro va corretto.
+5. **`yarn deploy`** si ferma se nella cartella c'è qualcosa che non è in un commit, o se `.env.yarn` contiene credenziali: [cosa controlla](DEPLOY.md#8-primo-deploy). Se lo script `deploy` del progetto esegue prima altri comandi, quelli non devono creare o modificare file che git vede.
+6. **Hook al push.** Lo installa `yarn install`: da allora ogni `git push` esegue [`yarn typecheck`](#hook-git).
+
+E un passo da fare a mano, una volta per dominio: la [regola WAF contro i bot](ANTI-ABUSO.md#regola-waf-contro-i-bot-che-cercano-falle).
+
 ## A chi appartiene ogni file
 
 ### (a) File della base: nelle derivate non si toccano
