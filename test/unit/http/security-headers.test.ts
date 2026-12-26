@@ -30,26 +30,63 @@ describe('CSP', () => {
     expect(['style-src-attr']).toEqual(isBase ? inline : expect.arrayContaining(inline))
   })
 
-  it('nella base è quella prevista, fonte per fonte', () => {
-    // Un progetto può aggiungere fonti e direttive. Nella base un'aggiunta arriva a tutti i progetti: va
-    // decisa, e scritta anche qui
-    const expected = {
-      'default-src': ["'self'"],
-      'script-src': ["'self'"],
-      'script-src-attr': ["'none'"],
-      'style-src': ["'self'"],
-      'style-src-attr': ["'unsafe-inline'"],
-      'img-src': ["'self'", 'data:'],
-      'font-src': ["'self'"],
-      'connect-src': ["'self'"],
-      'worker-src': ["'self'"],
-      'object-src': ["'none'"],
-      'base-uri': ["'self'"],
-      'form-action': ["'self'"],
-      'frame-ancestors': ["'none'"],
-    }
-    const isBase = site.workerName === BASE_WORKER_NAME
-    expect(security.csp).toEqual(isBase ? expected : expect.anything())
+  // Un progetto può aggiungere fonti e direttive. Nella base un'aggiunta arriva a tutti i progetti: va
+  // decisa, e scritta anche qui
+  const BASE_CSP: Record<string, string[]> = {
+    'default-src': ["'self'"],
+    'script-src': ["'self'"],
+    'script-src-attr': ["'none'"],
+    'style-src': ["'self'"],
+    'style-src-attr': ["'unsafe-inline'"],
+    'img-src': ["'self'", 'data:'],
+    'font-src': ["'self'"],
+    'connect-src': ["'self'"],
+    'worker-src': ["'self'"],
+    'object-src': ["'none'"],
+    'base-uri': ["'self'"],
+    'form-action': ["'self'"],
+    'frame-ancestors': ["'none'"],
+  }
+  const isBase = site.workerName === BASE_WORKER_NAME
+
+  it.runIf(isBase)('nella base è quella prevista, fonte per fonte', () => {
+    expect(security.csp).toEqual(BASE_CSP)
+  })
+
+  // In un progetto i valori possono cambiare, quindi non si confrontano uno per uno. Si controlla ciò che
+  // nessuna aggiunta giustifica: `yarn lint` guarda le fonti, non se una direttiva è sparita
+  describe('in ogni progetto resta chiuso ciò che la base chiude', () => {
+    const { csp } = security
+
+    it('le direttive che non ereditano da default-src ci sono ancora', () => {
+      // Senza, il browser non mette limiti: un form può inviare altrove, il sito può stare in un iframe
+      for (const name of ['default-src', 'base-uri', 'form-action', 'frame-ancestors']) {
+        expect(Object.keys(csp), name).toContain(name)
+        expect(csp[name], name).not.toEqual([])
+      }
+    })
+
+    it('plugin e attributi con codice restano vietati', () => {
+      // Tolta, object-src eredita da default-src: va bene solo se anche quella è 'none'
+      expect(csp['object-src'] ?? csp['default-src']).toEqual(["'none'"])
+      // Tolta, script-src-attr eredita da script-src, dove 'unsafe-inline' non entra: è lo stesso
+      expect(csp['script-src-attr'] ?? ["'none'"]).toEqual(["'none'"])
+    })
+
+    it('nessuna direttiva ha parole chiave in più di quelle della base', () => {
+      // Un progetto aggiunge domini. Una parola tra apici ('unsafe-inline', 'unsafe-hashes',
+      // 'strict-dynamic'…) cambia invece cosa può girare: restano 'self', 'none', quelle che la base
+      // ha già in quella direttiva e 'wasm-unsafe-eval', che site/security.ts ammette in script-src
+      const extra = Object.entries(csp).flatMap(([name, sources]) =>
+        sources
+          .filter((source) => source.startsWith("'"))
+          .filter((source) => !["'self'", "'none'"].includes(source.toLowerCase()))
+          .filter((source) => !BASE_CSP[name]?.includes(source))
+          .filter((source) => !(name === 'script-src' && source === "'wasm-unsafe-eval'"))
+          .map((source) => `${name} ${source}`),
+      )
+      expect(extra).toEqual([])
+    })
   })
 
   it('si estende con i servizi attivi e il dominio delle immagini', () => {
@@ -167,21 +204,57 @@ describe('intestazioni finali del Worker', () => {
   const html = (headers: Record<string, string> = {}, status = 200) =>
     new Response('x', { status, headers: { 'Content-Type': 'text/html', ...headers } })
 
-  it('nella base sono quelle previste, valore per valore', () => {
-    // I test end-to-end confrontano le risposte con site/security.ts: da soli non si accorgono di
-    // un'intestazione tolta o indebolita lì. Un progetto può cambiarle, sapendo cosa toglie
-    const expected = {
-      'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
-      'Cross-Origin-Opener-Policy': 'same-origin',
-      'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'strict-origin-when-cross-origin',
-      'Permissions-Policy':
-        'accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), ' +
-        'fullscreen=(self), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), ' +
-        'midi=(), payment=(), publickey-credentials-get=(), usb=(), xr-spatial-tracking=()',
-    }
-    const isBase = site.workerName === BASE_WORKER_NAME
-    expect(security.headers).toEqual(isBase ? expected : expect.anything())
+  // I test end-to-end confrontano le risposte con site/security.ts: da soli non si accorgono di
+  // un'intestazione tolta o indebolita lì. Un progetto può cambiarle, sapendo cosa toglie
+  const BASE_HEADERS: Record<string, string> = {
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy':
+      'accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), ' +
+      'fullscreen=(self), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), ' +
+      'midi=(), payment=(), publickey-credentials-get=(), usb=(), xr-spatial-tracking=()',
+  }
+  const isBase = site.workerName === BASE_WORKER_NAME
+
+  it.runIf(isBase)('nella base sono quelle previste, valore per valore', () => {
+    expect(security.headers).toEqual(BASE_HEADERS)
+  })
+
+  // Un progetto può dare un permesso a sé stesso o togliere `includeSubDomains` (docs/DEPLOY.md). Qui c'è
+  // ciò che nessuna di queste scelte richiede
+  describe('in ogni progetto restano le protezioni della base', () => {
+    const headers = Object.fromEntries(
+      Object.entries(security.headers).map(([name, value]) => [name.toLowerCase(), value]),
+    )
+
+    it('nessuna intestazione della base è stata tolta', () => {
+      const names = Object.keys(BASE_HEADERS).map((name) => name.toLowerCase())
+      expect(Object.keys(headers)).toEqual(expect.arrayContaining(names))
+      for (const name of names) expect(headers[name]?.trim(), name).not.toBe('')
+    })
+
+    it('HTTPS resta obbligatorio per almeno sei mesi', () => {
+      // Sotto questa durata i controlli più diffusi la considerano assente; con 0 il browser la dimentica
+      const [, seconds] = /^max-age=(\d+)(?:;|$)/.exec(headers['strict-transport-security']!) ?? []
+      expect(Number(seconds)).toBeGreaterThanOrEqual(15_768_000)
+    })
+
+    it('il browser non indovina il tipo dei file', () => {
+      expect(headers['x-content-type-options']).toBe('nosniff')
+    })
+
+    it('un altro sito non riceve mai l’indirizzo completo della pagina, né un riferimento alla finestra', () => {
+      // Le due politiche che mandano percorso e parametri anche fuori dal sito
+      expect(headers['referrer-policy']).not.toMatch(/unsafe-url|no-referrer-when-downgrade/i)
+      expect(headers['cross-origin-opener-policy']).toMatch(/^same-origin(?:-allow-popups)?$/)
+    })
+
+    it('nessuna funzione del browser è aperta a tutti', () => {
+      // `camera=(self)` è una scelta del progetto; `camera=*` la dà anche a ogni iframe
+      expect(headers['permissions-policy']).not.toMatch(/=\s*\(?\s*\*/)
+    })
   })
 
   it('le mette su ogni risposta e sostituisce quelle di Nitro negli errori JSON', () => {
