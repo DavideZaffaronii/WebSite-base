@@ -150,13 +150,11 @@ describe('yarn build con un segnaposto dei testi legali', () => {
     expect(output).toContain('[DA COMPLETARE: statica] in ')
     expect(output).toContain('[DA VERIFICARE: worker] in ')
     const filesOf = (text: string) => found.find((item) => item.text === text)?.files ?? []
-    // Il file della pagina prerenderizzata, e il pacchetto del Worker che crea l'altra
+    // Il file della pagina prerenderizzata, e il pacchetto del Worker che crea l'altra. In un progetto che
+    // prerenderizza tutte le pagine anche la seconda è un file: il suo testo resta comunque nel Worker
     expect(filesOf('[DA COMPLETARE: statica]')).toContain(`public${PLACEHOLDER_PAGES.static}.html`)
     expect(
       filesOf('[DA VERIFICARE: worker]').filter((file) => file.startsWith('server/')),
     ).not.toEqual([])
-    expect(filesOf('[DA VERIFICARE: worker]')).not.toContain(
-      `public${PLACEHOLDER_PAGES.worker}.html`,
-    )
   })
 })
