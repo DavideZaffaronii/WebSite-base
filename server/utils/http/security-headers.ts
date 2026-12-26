@@ -1,5 +1,6 @@
 import { cspDirectives, securityHeaders } from '#site-server'
 import { serializeCsp } from '../../../shared/security/csp'
+import { LOCALE_COOKIE_NAME } from '../../../shared/site/cookies'
 import type { AppEnv } from '../app-env'
 
 export const CSP_HEADER = 'Content-Security-Policy'
@@ -42,6 +43,21 @@ export function finalizeResponse(pathname: string, response: Response, appEnv: A
   return result
 }
 
+/**
+ * Un errore non è una pagina del sito. Chi lo genera però lo tratta come tale: @nuxtjs/i18n ricorda la
+ * lingua a ogni pagina che Nuxt rende (due volte, perché dopo quella richiesta rende quella di errore),
+ * anche a chi ha chiesto un file; @nuxtjs/robots scrive l'indicazione del percorso prima di sapere se la
+ * pagina esiste. Gli altri cookie restano: un 401 può dover chiudere una sessione scaduta.
+ */
+function finalizeError(headers: Headers) {
+  const cookies = headers.getSetCookie()
+  headers.delete('Set-Cookie')
+  for (const cookie of cookies) {
+    if (!cookie.startsWith(`${LOCALE_COOKIE_NAME}=`)) headers.append('Set-Cookie', cookie)
+  }
+  headers.set('X-Robots-Tag', 'noindex')
+}
+
 function finalizeContent(pathname: string, response: Response): Response {
   const result = new Response(response.body, response)
   const isError = response.status >= 400
@@ -55,6 +71,7 @@ function finalizeContent(pathname: string, response: Response): Response {
   }
   // Nuxt la scrive sulle pagine che renderizza: dire a chi attacca quale software cercare non serve
   result.headers.delete('X-Powered-By')
+  if (isError) finalizeError(result.headers)
   // Un errore non resta in cache: Nitro mette le regole del percorso (es. un anno per `/_nuxt/`) anche
   // quando il file non c'è, e chi lo riceve non vedrebbe più quello vero
   const isApi = pathname.startsWith('/api/')

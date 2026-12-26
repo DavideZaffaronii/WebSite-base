@@ -9,6 +9,7 @@ import {
   resolveCspDirectives,
   serializeCsp,
 } from '../../../shared/security/csp.ts'
+import { LOCALE_COOKIE_NAME } from '../../../shared/site/cookies.ts'
 import { security } from '../../../site/security.ts'
 import { site } from '../../../site/site.ts'
 
@@ -256,6 +257,35 @@ describe('intestazioni finali del Worker', () => {
     }
     const found = finalizeResponse('/_nuxt/a.js', html(cached), 'production')
     expect(found.headers.get('Cache-Control')).toBe(cached['Cache-Control'])
+  })
+
+  it('un errore non ricorda la lingua e resta fuori dai motori di ricerca', () => {
+    // Come arrivano da Nuxt: la pagina richiesta e quella di errore scrivono il cookie una volta a testa,
+    // e @nuxtjs/robots mette l'indicazione del percorso prima di sapere se la pagina esiste
+    const fromNuxt = (status: number, location?: string) => {
+      const headers = new Headers({ 'Content-Type': 'text/html', 'X-Robots-Tag': 'index, follow' })
+      if (location) headers.set('Location', location)
+      headers.append('Set-Cookie', `${LOCALE_COOKIE_NAME}=it; Path=/; SameSite=Lax`)
+      headers.append('Set-Cookie', 'sessione=; Max-Age=0; Path=/; HttpOnly')
+      headers.append('Set-Cookie', `${LOCALE_COOKIE_NAME}=it; Path=/; SameSite=Lax`)
+      return new Response(null, { status, headers })
+    }
+    for (const status of [400, 401, 403, 404, 410, 429, 500, 503]) {
+      for (const path of ['/it/x', '/api/x', '/_media/x']) {
+        const { headers } = finalizeResponse(path, fromNuxt(status), 'production')
+        // Un cookie del progetto resta: un 401 può dover chiudere una sessione scaduta
+        expect(headers.getSetCookie(), `${path} ${status}`).toEqual([
+          'sessione=; Max-Age=0; Path=/; HttpOnly',
+        ])
+        expect(headers.get('X-Robots-Tag'), `${path} ${status}`).toBe('noindex')
+      }
+    }
+    // Una pagina vera e il redirect di "/" ricordano la lingua, e la pagina si può indicizzare
+    for (const response of [fromNuxt(200), fromNuxt(302, '/it')]) {
+      const { headers } = finalizeResponse('/', response, 'production')
+      expect(headers.getSetCookie()).toHaveLength(3)
+      expect(headers.get('X-Robots-Tag')).toBe('index, follow')
+    }
   })
 
   it('una pagina resa dal Worker non si conserva, se la route non dice altro', () => {
