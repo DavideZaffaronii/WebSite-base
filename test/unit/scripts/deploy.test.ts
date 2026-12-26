@@ -630,6 +630,104 @@ describe('le credenziali per pubblicare', () => {
       expect(deploy().status).toBe(0)
     })
   })
+
+  it('al build dice a Yarn di leggere solo .env.yarn, qualunque altro file gli sia stato indicato', () => {
+    withFakeProject({}, (deploy) => {
+      const shell = { ...CREDENTIALS, YARN_INJECT_ENVIRONMENT_FILES: '.env.local' }
+      const { status, stderr, yarn, wrangler } = deploy(shell)
+      expect(status, stderr).toBe(0)
+      expect(yarn).toMatchObject({ YARN_INJECT_ENVIRONMENT_FILES: '.env.yarn?' })
+      expect(wrangler).toMatchObject(shell)
+    })
+  })
+
+  /**
+   * Con lo Yarn vero, perché qui conta cosa fa lui: con `injectEnvironmentFiles` legge altri file, e ne
+   * passa le variabili a ogni comando al posto di quelle ricevute. Un token in `.env.local`, dove la
+   * guida dice di tenerlo, tornerebbe così nel build dopo che lo script l'ha tolto.
+   */
+  it('lo Yarn vero non rimette nel build le credenziali di un file che gli è stato detto di leggere', () => {
+    const parent = mkdtempSync(join(tmpdir(), 'deploy-'))
+    const cwd = join(parent, 'progetto')
+    const logs = { build: join(parent, 'build.json'), wrangler: join(parent, 'wrangler.json') }
+    const write = (path: string, content: string) => {
+      mkdirSync(join(cwd, path, '..'), { recursive: true })
+      writeFileSync(join(cwd, path), content)
+    }
+    const { packageManager } = JSON.parse(readFileSync('package.json', 'utf8')) as {
+      packageManager: string
+    }
+    // Solo ciò che serve a trovare Yarn: non le variabili dei test, che fermerebbero la pubblicazione
+    const shell = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) =>
+        /^(?:PATH|HOME|COREPACK_\w+|XDG_\w+)$/.test(name),
+      ),
+    )
+    const yarn = (...args: string[]) =>
+      spawnSync('yarn', args, { cwd, env: shell, encoding: 'utf8' })
+    const readLog = (file: string) =>
+      JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>
+    try {
+      write(
+        'package.json',
+        JSON.stringify({
+          name: 'prova-deploy',
+          packageManager,
+          scripts: { build: 'node build.cjs' },
+        }),
+      )
+      write(
+        '.yarnrc.yml',
+        'nodeLinker: node-modules\nenableTelemetry: false\nenableImmutableInstalls: false\n' +
+          'injectEnvironmentFiles:\n  - .env.local\n',
+      )
+      write('yarn.lock', '')
+      write('.env.local', 'CLOUDFLARE_API_TOKEN=riservato\nR2_SECRET_ACCESS_KEY=riservato\n')
+      write(
+        'build.cjs',
+        recorder(
+          logs.build,
+          `require('node:fs').mkdirSync('.output/server', { recursive: true });
+          require('node:fs').mkdirSync('.output/public', { recursive: true });
+          require('node:fs').writeFileSync('.output/server/index.mjs', '')`,
+        ),
+      )
+      const config = {
+        name: 'prova-deploy',
+        compatibility_date: '2026-01-01',
+        main: '.output/server/index.mjs',
+        assets: { directory: '.output/public' },
+        env: { production: { name: 'prova-deploy' } },
+      }
+      write('wrangler.jsonc', JSON.stringify(config))
+      write('.gitignore', `${IGNORED}.yarn\n`)
+      const installed = yarn('install')
+      expect(installed.status, installed.stdout + installed.stderr).toBe(0)
+      // Dopo l'installazione, che altrimenti lo toglierebbe da node_modules
+      write('node_modules/wrangler/bin/wrangler.js', recorder(logs.wrangler))
+      git(cwd, 'init', '--quiet')
+      commitAll(cwd)
+
+      // La premessa: di suo Yarn dà quel file a ogni comando, anche a chi non ha nulla nella shell
+      expect(yarn('build').status).toBe(0)
+      expect(readLog(logs.build)).toMatchObject({ CLOUDFLARE_API_TOKEN: 'riservato' })
+      rmSync(logs.build)
+
+      const { status, stderr } = spawnSync(process.execPath, [resolve('scripts/deploy.ts')], {
+        cwd,
+        env: { ...shell, CLOUDFLARE_API_TOKEN: 'riservato' },
+        encoding: 'utf8',
+      })
+      expect(status, stderr).toBe(0)
+      const build = readLog(logs.build)
+      expect(JSON.stringify(build)).not.toContain('riservato')
+      expect(build).not.toHaveProperty('CLOUDFLARE_API_TOKEN')
+      expect(build).not.toHaveProperty('R2_SECRET_ACCESS_KEY')
+      expect(readLog(logs.wrangler)).toMatchObject({ CLOUDFLARE_API_TOKEN: 'riservato' })
+    } finally {
+      rmSync(parent, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('yarn deploy pubblica solo ciò che è in un commit', () => {

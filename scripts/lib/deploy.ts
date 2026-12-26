@@ -162,6 +162,14 @@ export type Step = [command: string, ...args: string[]]
 const PUBLISHING_VARIABLES = /^(?:CLOUDFLARE_|CF_|WRANGLER_|R2_)/
 
 /**
+ * Con `injectEnvironmentFiles`, in un `.yarnrc.yml` o in questa variabile, Yarn legge altri file oltre a
+ * `.env.yarn`, per esempio `.env.local`: ne ridarebbe le variabili a `yarn build`, token compreso, dopo
+ * che qui sono state tolte. Al build si rimette quindi il valore predefinito di Yarn, e la variabile vince
+ * su ogni `.yarnrc.yml`: resta solo `.env.yarn`, che viene controllato.
+ */
+const YARN_FILES_VARIABLE = 'YARN_INJECT_ENVIRONMENT_FILES'
+
+/**
  * Ambiente di un passo: Wrangler riceve quello della shell, ogni altro comando lo stesso senza le
  * variabili per pubblicare. Quelle scritte in .env restano, ma vuote: tolte, `nuxt build` le leggerebbe
  * dal file, che invece non sostituisce una variabile già presente, anche se vuota.
@@ -170,7 +178,11 @@ export function environmentFor([command]: Step, shell: Env, dotenv = ''): Env {
   if (command === 'wrangler') return shell
   const kept = Object.entries(shell).filter(([name]) => !PUBLISHING_VARIABLES.test(name))
   const inFile = Object.keys(readDotenv(dotenv)).filter((name) => PUBLISHING_VARIABLES.test(name))
-  return Object.fromEntries([...kept, ...inFile.map((name) => [name, ''])])
+  return Object.fromEntries([
+    ...kept,
+    ...inFile.map((name) => [name, '']),
+    [YARN_FILES_VARIABLE, `${YARN_FILE}?`],
+  ])
 }
 
 /**
