@@ -21,4 +21,8 @@ commit-msg:
 pre-push:
   commands:
     typecheck:
-      run: yarn typecheck
+      # Lefthook salta un comando se il push non contiene file che esistono ancora, e un push che ne elimina
+      # soltanto è un modo tipico di rompere i tipi. Con un elenco mai vuoto, citato in un commento della
+      # riga eseguita, parte sempre
+      files: echo lefthook.yml
+      run: 'yarn typecheck # {files}'

@@ -37,7 +37,8 @@ describe('hook pre-push', () => {
       },
     })
   }
-  const push = (extraEnv = {}) => run('git', ['push', 'origin', 'HEAD:main'], extraEnv)
+  const identity = ['-c', 'user.name=Prova', '-c', 'user.email=prova@example.com']
+  const push = (extraEnv = {}) => run('git', ['push', '--set-upstream', 'origin', 'main'], extraEnv)
   const pushed = () => run('git', ['ls-remote', 'origin', 'main']).stdout.trim() !== ''
 
   beforeEach(() => {
@@ -51,10 +52,10 @@ describe('hook pre-push', () => {
       { mode: 0o755 },
     )
     copyFileSync('lefthook.yml', join(repo, 'lefthook.yml'))
-    const identity = ['-c', 'user.name=Prova', '-c', 'user.email=prova@example.com']
+    writeFileSync(join(repo, 'usato.ts'), 'export const usato = 1\n')
     for (const args of [
       ['init', '--quiet', '--bare', join(root, 'remote.git')],
-      ['init', '--quiet'],
+      ['init', '--quiet', '--initial-branch=main'],
       ['remote', 'add', 'origin', join(root, 'remote.git')],
       ['add', '.'],
       // Prima di installare gli hook: qui si prova solo il push
@@ -70,6 +71,19 @@ describe('hook pre-push', () => {
     expect(push({ FAKE_YARN_STATUS: '1' }).status).not.toBe(0)
     expect(calls()).toEqual(['typecheck'])
     expect(pushed()).toBe(false)
+  })
+
+  it('controlla anche un push che elimina soltanto file: è un modo tipico di rompere i tipi', () => {
+    expect(push().status).toBe(0)
+    const before = run('git', ['ls-remote', 'origin', 'main']).stdout
+    expect(run('git', ['rm', '--quiet', 'usato.ts']).status).toBe(0)
+    // Solo il push interessa: qui i controlli del commit non ci sono
+    const commit = [...identity, 'commit', '--quiet', '--message', 'test: remove a file']
+    expect(run('git', commit, { LEFTHOOK: '0' }).status).toBe(0)
+
+    expect(push({ FAKE_YARN_STATUS: '1' }).status).not.toBe(0)
+    expect(calls()).toEqual(['typecheck', 'typecheck'])
+    expect(run('git', ['ls-remote', 'origin', 'main']).stdout).toBe(before)
   })
 
   it('senza errori il push riesce', () => {
