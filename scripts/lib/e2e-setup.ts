@@ -57,6 +57,11 @@ export interface E2eSetup {
    * (test/e2e/api/malformed.spec.ts). Si chiama una volta per route e per Worker; `url` è l'indirizzo
    * del Worker, dove si può aprire una sessione. `null` = nessuna aggiunta. In `production` i Durable
    * Object non funzionano in locale: un accesso che li usa lì non riesce.
+   *
+   * Per una route che riceve dati, se qui dichiari intestazioni o un corpo la prova pretende che almeno
+   * una richiesta arrivi al gestore: una route che risponde solo 401, 403, 404, 405, 413, 415 o 429 la
+   * fa fallire, perché vorrebbe dire che la sessione o il segreto dichiarati non valgono. Non in
+   * `production`.
    */
   apiProbe?: (
     route: { path: string; method: string },
