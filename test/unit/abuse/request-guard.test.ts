@@ -318,6 +318,58 @@ describe('gruppi di pagine con un limite sulle letture (request.pages)', () => {
     expect(found('/it/area/ordini/1', exact)).toEqual(['pages:uno', 1])
   })
 
+  describe('con un gruppo per tutte le pagine di una lingua', () => {
+    const site = { paths: ['/it', '/it/**', '/en', '/en/**'], readBurst: readBurst(600) }
+    const withSite = (paths: string[]) => ({ sito: site, suo: { paths, readBurst: readBurst(5) } })
+
+    // Scritto senza la lingua, un gruppo vale per `/it/<percorso>`: è più preciso di `/it/**`
+    // anche quando il suo modello è più corto, o lungo uguale
+    it.each([
+      ['/it/u/1', ['/u', '/u/**']],
+      ['/en/u/1', ['/u/**']],
+      ['/it/io/1', ['/io/**']],
+      ['/it/io/dati/1', ['/io/dati/**']],
+      ['/it/u', ['/u']],
+      ['/it//u/1', ['/u/**']],
+      ['/it/u/%2F', ['/u/**']],
+    ])('%s resta del gruppo più preciso, anche se il suo percorso è corto', (pathname, paths) => {
+      expect(found(pathname, withSite(paths))).toEqual(['pages:suo', 5])
+      // L'ordine in cui i gruppi sono scritti non conta
+      const { sito, suo } = withSite(paths)
+      expect(found(pathname, { suo, sito })).toEqual(['pages:suo', 5])
+    })
+
+    it('le altre pagine restano del gruppo della lingua', () => {
+      const groups = withSite(['/u', '/u/**'])
+      for (const pathname of ['/it', '/en', '/it/altro', '/it/ux/1', '/en/pagina-inesistente']) {
+        expect(found(pathname, groups), pathname).toEqual(['pages:sito', 600])
+      }
+      expect(found('/u/1', groups)).toEqual(['pages:suo', 5])
+      expect(found('/fr/u/1', groups)).toBe(null)
+    })
+
+    it('tra due percorsi che arrivano allo stesso punto vale quello scritto con la lingua', () => {
+      const groups = {
+        tutte: { paths: ['/u/**'], readBurst: readBurst(60) },
+        italiano: { paths: ['/it/u/**'], readBurst: readBurst(10) },
+      }
+      expect(found('/it/u/1', groups)).toEqual(['pages:italiano', 10])
+      expect(found('/en/u/1', groups)).toEqual(['pages:tutte', 60])
+      const { tutte, italiano } = groups
+      expect(found('/it/u/1', { italiano, tutte })).toEqual(['pages:italiano', 10])
+    })
+
+    it('con una lingua dal codice lungo vale lo stesso', () => {
+      const groups = {
+        sito: { paths: ['/pt-BR', '/pt-BR/**'], readBurst: readBurst(600) },
+        conta: { paths: ['/conta', '/conta/**'], readBurst: readBurst(5) },
+      }
+      const rule = findPageBurst('/pt-BR/conta/perfil', groups, ['pt-BR', 'en'])
+      expect(rule?.endpoint).toBe('pages:conta')
+      expect(findPageBurst('/pt-BR/outra', groups, ['pt-BR', 'en'])?.endpoint).toBe('pages:sito')
+    })
+  })
+
   it('`/zona/**` non comprende `/zona`, come per gli endpoint', () => {
     const only = { zona: { paths: ['/zona/**'], readBurst: readBurst(5) } }
     expect(found('/it/zona', only)).toBe(null)
