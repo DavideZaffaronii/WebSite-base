@@ -375,7 +375,15 @@ Li installa `yarn install`, con lefthook (`lefthook.yml`):
 - **a ogni commit**: gitleaks, ESLint e Prettier sui file del commit, e la forma del messaggio;
 - **a ogni push**: `yarn typecheck` su tutto il progetto, circa un minuto. ESLint non vede un errore di tipo, e Vitest esegue un test anche se non compila.
 
-Il controllo al push guarda i file come sono sul disco: con modifiche non ancora committate il risultato può essere diverso da quello della CI, che esegue comunque lo stesso comando su ciò che arriva. In un'emergenza, e solo per questo controllo:
+Il controllo al push guarda i file come sono sul disco, non ciò che si invia. Quindi:
+
+- con modifiche non ancora committate il risultato può essere diverso da quello della CI;
+- se invii un ramo diverso da quello aperto nella cartella (da `main`, `git push origin altro-ramo`) controlla `main`, e un errore dell'altro ramo passa;
+- parte anche quando il push cancella un ramo, invia solo un tag o non ha nulla da inviare.
+
+Se manca `node_modules/` gli hook non girano affatto, né al push né al commit: lefthook scrive `Can't find lefthook in PATH` e lascia passare. Per questo l'ultima parola è della CI, che esegue gli stessi comandi su ciò che arriva.
+
+In un'emergenza, e solo per il controllo dei tipi:
 
 ```sh
 LEFTHOOK_EXCLUDE=typecheck git push
