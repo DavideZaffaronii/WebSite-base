@@ -4,6 +4,7 @@ import {
   findEncodedPagePaths,
   findMissingLegalPages,
   findPublishBlockers,
+  findRouteCspProblems,
   findWarnings,
 } from '../../../modules/site/checks.ts'
 import { resolveSiteDir } from '../../../modules/site/load.ts'
@@ -13,6 +14,76 @@ import { BASE_LOG_EVENTS } from '../../../shared/site/log-events-schema.ts'
 import { exampleConfig as config } from '../../helpers/site-config.ts'
 
 const legalPaths = Object.values(config.site.legalPages).flatMap(({ it, en }) => [it, en])
+
+describe('findRouteCspProblems', () => {
+  const problemsOf = (value: string, header = 'content-security-policy') =>
+    findRouteCspProblems({ '/embed/**': { headers: { [header]: value } } })
+  const WHERE = 'routeRules "/embed/**" → Content-Security-Policy'
+  const missing = (name: string) =>
+    `${WHERE} → ${name}: manca, e senza è ammesso tutto (la CSP di una route sostituisce per intero ` +
+    'quella del sito)'
+
+  it('ammette quelle strette, comprese quelle consigliate nelle guide', () => {
+    for (const csp of [
+      "default-src 'none'; sandbox",
+      "default-src 'none'",
+      'sandbox',
+      'sandbox allow-forms; frame-ancestors https://partner.example',
+      "default-src 'self'; base-uri 'self'; frame-ancestors https://partner.example;",
+      "  Default-Src 'self' ;; script-src 'self' https://cdn.example.com ; base-uri 'none'",
+      "default-src 'self'; style-src-attr 'unsafe-inline'; img-src * data:; base-uri 'self'; upgrade-insecure-requests",
+    ]) {
+      expect(problemsOf(csp), csp).toEqual([])
+    }
+    expect(findRouteCspProblems({})).toEqual([])
+    expect(findRouteCspProblems({ '/it/a': {}, '/it/b': { headers: { 'x-a': '*' } } })).toEqual([])
+  })
+
+  it('applica le regole della CSP del sito, e dice quale route è', () => {
+    const base = "default-src 'self'; base-uri 'self'"
+    expect(problemsOf(`${base}; script-src https://*.example.com`)).toEqual([
+      `${WHERE} → script-src: https://*.example.com non è ammesso: qui serve ogni dominio per ` +
+        'intero, es. https://cdn.esempio.it',
+    ])
+    expect(problemsOf(`${base}; script-src https://unpkg.com`)).toEqual([
+      expect.stringContaining(
+        `${WHERE} → script-src: https://unpkg.com non è ammesso: lì chiunque`,
+      ),
+    ])
+    for (const refused of [
+      "script-src 'self' 'unsafe-inline'",
+      "SCRIPT-SRC 'self' 'unsafe-eval'",
+      'worker-src blob:',
+      'script-src *',
+      "style-src 'unsafe-inline'",
+      "style-src 'UNSAFE-INLINE'",
+    ]) {
+      expect(problemsOf(`${base}; ${refused}`), refused).toHaveLength(1)
+    }
+    // Il nome di un'intestazione non distingue maiuscole e minuscole
+    for (const header of ['Content-Security-Policy', 'CONTENT-SECURITY-POLICY']) {
+      expect(problemsOf(`${base}; script-src *`, header), header).toHaveLength(1)
+    }
+  })
+
+  it('una CSP di route sostituisce quella del sito: da sola deve bastare', () => {
+    // L'errore più facile: volerne cambiare una direttiva e perdere tutte le altre
+    expect(problemsOf('frame-ancestors https://partner.example')).toEqual([
+      missing('script-src'),
+      missing('object-src'),
+      missing('base-uri'),
+    ])
+    expect(problemsOf("default-src 'self'")).toEqual([missing('base-uri')])
+    expect(problemsOf('')).toHaveLength(3)
+    // Con `allow-scripts` la sandbox lascia girare il codice
+    expect(problemsOf('sandbox allow-scripts')).toHaveLength(3)
+  })
+
+  it('di una direttiva ripetuta guarda anche le copie che il browser ignora', () => {
+    const csp = "default-src 'none'; script-src 'self'; script-src *; base-uri 'none'"
+    expect(problemsOf(csp)).toHaveLength(1)
+  })
+})
 
 describe('findConfigProblems', () => {
   it('non trova problemi nella configurazione del template', () => {
@@ -40,6 +111,8 @@ describe('findConfigProblems', () => {
     ['style-src', "'unsafe-inline'", ''],
     ['style-src-elem', "'unsafe-inline'", ''],
     ['style-src', "'unsafe-eval'", ''],
+    // Il browser non distingue maiuscole e minuscole nelle parole chiave
+    ['style-src', "'Unsafe-Inline'", ''],
     ['default-src', "'unsafe-inline'", ALLOWED],
     ['worker-src', "'unsafe-eval'", ALLOWED],
     ['worker-src', 'blob:', ALLOWED],

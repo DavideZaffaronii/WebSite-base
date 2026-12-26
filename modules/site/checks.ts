@@ -45,9 +45,11 @@ function isUnsafeCspSource(directive: string, source: string): boolean {
     if (source === "'wasm-unsafe-eval'") return directive !== 'script-src'
     return source !== "'self'" && source !== "'none'" && !FULL_ORIGIN.test(source)
   }
-  if (source === "'unsafe-inline'") return directive !== 'style-src-attr'
+  // Il browser accetta anche `'Unsafe-Inline'`
+  const keyword = source.toLowerCase()
+  if (keyword === "'unsafe-inline'") return directive !== 'style-src-attr'
   // Uno spazio o un `;` aggiungerebbero altre fonti, o un'altra direttiva, senza passare di qui
-  return source === "'unsafe-eval'" || !/^[^\s;,]+$/.test(source)
+  return keyword === "'unsafe-eval'" || !/^[^\s;,]+$/.test(source)
 }
 
 /**
@@ -98,12 +100,60 @@ function cspSourceProblems(where: string, csp: Csp): string[] {
 /** Senza queste direttive, e senza `default-src` che le sostituisce, il browser ammette tutto. */
 function missingCspDirectives(csp: Csp): string[] {
   const fallback = Boolean(csp['default-src'])
-  const missing = [
+  return [
     ...(fallback ? [] : ['script-src', 'object-src'].filter((name) => !csp[name])),
     // Non eredita da default-src
     ...(csp['base-uri'] ? [] : ['base-uri']),
   ]
-  return missing.map((name) => `site/security.ts → ${name}: manca, e senza è ammesso tutto`)
+}
+
+/** Come la legge il browser: nomi in minuscolo, spazi e `;` in più ignorati */
+function parseCsp(value: string): Csp {
+  const csp: Record<string, string[]> = {}
+  for (const directive of value.split(';')) {
+    const [name = '', ...sources] = directive.trim().split(/\s+/)
+    // Di una direttiva ripetuta il browser usa solo la prima: qui si guardano tutte
+    if (name) (csp[name.toLowerCase()] ??= []).push(...sources)
+  }
+  return csp
+}
+
+/** Nessuno script può partire: allora `base-uri` e le altre direttive mancanti non aprono nulla */
+function blocksScripts(csp: Csp): boolean {
+  const { sandbox } = csp
+  if (sandbox && !sandbox.some((flag) => flag.toLowerCase() === 'allow-scripts')) return true
+  const fallback = csp['script-src'] ?? csp['default-src']
+  return ['script-src', 'script-src-elem', 'script-src-attr'].every((name) => {
+    const sources = csp[name] ?? fallback
+    return sources?.every((source) => source === "'none'") ?? false
+  })
+}
+
+/**
+ * CSP dichiarate per una singola route in `routeRules`, da nuxt.config.ts o da un modulo. Sostituiscono
+ * quella del sito per intero, quindi valgono le stesse regole. Quelle impostate dal codice
+ * (`setResponseHeader`) esistono solo mentre il sito gira: qui non si possono vedere.
+ */
+export function findRouteCspProblems(
+  routeRules: Readonly<Record<string, { headers?: Readonly<Record<string, string>> }>>,
+): string[] {
+  return Object.entries(routeRules).flatMap(([route, { headers = {} }]) =>
+    Object.entries(headers)
+      .filter(([name]) => name.toLowerCase() === 'content-security-policy')
+      .flatMap(([, value]) => {
+        const csp = parseCsp(value)
+        const where = `routeRules "${route}" → Content-Security-Policy`
+        const missing = blocksScripts(csp) ? [] : missingCspDirectives(csp)
+        return [
+          ...cspSourceProblems(where, csp),
+          ...missing.map(
+            (name) =>
+              `${where} → ${name}: manca, e senza è ammesso tutto (la CSP di una route sostituisce ` +
+              'per intero quella del sito)',
+          ),
+        ]
+      }),
+  )
 }
 
 function schemaProblems(file: string, schema: z.ZodType, value: unknown): string[] {
@@ -130,7 +180,9 @@ export function findConfigProblems(config: SiteConfig): string[] {
   ]
   problems.push(
     ...cspSourceProblems('site/security.ts', config.security.csp),
-    ...missingCspDirectives(config.security.csp),
+    ...missingCspDirectives(config.security.csp).map(
+      (name) => `site/security.ts → ${name}: manca, e senza è ammesso tutto`,
+    ),
     ...config.site.thirdPartyServices.flatMap(({ id, csp }) =>
       // Assente solo se il file non rispetta il tipo: lo segnala già lo schema qui sopra
       cspSourceProblems(`site/site.ts → servizio "${id}"`, csp ?? {}),

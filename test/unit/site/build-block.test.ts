@@ -64,3 +64,20 @@ describe('yarn build con una pagina dall’indirizzo da codificare', () => {
     expect(existsSync('.output-blocked')).toBe(false)
   })
 })
+
+describe('yarn build con la CSP di una route', () => {
+  it('si ferma anche con ALLOW_EXAMPLE_DATA se quella CSP lascia passare codice di altri', () => {
+    // Come se nuxt.config.ts o un modulo avessero una riga in `routeRules`
+    const csp = "default-src 'self'; script-src 'self' https://*.example.com; base-uri 'self'"
+    const result = build({ ALLOW_EXAMPLE_DATA: 'true', FIXTURE_ROUTE_CSP: csp })
+    const output = result.stdout + result.stderr
+    rmSync('.nuxt-blocked', { recursive: true, force: true })
+
+    expect(result.status).not.toBe(0)
+    expect(output).toContain('Configurazione del progetto non valida')
+    expect(output).toContain(
+      'routeRules "/it/prova-csp" → Content-Security-Policy → script-src: https://*.example.com',
+    )
+    expect(existsSync('.output-blocked')).toBe(false)
+  })
+})

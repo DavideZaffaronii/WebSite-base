@@ -12,12 +12,14 @@ import {
   installModule,
   useLogger,
 } from '@nuxt/kit'
+import type { Nitro } from 'nitropack/types'
 import type { Templates } from '../../shared/site/template-schema.ts'
 import {
   findConfigProblems,
   findEncodedPagePaths,
   findMissingLegalPages,
   findPublishBlockers,
+  findRouteCspProblems,
   findTemplateProblems,
   findWarnings,
   type RoutePage,
@@ -72,9 +74,11 @@ export default defineNuxtModule({
     const templates = await loadTemplates(nuxt.options.rootDir)
 
     const problems = [...findConfigProblems(config), ...findTemplateProblems(templates)]
-    if (problems.length > 0) {
-      throw new Error(`Configurazione del progetto non valida:\n${list(problems)}`)
+    const assertValid = (found: string[]) => {
+      if (found.length === 0) return
+      throw new Error(`Configurazione del progetto non valida:\n${list(found)}`)
     }
+    assertValid(problems)
 
     // In sviluppo una modifica in site/ riavvia il server da zero, così i dati vengono riletti
     nuxt.options.watch.push(config.dir)
@@ -121,10 +125,17 @@ export default defineNuxtModule({
       })
     })
 
+    // Lette da Nitro e non da `nuxt.options`: qui ci sono anche le regole dei moduli e delle pagine
+    let nitro: Nitro | undefined
+    nuxt.hook('nitro:init', (instance) => {
+      nitro = instance
+    })
+
     nuxt.hook('build:before', async () => {
       // `nuxt prepare` e Vitest non pubblicano nulla. `options.test` da solo non basta: vale anche con
       // TEST=1 o NODE_ENV=test nell'ambiente, e un build vero salterebbe il controllo
       if (nuxt.options._prepare || (nuxt.options.test && process.env.VITEST)) return
+      assertValid(findRouteCspProblems(nitro?.options.routeRules ?? {}))
       // Non è una mancanza del template: ALLOW_EXAMPLE_DATA non lo fa passare
       if (encodedPagePaths.length > 0) {
         const problem =

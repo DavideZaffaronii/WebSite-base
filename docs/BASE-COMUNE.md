@@ -215,7 +215,7 @@ Come aggiungere le cose più comuni senza toccare i file della base:
 | Pagine prerenderizzate                                                   | `nitro.prerender` o `routeRules` in `nuxt.config.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Opzioni del router del progetto                                          | File nuovo `app/router.options.ts`, non una seconda chiave `router` in `nuxt.config.ts`. Mai `sensitive`: quello della base tiene un solo indirizzo per pagina                                                                                                                                                                                                                                                                                                                              |
 | Uno script inline scritto da un modulo o da un plugin del server         | Con `useHead()`, oppure aggiunto in coda (`push`) a `html.head`, `html.bodyAppend` o `html.body` nell'hook `render:html`: riceve da solo l'hash della CSP, anche sulle pagine `ssr: false`. Se invece un plugin riscrive `html.body`, in quella pagina non viene autorizzato nessuno script del contenuto, nemmeno quelli dei moduli: il build non se ne accorge e il browser li blocca. Lo segnala solo un test e2e che apre la pagina: `test/e2e/pages.spec.ts` apre quelle della sitemap |
-| Un'intestazione diversa su una pagina o un file                          | `Referrer-Policy` e `Content-Security-Policy` impostate da una route (`setResponseHeader`) o in `routeRules` valgono al posto di quelle di `site/security.ts`, tranne negli errori. Vale anche per le risposte di un `proxy`: controlla cosa arriva dall'altro server. Es. `no-referrer` sulle pagine con un token, `default-src 'none'; sandbox` sui file caricati dagli utenti                                                                                                            |
+| Un'intestazione diversa su una pagina o un file                          | `Referrer-Policy` e `Content-Security-Policy` impostate da una route (`setResponseHeader`) o in `routeRules` valgono al posto di quelle di `site/security.ts`, tranne negli errori. Vale anche per le risposte di un `proxy`: controlla cosa arriva dall'altro server. Es. `no-referrer` sulle pagine con un token, `default-src 'none'; sandbox` sui file caricati dagli utenti. Per una CSP: [La CSP di una singola route](#la-csp-di-una-singola-route)                                  |
 | Una pagina o un file del Worker che si può tenere in cache               | Una riga in `routeRules` → [Cache delle risposte del Worker](#cache-delle-risposte-del-worker)                                                                                                                                                                                                                                                                                                                                                                                              |
 | Valori di esempio di un template che nessun progetto deve tenere         | `site/template.ts` → [Un template e i progetti che ne nascono](#un-template-e-i-progetti-che-ne-nascono)                                                                                                                                                                                                                                                                                                                                                                                    |
 | Una variabile pubblica come `APPLE_KEY_ID`                               | `wrangler.jsonc`, più il nome in `publicVars` di `site/env.ts`                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -240,6 +240,28 @@ Uno script inline scritto con `useHead()` o in `render:html` viene autorizzato p
 | Adatta a             | Web app, siti con pagine generate dal Worker | Siti tutti prerenderizzati                               |
 
 **Per i motori di ricerca** `/` non è una versione della home, in nessuna delle due modalità: non è nella sitemap e nessuna pagina la indica come alternativa. `x-default` è sempre la versione nella lingua di default (`/it` per la home, `/it/contatti` per i contatti), ed è lo stesso su ogni versione della pagina e nella sitemap: Google ignora gli `hreflang` che non sono ricambiati, e un redirect non può ricambiarli. La pagina statica dichiara `canonical` e `hreflang` uguali a quelli di `/it`. Lo verifica `test/e2e/api/hreflang.spec.ts`.
+
+## La CSP di una singola route
+
+Serve per ciò che non è una pagina di Nuxt: un file caricato da un utente, un documento HTML scritto da un gestore. **Sostituisce per intero** quella del sito, non vi si aggiunge: con il solo `frame-ancestors https://partner.example` il browser ammetterebbe qualsiasi script. Va scritta completa:
+
+```ts
+routeRules: {
+  // Un file di un utente: non parte nessuno script
+  '/allegati/**': { headers: { 'Content-Security-Policy': "default-src 'none'; sandbox" } },
+  // Un documento che un altro sito può incorporare
+  '/widget': {
+    headers: {
+      'Content-Security-Policy':
+        "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors https://partner.example",
+    },
+  },
+},
+```
+
+- **Quelle in `routeRules`** il build le controlla con le [regole della CSP del sito](COOKIE.md#aggiungere-un-servizio-di-terze-parti): niente jolly né domini su cui pubblica chiunque dove si esegue codice, e nessuna direttiva mancante. Se non vanno bene si ferma, anche con `ALLOW_EXAMPLE_DATA=true`, e dice quale route è. `yarn lint` non le vede, perché non carica `nuxt.config.ts`.
+- **Quelle impostate dal codice** (`setResponseHeader` in un gestore, o la risposta di un `proxy`) **non le controlla nessuno**: esistono solo quando la route risponde. Applica le stesse regole a mano e guarda la risposta con `yarn preview`.
+- **Non a una pagina di Nuxt.** Se la rende il Worker vince la CSP del sito, con gli hash dei suoi script; se è prerenderizzata vince quella della route, senza gli hash, e i suoi script non partono. Per le pagine si cambia `site/security.ts`, che vale per tutte.
 
 ## Cache delle risposte del Worker
 
