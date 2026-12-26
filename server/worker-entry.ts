@@ -17,16 +17,15 @@ import { hashForLog, logEvent, splitNames } from './utils/abuse/log'
 import { errorReply } from './utils/abuse/rejection'
 import {
   checkRequestHead,
-  findEndpoint,
   findPageBurst,
   findReadBurst,
+  isDeclaredEndpoint,
   isReadMethod,
   normalizePathname,
   pathLocale,
   READ_METHODS,
   readBodyWithin,
   routedPathname,
-  UNDECLARED_ENDPOINT,
 } from './utils/abuse/request-guard'
 import { resolveAppEnv } from './utils/app-env'
 import { EnvError, getRuntimeEnv, type RuntimeEnv } from './utils/env'
@@ -139,7 +138,7 @@ async function handle(
   // Per una scrittura decide il gruppo solo se il percorso non è di un'API o di un endpoint dichiarato
   const mayBePage = isRead
     ? !endpointRule
-    : !names.some(isApi) && findEndpoint(pathname, limits.request).endpoint === UNDECLARED_ENDPOINT
+    : !names.some(isApi) && !isDeclaredEndpoint(pathname, limits.request)
   const pageRule = mayBePage ? findPageBurst(pathname, limits.request.pages, site.locales) : null
   const readRule = isRead ? (endpointRule ?? pageRule) : null
   if (isRead && !readRule) return nitroHandler.fetch(request, env, context)

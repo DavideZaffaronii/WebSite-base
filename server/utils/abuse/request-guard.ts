@@ -104,6 +104,15 @@ export function findEndpoint(
 }
 
 /**
+ * Se il router porta davvero questo percorso a un endpoint dichiarato. Non basta la forma larga: nessun
+ * gestore riceve `/area//invio`, e se `/area/**` ha una pagina la risposta sarebbe quella pagina.
+ */
+export const isDeclaredEndpoint = (
+  pathname: string,
+  { endpoints }: Pick<EndpointRules, 'endpoints'>,
+): boolean => Object.keys(endpoints).some((pattern) => matches(pattern, routedPathname(pathname)))
+
+/**
  * Limite di raffiche per le letture di un percorso, o `null` se nessuna regola ne dichiara uno. Vale
  * la più specifica tra quelle che lo dichiarano: una regola scritta solo per i suoi contenuti (es.
  * `/api/account/foto`) non toglie il limite che `/api/account/**` ha messo.

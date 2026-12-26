@@ -420,9 +420,13 @@ describe('raffiche sulle letture di un gruppo di pagine (request.pages)', () => 
     const PATTERN = '/prova-area/invio'
     endpoints[PATTERN] = limits.request.defaults
     const env = createEnv()
-    const sent = [PATTERN, `/${PATTERN}/`, '/api/prova-area/1', '/it/prova-area', '/it/altro']
+    const sent = [PATTERN, `${PATTERN}/`, '/api/prova-area/1', '/it/prova-area', '/it/altro']
     try {
       for (const path of sent) expect((await call(env, { path })).status, path).toBe(200)
+      // Forme che il router non porta a quel gestore: le renderebbe una pagina
+      for (const path of ['/prova-area//invio', '/prova-area/%2Finvio', `/${PATTERN}`]) {
+        expect((await call(env, { path })).status, path).toBe(405)
+      }
     } finally {
       Reflect.deleteProperty(endpoints, PATTERN)
     }
