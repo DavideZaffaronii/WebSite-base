@@ -60,7 +60,7 @@ export interface TreeState {
   hidden: readonly string[]
   /** File ignorati da .gitignore, senza il contenuto delle cartelle ignorate per intero */
   ignored: readonly string[]
-  /** Collegamenti in un commit, in una cartella che il build legge, che portano a file che non lo sono */
+  /** Collegamenti in un commit che portano a file che non lo sono */
   links: readonly string[]
   /** Contenuto di ogni `.nuxtrc` che Nuxt legge: quello del progetto e quelli dell'utente */
   nuxtrc: Readonly<Record<string, string>>
@@ -190,17 +190,17 @@ const isInside = (dir: string, path: string) => path === dir || path.startsWith(
 
 /**
  * Di un collegamento git registra solo dove porta: ciò che il build trova lì può non essere in nessun
- * commit, perché sta fuori dal progetto o perché git lo ignora. Si guardano i collegamenti nelle
- * cartelle e nei file che il build legge; non quelli che si incontrano seguendone uno.
+ * commit, perché sta fuori dal progetto o perché git lo ignora. Si guardano tutti i collegamenti che
+ * sono in un commit; non quelli che si incontrano seguendone uno.
  */
 function foreignLinks(rootDir: string): string[] | null {
   const tracked = git(rootDir, ['ls-files', '--stage', '-z'])
   if (!tracked) return null
-  // Ogni voce: modo, oggetto e stadio, una tabulazione, il percorso. 120000 è un collegamento
+  // Ogni voce: modo, oggetto e stadio, una tabulazione, il percorso. 120000 è un collegamento.
+  // Contano tutti, ovunque siano: anche wrangler.jsonc e package.json possono esserlo
   const links = tracked
     .filter((entry) => entry.startsWith('120000 '))
     .map((entry) => entry.slice(entry.indexOf('\t') + 1))
-    .filter(isBuildInput)
   const root = realpathSync(rootDir)
   const outside: string[] = []
   const inside: [link: string, target: string][] = []

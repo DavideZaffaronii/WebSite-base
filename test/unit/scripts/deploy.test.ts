@@ -763,6 +763,8 @@ describe('yarn deploy pubblica solo ciò che è in un commit', () => {
       mkdirSync(join(cwd, file, '..'), { recursive: true })
       writeFileSync(join(cwd, file), content)
     }
+  /** La cartella che contiene il progetto di prova, dove sta ciò che è fuori dal repository */
+  const home = (cwd: string) => join(cwd, '..')
 
   it('si rifiuta con modifiche a file tracciati, o con file che git non conosce', () => {
     expectRefusals([
@@ -910,22 +912,34 @@ describe('yarn deploy pubblica solo ciò che è in un commit', () => {
         },
         '- site/dati\n',
       ],
+      // Al posto di un file che leggono Wrangler, Yarn o il build, e ovunque nel progetto: ciò che è
+      // in un commit si può rileggere, ciò a cui porta un collegamento no
+      ...['wrangler.jsonc', 'package.json', 'tsconfig.json', '.yarnrc.yml', 'docs/appunti.md'].map(
+        (file): [(cwd: string) => void, string] => [
+          (cwd) => {
+            put(`../altrove/${file}`)(cwd)
+            mkdirSync(join(cwd, file, '..'), { recursive: true })
+            symlinkSync(join(home(cwd), 'altrove', file), join(cwd, file))
+            commitAll(cwd)
+          },
+          `- ${file}\n`,
+        ],
+      ),
     ])
   })
 
-  it('non si rifiuta per un collegamento verso file in un commit, o da dove il build non legge', () => {
+  it('non si rifiuta per un collegamento verso file in un commit', () => {
     const home = mkdtempSync(join(tmpdir(), 'deploy-'))
     const cwd = join(home, 'progetto')
     try {
       for (const file of ['app/app.vue', 'comune/testi/it.ts', 'docs/guida.md']) put(file)(cwd)
-      put('../altrove/appunti.md')(cwd)
       put('node_modules/pacchetto/stile.css')(cwd)
       writeFileSync(join(cwd, '.gitignore'), IGNORED)
       // Una cartella e un file del progetto, che sono nello stesso commit
       symlinkSync('../comune/testi', join(cwd, 'app/testi'))
       symlinkSync('./app.vue', join(cwd, 'app/copia.vue'))
-      // Fuori dal progetto, ma da una cartella che non entra nel sito
-      symlinkSync('../../altrove/appunti.md', join(cwd, 'docs/appunti.md'))
+      // Anche da una cartella che non entra nel sito
+      symlinkSync('./guida.md', join(cwd, 'docs/copia.md'))
       // Le dipendenze non si controllano: le fissa yarn.lock
       symlinkSync('../node_modules/pacchetto/stile.css', join(cwd, 'app/stile.css'))
       // Non porta a nulla: il build non ha niente da leggere
