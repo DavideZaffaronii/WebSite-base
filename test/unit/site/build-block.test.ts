@@ -109,4 +109,25 @@ describe('yarn build con la CSP di una route', () => {
     )
     expect(existsSync('.output-blocked')).toBe(false)
   })
+
+  it('si ferma se la regola arriva a una pagina di Nuxt, dove quella CSP non può funzionare', () => {
+    // Una CSP senza difetti, su un indirizzo tradotto da @nuxtjs/i18n: l'errore è solo dove è messa
+    const csp = "default-src 'self'; object-src 'none'; base-uri 'self'"
+    const result = build({
+      ALLOW_EXAMPLE_DATA: 'true',
+      FIXTURE_ROUTE_CSP: csp,
+      FIXTURE_ROUTE_CSP_PATH: '/en/contact',
+    })
+    const output = result.stdout + result.stderr
+    rmSync('.nuxt-blocked', { recursive: true, force: true })
+
+    expect(result.status).not.toBe(0)
+    expect(output).toContain('Configurazione del progetto non valida')
+    expect(output).toContain(
+      'routeRules "/en/contact" → Content-Security-Policy: questa regola arriva a una pagina di ' +
+        'Nuxt (/en/contact)',
+    )
+    expect(output).toContain('site/security.ts')
+    expect(existsSync('.output-blocked')).toBe(false)
+  })
 })

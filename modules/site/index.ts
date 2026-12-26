@@ -120,11 +120,13 @@ export default defineNuxtModule({
 
     let missingLegalPages: string[] = []
     let encodedPagePaths: string[] = []
+    let resolvedPages: RoutePage[] = []
     // Registrato per ultimo: le pagine hanno già i percorsi tradotti da @nuxtjs/i18n
     nuxt.hook('modules:done', () => {
       nuxt.hook('pages:resolved', (pages) => {
-        missingLegalPages = findMissingLegalPages(config.site, pages as RoutePage[])
-        encodedPagePaths = findEncodedPagePaths(pages as RoutePage[])
+        resolvedPages = pages as RoutePage[]
+        missingLegalPages = findMissingLegalPages(config.site, resolvedPages)
+        encodedPagePaths = findEncodedPagePaths(resolvedPages)
       })
     })
 
@@ -138,7 +140,7 @@ export default defineNuxtModule({
       // `nuxt prepare` e Vitest non pubblicano nulla. `options.test` da solo non basta: vale anche con
       // TEST=1 o NODE_ENV=test nell'ambiente, e un build vero salterebbe il controllo
       if (nuxt.options._prepare || (nuxt.options.test && process.env.VITEST)) return
-      assertValid(findRouteCspProblems(nitro?.options.routeRules ?? {}))
+      assertValid(findRouteCspProblems(nitro?.options.routeRules ?? {}, resolvedPages))
       // Non è una mancanza del template: ALLOW_EXAMPLE_DATA non lo fa passare
       if (encodedPagePaths.length > 0) {
         const problem =

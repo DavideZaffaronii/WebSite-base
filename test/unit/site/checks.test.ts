@@ -83,6 +83,83 @@ describe('findRouteCspProblems', () => {
     const csp = "default-src 'none'; script-src 'self'; script-src *; base-uri 'none'"
     expect(problemsOf(csp)).toHaveLength(1)
   })
+
+  describe('su una pagina di Nuxt', () => {
+    // Come le riceve il modulo: con la lingua, i figli relativi al genitore, i parametri di vue-router
+    const pages = [
+      { path: '/it' },
+      { path: '/it/contatti' },
+      { path: '/en/contact' },
+      { path: '/it/area', children: [{ path: '' }, { path: 'profilo' }, { path: 'ordini/:id()' }] },
+      { path: '/it/prodotti/:slug()' },
+      { path: '/en/:pathMatch(.*)*' },
+    ]
+    // Una CSP che di per sé va bene: il difetto è solo dove è messa
+    const VALID = "default-src 'self'; object-src 'none'; base-uri 'self'"
+    const covered = (route: string) => {
+      const found = findRouteCspProblems(
+        { [route]: { headers: { 'Content-Security-Policy': VALID } } },
+        pages,
+      )
+      expect(found.length, route).toBeLessThanOrEqual(1)
+      return found[0] ?? null
+    }
+
+    it('rifiuta la regola: lì vale quella del sito, o gli script della pagina si fermano', () => {
+      expect(covered('/it/contatti')).toBe(
+        'routeRules "/it/contatti" → Content-Security-Policy: questa regola arriva a una pagina di ' +
+          'Nuxt (/it/contatti), dove non funziona: resa dal Worker la pagina riceve comunque la CSP ' +
+          'del sito, prerenderizzata riceve questa senza gli hash dei suoi script, che il browser ' +
+          'blocca. Per le pagine cambia site/security.ts; restringi la regola a ciò che non è una ' +
+          'pagina (docs/BASE-COMUNE.md, "La CSP di una singola route")',
+      )
+      // Scritta in un altro modo, o per tutto ciò che sta sotto un percorso
+      for (const route of ['/it', '/it/contatti/', '/it/contatti/**', '/it/area/profilo']) {
+        expect(covered(route), route).toContain('arriva a una pagina di Nuxt (')
+      }
+      expect(covered('/it/area/**')).toContain(
+        '(/it/area, /it/area/profilo, /it/area/ordini/:id())',
+      )
+      expect(covered('/it/area/profilo/**')).toContain('(/it/area/profilo)')
+      // Una pagina con parametri è compresa quando lo è la sua parte fissa
+      expect(covered('/it/prodotti/**')).toContain('(/it/prodotti/:slug())')
+      expect(covered('/en/**')).toContain('(/en/contact, /en/:pathMatch(.*)*)')
+      expect(covered('/it/a**')).toBeNull()
+      expect(covered('/it/**')).toContain('(/it, /it/contatti, /it/area e altre 3)')
+      expect(covered('/**')).toContain('(/it, /it/contatti, /en/contact e altre 5)')
+    })
+
+    it('non rifiuta una regola che a una pagina non arriva di sicuro', () => {
+      for (const route of [
+        ...[
+          '/allegati/**',
+          '/api/**',
+          '/widget',
+          '/it/contatti-vecchi',
+          '/it/contatt',
+          '/IT/contatti',
+        ],
+        // Un solo indirizzo di una pagina che ne ha molti: può rispondere un gestore
+        ...['/it/prodotti/listino.pdf', '/en/feed.xml', '/it/area/ordini/1'],
+        // Una regola con parametri non si sa dove arrivi
+        ...['/it/*/x', '/it/:lingua'],
+      ]) {
+        expect(covered(route), route).toBeNull()
+      }
+    })
+
+    it('alle regole senza una CSP non guarda, e i difetti della CSP li dice comunque', () => {
+      const rules = {
+        '/it/contatti': { headers: { 'Referrer-Policy': 'no-referrer' }, prerender: true },
+        '/it/**': { headers: { 'cache-control': 'public, max-age=60' } },
+      }
+      expect(findRouteCspProblems(rules, pages)).toEqual([])
+      const bad = { '/it': { headers: { 'content-security-policy': 'script-src *' } } }
+      expect(findRouteCspProblems(bad, pages)).toHaveLength(4)
+      // Senza l'elenco delle pagine resta il controllo delle fonti
+      expect(findRouteCspProblems(bad)).toHaveLength(3)
+    })
+  })
 })
 
 describe('findConfigProblems', () => {

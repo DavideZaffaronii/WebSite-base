@@ -130,14 +130,45 @@ function blocksScripts(csp: Csp): boolean {
   })
 }
 
+/** Più di così nasconderebbe il resto del messaggio */
+const MAX_LISTED_PAGES = 3
+
+/**
+ * Pagine di Nuxt a cui una regola di `routeRules` arriva di sicuro. Nitro legge le regole così:
+ * `/a/**` vale per `/a` e per tutto ciò che sta sotto, ogni altra alla lettera. Di una pagina con
+ * parametri (`/it/prodotti/:id()`) conta la parte fissa, `/it/prodotti`: se la regola comprende già
+ * quella, comprende ogni suo indirizzo. Dove non è certo (una regola con parametri, o scritta per un solo
+ * indirizzo di una pagina che ne ha molti) non si segnala nulla: lì potrebbe rispondere un gestore.
+ */
+function pagesCoveredBy(route: string, pagePaths: readonly string[]): string[] {
+  const coversBelow = route.endsWith('/**')
+  const base = (coversBelow ? route.slice(0, -3) : route).replace(/(?<=.)\/$/, '')
+  if (/[:*]/.test(base)) return []
+  return pagePaths.filter((path) => {
+    const segments = path.split('/')
+    const firstParameter = segments.findIndex((segment) => /[:*(]/.test(segment))
+    const fixed = (firstParameter < 0 ? segments : segments.slice(0, firstParameter)).join('/')
+    if (coversBelow) return `${fixed}/`.startsWith(`${base}/`)
+    return firstParameter < 0 && (fixed || '/') === base
+  })
+}
+
 /**
  * CSP dichiarate per una singola route in `routeRules`, da nuxt.config.ts o da un modulo. Sostituiscono
  * quella del sito per intero, quindi valgono le stesse regole. Quelle impostate dal codice
  * (`setResponseHeader`) esistono solo mentre il sito gira: qui non si possono vedere.
+ *
+ * Su una pagina di Nuxt non funzionano, in nessuno dei due modi di servirla: resa dal Worker riceve
+ * comunque la CSP del sito (server/plugins/security-headers.ts); prerenderizzata riceve quella della
+ * route, che in `_headers` prende il posto di quella del sito e non ha gli hash dei suoi script. Il
+ * browser li blocca e la pagina resta ferma, senza che il build dica nulla.
  */
 export function findRouteCspProblems(
   routeRules: Readonly<Record<string, { headers?: Readonly<Record<string, string>> }>>,
+  pages: readonly RoutePage[] = [],
 ): string[] {
+  // Un genitore e il figlio senza percorso hanno lo stesso indirizzo
+  const pagePaths = [...new Set(fullPaths(pages))]
   return Object.entries(routeRules).flatMap(([route, { headers = {} }]) =>
     Object.entries(headers)
       .filter(([name]) => name.toLowerCase() === 'content-security-policy')
@@ -145,7 +176,20 @@ export function findRouteCspProblems(
         const csp = parseCsp(value)
         const where = `routeRules "${route}" → Content-Security-Policy`
         const missing = blocksScripts(csp) ? [] : missingCspDirectives(csp)
+        const covered = pagesCoveredBy(route, pagePaths)
+        const others = covered.length - MAX_LISTED_PAGES
         return [
+          ...(covered.length > 0
+            ? [
+                `${where}: questa regola arriva a una pagina di Nuxt (` +
+                  covered.slice(0, MAX_LISTED_PAGES).join(', ') +
+                  (others > 0 ? ` e ${others === 1 ? 'un’altra' : `altre ${others}`}` : '') +
+                  '), dove non funziona: resa dal Worker la pagina riceve comunque la CSP del sito, ' +
+                  'prerenderizzata riceve questa senza gli hash dei suoi script, che il browser ' +
+                  'blocca. Per le pagine cambia site/security.ts; restringi la regola a ciò che non ' +
+                  'è una pagina (docs/BASE-COMUNE.md, "La CSP di una singola route")',
+              ]
+            : []),
           ...cspSourceProblems(where, csp),
           ...missing.map(
             (name) =>
