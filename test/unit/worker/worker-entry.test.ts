@@ -394,14 +394,43 @@ describe('raffiche sulle letture di un gruppo di pagine (request.pages)', () => 
     expect(counter.limit).not.toHaveBeenCalled()
   })
 
-  it('le scritture verso una pagina restano sul contatore delle scritture', async () => {
-    const counter = burstLimiter(false)
+  it('una pagina non accetta scritture: Nuxt la renderebbe lo stesso, fuori dal conto', async () => {
+    const counter = burstLimiter()
     const env = createEnv({ PROVA_PAGINE: counter })
-    expect((await call(env, { path: '/it/prova-area' })).status).toBe(200)
+    const forms = ['/it/prova-area', '/en/prova-area/dettaglio', '//it/prova%2Darea/']
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+      for (const path of forms) {
+        const response = await call(env, { method, path })
+        expect(await errorOf(response), `${method} ${path}`).toEqual([405, { error: 'invalid' }])
+        expect(response.headers.get('Allow')).toBe('GET, HEAD')
+        expect(response.headers.get('Cache-Control')).toBe('no-store')
+        expect(response.headers.get('Content-Security-Policy')).toContain("default-src 'self'")
+      }
+    }
+    expect(forwarded).toEqual([])
     expect(counter.limit).not.toHaveBeenCalled()
-    expect(env.BURST_LIMITER.limit).toHaveBeenCalledExactlyOnceWith({
-      key: `${IP}|${UNDECLARED_ENDPOINT}`,
-    })
+    expect(env.BURST_LIMITER.limit).not.toHaveBeenCalled()
+    expect(new Set(logs().map(({ reason, purpose }) => `${reason} ${purpose}`))).toEqual(
+      new Set(['request:method pages:prova']),
+    )
+  })
+
+  it('lì sotto le API e gli endpoint dichiarati ricevono ancora scritture, come ogni altro percorso', async () => {
+    pages.prova = { paths: ['/prova-area/**', '/api/prova-area/**'], readBurst }
+    const PATTERN = '/prova-area/invio'
+    endpoints[PATTERN] = limits.request.defaults
+    const env = createEnv()
+    const sent = [PATTERN, `/${PATTERN}/`, '/api/prova-area/1', '/it/prova-area', '/it/altro']
+    try {
+      for (const path of sent) expect((await call(env, { path })).status, path).toBe(200)
+    } finally {
+      Reflect.deleteProperty(endpoints, PATTERN)
+    }
+    expect(env.BURST_LIMITER.limit.mock.calls.map(([{ key }]) => key)).toEqual(
+      [PATTERN, PATTERN, ...Array.from({ length: 3 }, () => UNDECLARED_ENDPOINT)].map(
+        (name) => `${IP}|${name}`,
+      ),
+    )
   })
 
   it('senza un contatore che risponde, o senza IP, la pagina non si apre', async () => {

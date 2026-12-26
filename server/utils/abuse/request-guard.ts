@@ -19,7 +19,7 @@ export type GuardResult =
   | { ok: true; endpoint: string; policy: EndpointPolicy }
   | { ok: false; status: 403 | 405 | 413 | 415; reason: RequestRejection }
 
-const READ_METHODS = ['GET', 'HEAD']
+export const READ_METHODS = ['GET', 'HEAD']
 const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE']
 const LOCAL_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/
 

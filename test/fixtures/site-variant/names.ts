@@ -68,4 +68,6 @@ export const FIXTURE_LIMITED = {
   spa: 'e2e-fixture-limited/spa',
   /** Scritta da un gestore, senza lingua: del Worker anche in un progetto tutto statico */
   worker: '/e2e-fixture-limited/worker',
+  /** Endpoint dichiarato sotto lo stesso percorso. Non esiste: una scrittura che arriva a Nuxt è un 404 */
+  endpoint: '/e2e-fixture-limited/invio',
 } as const

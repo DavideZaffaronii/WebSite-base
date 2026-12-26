@@ -401,6 +401,56 @@ test.describe('limiti', () => {
     await expectLimited(limited[0]!)
   })
 
+  test('una pagina di un gruppo non accetta scritture, comunque sia scritto il suo indirizzo', async ({
+    request,
+  }) => {
+    const { root, worker, page, spa, endpoint } = FIXTURE_LIMITED
+    const variant = localUrl(ports.variant)
+    const write = (method: string, url: string) =>
+      request.fetch(url, {
+        method,
+        headers: {
+          Origin: new URL(url).origin,
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': randomIp(),
+        },
+        data: '{}',
+      })
+    // Le pagine di Nuxt in un progetto tutto statico sono file, e a una scrittura risponde Cloudflare
+    const rendered = variantSite.locales
+      .flatMap((locale) => [page, spa].map((path) => `/${locale}/${path}`))
+      .filter((path) => workerUnlessStatic('variant', path) === 'worker')
+      .flatMap((path) => [path, `${path}/`, `/${path}`, path.replace('-', '%2D'), `${path}?a=1`])
+    const always = [worker, `${worker}/`, `/${worker}`, worker.replace('-', '%2D')]
+    const missing = [`/it${root}/pagina-che-non-esiste`, `/en${root}/pagina%2Fche-non-esiste`]
+    for (const path of [...rendered, ...always, ...missing]) {
+      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+        const reply = await write(method, `${variant}${path}`)
+        const label = `${method} ${path}`
+        expect([label, reply.status(), await reply.text()]).toEqual([
+          label,
+          405,
+          JSON.stringify({ error: 'invalid' }),
+        ])
+        expect(reply.headers(), label).toMatchObject({
+          allow: 'GET, HEAD',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+          'x-robots-tag': 'noindex',
+        })
+        expectDeclaredCsp(reply.headers()[CSP], variantSite)
+      }
+    }
+    // Un endpoint dichiarato lì sotto, un indirizzo fuori dal gruppo, un sito che non dichiara gruppi
+    for (const url of [
+      `${variant}${endpoint}`,
+      `${variant}/it${root}x`,
+      `${localUrl(ports.main)}${worker}`,
+    ]) {
+      expect((await write('POST', url)).status(), url).toBe(404)
+    }
+  })
+
   test('raffiche sulle letture: scrivere l’indirizzo in altri modi non toglie il limite', async ({
     request,
   }) => {
