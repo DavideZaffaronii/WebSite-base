@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs'
-import { matchesGlob } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   emptyVariables,
@@ -53,8 +52,20 @@ describe('.claude/settings.json', () => {
     permissions.deny
       .filter((rule) => rule.startsWith(`${tool}(`))
       .map((rule) => rule.slice(tool.length + 1, -1))
+  const toRegExp = (pattern: string) =>
+    new RegExp(
+      `^${pattern
+        .split('*')
+        .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+        .join('[^/]*')}$`,
+    )
+  /** Come in un .gitignore: vale l'ultima regola che corrisponde, e `!` riapre ciò che le altre chiudono */
   const isReadDenied = (path: string) =>
-    patterns('Read').some((pattern) => matchesGlob(path, pattern))
+    patterns('Read').reduce((denied, pattern) => {
+      const isException = pattern.startsWith('!')
+      const name = pattern.replace(/^!/, '').replace(/^\*\*\//, '')
+      return toRegExp(name).test(path.split('/').at(-1)!) ? !isException : denied
+    }, false)
   /** Stesse regole di Claude Code: `*` vale qualunque testo, il resto è letterale */
   const isBashDenied = (command: string) =>
     patterns('Bash').some((pattern) =>
@@ -66,19 +77,25 @@ describe('.claude/settings.json', () => {
       ).test(command),
     )
 
+  it('non usa un segno che Claude Code legge al contrario', () => {
+    // `[!e]` per lui vale "! oppure e", non "tutto tranne e": con `.env.[!e]*` leggeva `.env.local` e
+    // rifiutava `.env.example`. Provato con la versione 2.1.341, su file finti
+    for (const pattern of patterns('Read')) expect(pattern).not.toContain('[')
+  })
+
   it('vieta di leggere i file dei segreti ma non gli esempi', () => {
+    const secrets = ['', '.production', '.local', '.e2e', '.e', '.example.local', '.yarn', '.bak']
     for (const path of [
-      '.dev.vars',
-      '.dev.vars.production',
-      '.env',
-      '.env.local',
+      ...secrets.flatMap((suffix) => [`.dev.vars${suffix}`, `.env${suffix}`]),
+      '.envrc',
+      'app/.env.e2e',
       'a/b.pem',
       'k.p8',
       'k.key',
     ]) {
       expect(isReadDenied(path), path).toBe(true)
     }
-    for (const path of ['.dev.vars.example', '.env.example', 'package.json']) {
+    for (const path of ['.dev.vars.example', '.env.example', 'app/.env.example', 'package.json']) {
       expect(isReadDenied(path), path).toBe(false)
     }
   })
@@ -91,6 +108,11 @@ describe('.claude/settings.json', () => {
       'head -1 .env.local',
       'cat "chiavi/AuthKey.p8"'.replaceAll('"', ''),
       'cat .dev.vars*',
+      'cat .dev.vars.*',
+      'cat .env*',
+      'grep -h KEY .env.*',
+      'source .env.e2e',
+      '. ./.dev.vars.e2e',
       'printenv',
       'printenv ALTCHA_HMAC_KEY',
       'env',
