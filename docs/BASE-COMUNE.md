@@ -58,6 +58,21 @@ export const templates = defineTemplates([
 
 Vale per qualunque campo, a qualunque profondità, anche per una variabile: `PUBLIC_APP_URL: ['https://app.esempio.it']`. Non serve per i Durable Object, che appartengono al loro Worker: due progetti con nomi diversi non possono condividerli. Un template nato da un altro template aggiunge la propria voce sotto quella esistente.
 
+**Il messaggio dice anche cosa fare.** Per contatori, bucket e nomi dei Worker rimanda al [passo 2 di DEPLOY.md](DEPLOY.md#2-configurazione-del-progetto), che ne parla. Degli altri campi sa solo il template: senza indicazioni il messaggio rimanda ai [passi del progetto](DEPLOY.md#passi-del-progetto) della stessa guida, e con `hints` il template scrive la frase giusta per ogni campo, con il rimando alla sua guida:
+
+```ts
+{
+  workerName: 'mio-template',
+  examples: { database_id: ['<id di esempio>'], PUBLIC_APP_URL: ['https://anteprima.esempio.example'] },
+  hints: {
+    database_id: 'crea il database e scrivi qui il suo id (docs/DEPLOY.md, "Database")',
+    PUBLIC_APP_URL: 'scrivi l’indirizzo della tua anteprima (docs/DEPLOY.md, "Ambiente di anteprima")',
+  },
+}
+```
+
+Un suggerimento per un campo che non è in `examples` ferma `yarn lint`.
+
 Per un template già in uso i passi sono: riempire `site/template.ts` con i valori di oggi, eseguire `yarn lint`, che elenca quelli dimenticati, poi provare a cambiare `workerName` senza salvarlo in git: `yarn lint` deve elencarli tutti.
 
 #### Un progetto online con un bucket della base

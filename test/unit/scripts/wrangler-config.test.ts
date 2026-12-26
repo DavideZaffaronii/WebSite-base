@@ -708,6 +708,60 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
     expect(problems).toContain('production → vars ha ancora il PUBLIC_APP_URL del template')
   })
 
+  describe('cosa fare con un valore rimasto', () => {
+    const STEP_2 =
+      "scegline uno che nessun altro progetto dell'account usa (docs/DEPLOY.md, passo 2)"
+    const PROJECT_STEPS =
+      'sostituiscilo con quello di questo progetto (docs/DEPLOY.md, "Passi del progetto")'
+    const urls = { BETTER_AUTH_URL: ['https://prova-template-preview.example.workers.dev'] }
+    const change = (all: Configs) => {
+      all.preview!.vars.BETTER_AUTH_URL = urls.BETTER_AUTH_URL[0]!
+    }
+    const endOf = (problems: string, key: string) =>
+      problems
+        .split('\n')
+        .filter((problem) => problem.includes(` ha ancora il ${key} del template`))
+        .map((problem) => problem.slice(problem.indexOf('): ') + 3))
+
+    it('contatori e bucket rimandano al passo che ne parla, il resto ai passi del progetto', () => {
+      const list = [{ workerName: NAME, examples: { ...examples, ...urls } }]
+      const problems = check('sito-nuovo', { list, change })
+      for (const key of ['namespace_id', 'bucket_name']) {
+        expect(endOf(problems, key), key).toEqual([STEP_2, STEP_2])
+      }
+      // Il passo 2 non parla di database né di indirizzi: mandarci chi legge lo lascia senza risposta
+      for (const key of ['database_id', 'database_name']) {
+        expect(endOf(problems, key), key).toEqual([PROJECT_STEPS, PROJECT_STEPS])
+      }
+      expect(endOf(problems, 'BETTER_AUTH_URL')).toEqual([PROJECT_STEPS])
+    })
+
+    it('il template può dire cosa fare, campo per campo', () => {
+      const hints = {
+        database_id:
+          'crea il database e scrivi qui il suo identificativo (docs/DEPLOY.md, "Database")',
+        BETTER_AUTH_URL: 'scrivi l’indirizzo della tua anteprima (docs/AUTH.md)',
+      }
+      const list = [{ workerName: NAME, examples: { ...examples, ...urls }, hints }]
+      expect(check(NAME, { list, change })).toBe('')
+      const problems = check('sito-nuovo', { list, change })
+      expect(endOf(problems, 'database_id')).toEqual([hints.database_id, hints.database_id])
+      expect(endOf(problems, 'BETTER_AUTH_URL')).toEqual([hints.BETTER_AUTH_URL])
+      // Dove il template non dice nulla resta il rimando di sempre
+      expect(endOf(problems, 'namespace_id')).toEqual([STEP_2, STEP_2])
+      expect(endOf(problems, 'database_name')).toEqual([PROJECT_STEPS, PROJECT_STEPS])
+    })
+
+    it('un suggerimento vale solo per un campo elencato, e non può essere vuoto', () => {
+      const valid = { workerName: NAME, examples, hints: { database_id: 'crea il database' } }
+      expect(templatesSchema.safeParse([valid]).success).toBe(true)
+      for (const hints of [{ database: 'refuso nel nome' }, { database_id: ' ' }]) {
+        const wrong = [{ workerName: NAME, examples, hints }]
+        expect(templatesSchema.safeParse(wrong).success, JSON.stringify(hints)).toBe(false)
+      }
+    })
+  })
+
   it('un valore di primo livello, come il nome del Worker, sta nel blocco', () => {
     const list = [{ workerName: NAME, examples: { ...examples, name: [NAME, `${NAME}-preview`] } }]
     expect(check(NAME, { list })).toBe('')
