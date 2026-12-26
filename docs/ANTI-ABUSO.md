@@ -169,6 +169,26 @@ Il binding va in `ratelimits` come quello di un endpoint: in ogni ambiente, con 
 
 **Quando no.** Il rischio è bloccare chi non fa nulla di male: un ufficio, una scuola o molti telefoni della stessa rete mobile escono da **un solo IP**, e una pagina può fare 5 o 10 letture a visita, che raddoppiano con i ricaricamenti. Conta le letture della pagina più pesante e moltiplica per le persone che possono usarla insieme dietro lo stesso IP: con 10 letture a pagina, 200 al minuto sono 20 pagine al minuto per tutto l'ufficio. Nel dubbio parti largo, e guarda nei log gli eventi `abuse_block` con `reason` `burst` e il nome della regola in `purpose`. Per un limite preciso per persona, e non per IP, usa una quota sull'account: `guard.enforceQuota('letture', { key: 'account:123' })`, che però costa una chiamata al Durable Object a ogni lettura.
 
+#### Gli indirizzi che non esistono
+
+In un progetto con pagine rese dal Worker, un indirizzo che non esiste arriva comunque a Nuxt, che prepara la pagina di errore: al Worker costa quanto una pagina vera e, fuori dai gruppi dichiarati, non ha un limite. Cosa può fare un progetto:
+
+- **Un gruppo per tutto ciò che sta sotto le lingue**, con un contatore suo:
+
+  ```ts
+  pages: {
+    account: { paths: ['/account', '/account/**'], readBurst: { binding: 'PAGE_LIMITER', limit: 300, periodSeconds: 60 } },
+    // Ogni altro indirizzo sotto /it e /en, anche quelli che non esistono
+    sito: { paths: ['/it', '/it/**', '/en', '/en/**'], readBurst: { binding: 'SITE_LIMITER', limit: 600, periodSeconds: 60 } },
+  },
+  ```
+
+  Il gruppo più preciso continua a valere per le sue pagine, con il suo conto: `/it/account/profilo` è di `account`, `/it/pagina-inesistente` di `sito`. **Effetti sulle pagine normali**: tutte le pagine sotto le lingue che arrivano al Worker contano insieme, per IP, e oltre il limite chi naviga vede la pagina "troppe richieste" anche su quelle pubbliche; le scritture verso quei percorsi ricevono `405`. Le pagine prerenderizzate non contano, perché non passano dal Worker. Il limite va scelto largo: vale ciò che è scritto in "Quando no", qui sopra.
+
+- **`/**` da solo non è ammesso**, di proposito: `yarn lint` lo rifiuta. Conterebbe insieme alle pagine ogni altra lettura che arriva al Worker (le API senza una regola loro, i file mancanti, l'icona del sito) e toglierebbe le scritture a ogni percorso fuori da `/api/`.
+
+- **Resta scoperto** ciò che sta fuori dalle lingue: `/qualcosa`, `/wp-login.php`, `/IT/contatti`, un file che manca in `/_nuxt/`. Gli indirizzi più battuti li ferma, prima del Worker, la [regola WAF contro i bot](#regola-waf-contro-i-bot-che-cercano-falle); ogni altro costa una richiesta e una pagina di errore, e per quelli vale [ciò che questi controlli non fermano](#cosa-questi-controlli-non-fermano). Un sito con tutte le pagine prerenderizzate può far rispondere Cloudflare con un 404 statico a chi naviga (`assets.not_found_handling` in `wrangler.jsonc`), senza passare dal Worker.
+
 ### I metodi di `guard`
 
 Quelli `enforce…` interrompono la richiesta con la risposta generica; gli altri restituiscono l'esito e lasciano decidere.
@@ -373,6 +393,7 @@ I livelli sopra proteggono l'invio di email e la reputazione del dominio. **Non*
 | Tetto giornaliero di email (250)                 | Chi controlla molti indirizzi (una rete IPv6 `/48` contiene 65.536 blocchi `/64`, ognuno contato come un IP diverso) non è fermato dalle quote per IP: gli restano il calcolo ALTCHA al livello massimo e il tetto                                                                                   | 250 messaggi inutili nella casella del titolare, poi il form chiuso per tutti con email e telefono |
 
 - Anche una richiesta rifiutata dal Worker (`403`, `429`…) è una richiesta del Worker: i livelli 0 e 2 risparmiano lavoro e chiamate ai contatori, non la quota.
+- Un indirizzo che non esiste, fuori dai gruppi di pagine, fa preparare al Worker la pagina di errore senza alcun limite: [cosa può fare un progetto](#gli-indirizzi-che-non-esistono).
 - La regola WAF conta solo `/api/` e solo raffiche: sotto 15 richieste in 10 secondi un indirizzo ne fa comunque più di 100.000 al giorno.
 - **Cosa riduce il danno:** la [regola contro i bot che cercano falle](#regola-waf-contro-i-bot-che-cercano-falle), che toglie il traffico inutile di ogni giorno; prerenderizzare tutte le pagine che non hanno bisogno del Worker, a partire da quella dei contatti (con `rootPage: 'static'` se lo sono tutte), così a quote finite il sito resta visibile con email e telefono; passare al piano a pagamento dei Worker, che non ha il limite giornaliero ma fa pagare l'eccedenza; _Under Attack Mode_ mentre l'attacco è in corso.
 
