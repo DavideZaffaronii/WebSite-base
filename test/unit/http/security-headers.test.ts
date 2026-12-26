@@ -402,6 +402,15 @@ describe('intestazioni finali del Worker', () => {
       )
     }
     expect(cacheControl('/avviso', new Response(null, { status: 204 }))).toBe('no-store')
+    // Un'intestazione vuota non dice nulla: chi la scrive per "togliere" la cache lascerebbe decidere
+    // al browser e a ogni cache in mezzo, come se non ci fosse
+    for (const empty of ['', ' ', '\t']) {
+      expect(cacheControl('/it/account', html({ 'Cache-Control': empty })), 'vuota').toBe(
+        'no-store',
+      )
+      const moved = html({ 'Cache-Control': empty, Location: '/it/account' }, 301)
+      expect(cacheControl('/entra', moved), 'vuota, su un redirect').toBe('no-store')
+    }
   })
 
   it('un 304 non è un errore: aggiorna la copia del browser senza rovinarla', async () => {

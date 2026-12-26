@@ -75,10 +75,12 @@ function finalizeContent(pathname: string, response: Response): Response {
   // Ciò che il Worker crea al momento può contenere i dati di chi lo chiede: una pagina, un redirect
   // (un 301 senza indicazioni il browser lo ricorda per sempre), una ricevuta in PDF. Senza
   // un'indicazione non lo conservano né il browser né una cache in mezzo. Una route può scegliere altro,
-  // con `routeRules` o `setResponseHeader`.
+  // con `routeRules` o `setResponseHeader`. Un'intestazione vuota non è una scelta: non dice nulla, e
+  // browser e cache deciderebbero da soli.
   // Un errore invece non resta mai in cache: Nitro mette le regole del percorso (es. un anno per
   // `/_nuxt/`) anche quando il file non c'è, e chi lo riceve non vedrebbe più quello vero
-  if (isError || !result.headers.has('Cache-Control') || (isApi && !response.ok)) {
+  const declared = result.headers.get('Cache-Control')?.trim()
+  if (isError || !declared || (isApi && !response.ok)) {
     result.headers.set('Cache-Control', 'no-store')
   }
   return result
