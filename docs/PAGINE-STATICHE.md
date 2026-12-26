@@ -33,19 +33,25 @@ La sitemap elenca queste pagine senza le loro traduzioni, che il modulo non può
 
 Configurazione del template: `"not_found_handling": "404-page"` in `wrangler.jsonc`, senza `run_worker_first`.
 
-| Richiesta                                                                   | Risposta                                                                                                        | Conta nella quota del Worker |
-| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| Una pagina, `/`, `robots.txt`, sitemap, favicon, un file di `/_nuxt/`       | Il file, `200`                                                                                                  | No                           |
-| `/it/`, `/it.html`                                                          | `307` verso `/it`                                                                                               | No                           |
-| `/sitemap.xml`                                                              | `307` verso `/sitemap_index.xml`                                                                                | No                           |
-| Pagina inesistente **aperta dal browser**                                   | Il 404 statico, nella lingua dell'indirizzo                                                                     | No                           |
-| Pagina inesistente chiesta da un **bot** o da uno script (`/wp-login.php`…) | `404` creato dal Worker, con `no-store`                                                                         | **Sì**                       |
-| `/IT/contatti`, cioè una pagina con le **maiuscole** sbagliate              | È un indirizzo inesistente: vale una delle due righe qui sopra. Dal browser il 404 è quello con tutte le lingue | Come sopra                   |
-| `/api/…` chiamato da una pagina con `$fetch`                                | Il Worker                                                                                                       | **Sì**                       |
-| `/api/…` **aperto dal browser** (link, form HTML classico)                  | Il 404 statico; `405` se è un `POST`. **Mai il Worker**                                                         | No                           |
-| Un file di `/_nuxt/` che non c'è, chiesto da una pagina                     | `404` del Worker con `no-store`: non resta in cache                                                             | **Sì**                       |
+| Richiesta                                                                      | Risposta                                                                                                        | Conta nella quota del Worker                                                      |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Una pagina, `/`, `robots.txt`, sitemap, favicon, un file di `/_nuxt/`          | Il file, `200`                                                                                                  | No                                                                                |
+| `/it/`, `/it.html`                                                             | `307` verso `/it`                                                                                               | No                                                                                |
+| `/sitemap.xml`                                                                 | `307` verso `/sitemap_index.xml`                                                                                | No                                                                                |
+| Pagina inesistente **aperta dal browser**                                      | Il 404 statico, nella lingua dell'indirizzo                                                                     | No                                                                                |
+| Pagina inesistente chiesta da un **bot** o da uno script (`/pagina-inventata`) | `404` creato dal Worker, con `no-store`                                                                         | **Sì**. I più battuti, come `/wp-login.php`, li ferma prima la regola WAF (sotto) |
+| `/IT/contatti`, cioè una pagina con le **maiuscole** sbagliate                 | È un indirizzo inesistente: vale una delle due righe qui sopra. Dal browser il 404 è quello con tutte le lingue | Come sopra                                                                        |
+| `/api/…` chiamato da una pagina con `$fetch`                                   | Il Worker                                                                                                       | **Sì**                                                                            |
+| `/api/…` **aperto dal browser** (link, form HTML classico)                     | Il 404 statico; `405` se è un `POST`. **Mai il Worker**                                                         | No                                                                                |
+| Un file di `/_nuxt/` che non c'è, chiesto da una pagina                        | `404` del Worker con `no-store`: non resta in cache                                                             | **Sì**                                                                            |
 
-"Aperto dal browser" vuol dire con l'intestazione `Sec-Fetch-Mode: navigate`, che i browser aggiungono quando si apre un indirizzo o si segue un link. I bot di solito non la mandano: per questo consumano un po' di quota. Non è una protezione e non serve a esserlo: chi vuole esaurire la quota di proposito può farlo comunque ([ANTI-ABUSO.md](ANTI-ABUSO.md#cosa-questi-controlli-non-fermano)). Le pagine restano visibili anche a quota finita.
+"Aperto dal browser" vuol dire con l'intestazione `Sec-Fetch-Mode: navigate`, che i browser aggiungono quando si apre un indirizzo o si segue un link. I bot di solito non la mandano: ogni loro richiesta a un indirizzo che non è un file **arriva al Worker**, che risponde `404`, e conta nella quota (100.000 richieste al giorno nel piano gratuito, per tutto l'account). L'intestazione non è una protezione e non serve a esserlo: chi scrive la richiesta decide se mandarla.
+
+**Cosa ferma i bot, e cosa resta scoperto.**
+
+- Gli indirizzi che provano di più (`/wp-login.php`, `/.env`, `/.git/config`) li ferma prima del Worker la [regola WAF contro i bot](ANTI-ABUSO.md#regola-waf-contro-i-bot-che-cercano-falle). Non è nel progetto: si crea a mano nella dashboard, una volta per dominio, dopo il primo deploy ([NUOVO-SITO.md, passo 11](NUOVO-SITO.md#11-protezione-dagli-abusi)). Finché manca, anche quelle richieste contano. In locale le regole WAF non esistono: qui e nei test `/wp-login.php` arriva al Worker.
+- Resta scoperto ogni altro indirizzo inesistente chiesto senza quell'intestazione: `/pagina-inventata`, `/IT/contatti`, un file che manca in `/_nuxt/`. Ognuno costa una richiesta al Worker e un `404`. Un limite nel progetto non la risparmierebbe, perché conta anche una richiesta che il Worker rifiuta: chi vuole esaurire la quota di proposito può farlo ([cosa questi controlli non fermano](ANTI-ABUSO.md#cosa-questi-controlli-non-fermano)).
+- A quota finita si fermano il form e gli altri endpoint, fino a mezzanotte UTC. Le pagine, che sono file, restano visibili.
 
 Un caso raro: chi scrive a mano nella barra degli indirizzi un file di `/_nuxt/` che non esiste riceve il 404 statico con `immutable`, che resta nella cache del **suo** browser. Le pagine del sito non lo fanno mai.
 
@@ -58,13 +64,13 @@ Si può indicare a Cloudflare quali indirizzi vanno al Worker, e solo quelli:
 "run_worker_first": ["/api/*", "/_media/*"],
 ```
 
-|                                             | Template: solo `404-page` | Con `run_worker_first`                                      |
-| ------------------------------------------- | ------------------------- | ----------------------------------------------------------- |
-| Bot su indirizzi inesistenti                | Invocano il Worker        | Ricevono il 404 statico, gratis                             |
-| `/api/…` aperto dal browser                 | 404 statico               | Arriva al Worker                                            |
-| File di `/_nuxt/` che non c'è               | `no-store`                | 404 con `max-age=31536000, immutable`: **un anno in cache** |
-| `/_media/…` (immagini in locale e nei test) | Arriva al Worker          | Solo se è nell'elenco: altrimenti in locale non si caricano |
-| Pagina dinamica                             | Serve `"none"` (sotto)    | Va aggiunta all'elenco, una riga per lingua                 |
+|                                             | Template: solo `404-page`                                  | Con `run_worker_first`                                      |
+| ------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------- |
+| Bot su indirizzi inesistenti                | Invocano il Worker, tranne quelli fermati dalla regola WAF | Ricevono il 404 statico, gratis                             |
+| `/api/…` aperto dal browser                 | 404 statico                                                | Arriva al Worker                                            |
+| File di `/_nuxt/` che non c'è               | `no-store`                                                 | 404 con `max-age=31536000, immutable`: **un anno in cache** |
+| `/_media/…` (immagini in locale e nei test) | Arriva al Worker                                           | Solo se è nell'elenco: altrimenti in locale non si caricano |
+| Pagina dinamica                             | Serve `"none"` (sotto)                                     | Va aggiunta all'elenco, una riga per lingua                 |
 
 Il template non la usa per la terza riga. Quando si pubblica, i file di `/_nuxt/` cambiano nome: chi ha ancora aperta la versione precedente può chiederne uno che non c'è più. Se poi si torna indietro con `wrangler rollback` quel file esiste di nuovo, ma il suo browser continuerebbe a usare il 404 salvato e il sito gli resterebbe rotto. Inoltre un test della base (`test/e2e/api/headers.spec.ts`) pretende `no-store`, e con questa opzione fallisce.
 
@@ -151,6 +157,8 @@ Cloudflare legge al massimo 2000 righe per un indirizzo solo e 100 con una parte
 Un redirect verso un altro sito con il dominio scritto per intero è accettato: lo decide chi scrive la regola, non chi visita. Il controllo è nel build: usa sempre `yarn deploy`, perché dopo un build fallito in `.output/` resta il file non controllato.
 
 Il build controlla come è scritta la destinazione, **non che esista**: un errore di battitura (`/it/chi-siam`) porta al 404, e così una sezione spostata verso un indirizzo che non ha una pagina (`/blog` verso `/it/notizie`, se esistono solo le singole notizie). Prova i redirect con `yarn preview`, almeno un indirizzo per regola. In `yarn dev` funzionano solo quelli di `routeRules`: un indirizzo scritto in `public/_redirects` lì risponde 404, perché quel file lo legge Cloudflare (e Wrangler in `yarn preview`), non Nuxt.
+
+**Vecchi indirizzi in PHP o di WordPress.** La [regola WAF contro i bot](ANTI-ABUSO.md#regola-waf-contro-i-bot-che-cercano-falle) arriva prima dei redirect e blocca, tra gli altri, gli indirizzi che finiscono in `.php`, `.asp`, `.aspx` o `.jsp`, quelli che iniziano con `/wp-` e quelli che contengono `/wp-content/`. Un redirect da `/contatti.php` o da `/wp-content/uploads/listino.pdf` non verrebbe mai eseguito: chi segue il vecchio link riceverebbe `403`. Se il sito ne ha, togli dalla regola la riga che li riguarda. In locale le regole WAF non esistono, quindi nessun test può accorgersene: dopo il deploy prova un vecchio indirizzo per tipo.
 
 Per un indirizzo con un redirect di `routeRules` il build non crea nessun file, e un link interno che lo usa non ferma il build: funziona, con un passaggio in più. Meglio correggere il link. Un vecchio indirizzo scritto solo in `public/_redirects` il build invece non lo conosce: un link interno che lo usa lo ferma, come ogni link rotto.
 

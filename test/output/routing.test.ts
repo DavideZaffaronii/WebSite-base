@@ -103,6 +103,8 @@ describe.each(['', ...listEnvironments()])('ambiente "%s"', (env) => {
   })
 
   it('pagina inesistente chiesta da un bot o da uno script: risponde il Worker', async () => {
+    // Su Cloudflare `/wp-login.php` lo ferma prima la regola WAF contro i bot, se il titolare l'ha
+    // creata (docs/ANTI-ABUSO.md). Qui le regole WAF non esistono: si vede cosa succede senza
     for (const path of ['/it/pagina-inesistente', '/wp-login.php', '/_nuxt/inesistente.js']) {
       expect(summary(await get(path)), path).toEqual(fromWorker)
       expect((await get(path, { method: 'HEAD' })).reachedWorker, path).toBe(true)

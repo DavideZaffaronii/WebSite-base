@@ -34,6 +34,8 @@ for (const instance of ['main', 'production'] as const) {
 
     test('pagina inesistente chiesta da un bot: 404 creato dal Worker', async ({ request }) => {
       // Con le maiuscole non è la stessa pagina: il Worker non ne crea una seconda copia
+      // `/wp-login.php` su Cloudflare lo ferma la regola WAF contro i bot (docs/ANTI-ABUSO.md), che
+      // in locale non esiste: qui si vede cosa succede finché manca
       for (const path of ['/it/x', '/wp-login.php', '/IT', '/IT/contatti', '/it/CONTATTI/']) {
         const response = await request.get(base + path)
         expect(response.status(), path).toBe(404)
