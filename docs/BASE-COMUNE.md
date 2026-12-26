@@ -147,7 +147,7 @@ Non c'è nulla da spostare. Alcuni controlli nuovi possono però fermarsi su ci�
 4. **Pagine di un gruppo** (`request.pages`). Le scritture su quei percorsi ricevono `405`. Un gestore del progetto che lì riceve dati fuori da `/api/` va dichiarato in `request.endpoints`: [i dettagli](ANTI-ABUSO.md#le-pagine-di-unarea). Un test del progetto che si aspetta altro va corretto.
 5. **`yarn deploy`** si ferma se nella cartella c'è qualcosa che non è in un commit, o se `.env.yarn` contiene credenziali: [cosa controlla](DEPLOY.md#8-primo-deploy). Se lo script `deploy` del progetto esegue prima altri comandi, quelli non devono creare o modificare file che git vede.
 6. **Nome del Worker.** Un sito completo (`isExample: false`) che in `site/site.ts` ha ancora il `workerName` della base o del template ora ferma `yarn build`. Se è già online con quel nome, cambiarlo crea un Worker nuovo: segreti e dominio vanno rimessi.
-7. **Hook al push.** Lo installa `yarn install`: da allora ogni `git push` esegue [`yarn typecheck`](#hook-git).
+7. **Hook al push.** Ogni `git push` esegue [`yarn typecheck`](#hook-git). In una cartella dove gli hook c'erano già lo aggiunge lefthook al primo commit, compreso quello del merge; `yarn install` da solo no. Dopo il merge controlla che `.git/hooks/pre-push` esista: se manca, `yarn lefthook install`.
 8. **Prove delle API (`apiProbe`).** La prova delle richieste malformate ora fallisce se una route che riceve dati, per cui `test/e2e/project-setup.ts` dichiara intestazioni o un corpo, risponde solo con rifiuti che vengono prima del gestore (401, 403, 404, 405, 413, 415, 429): vuol dire che la sessione o il segreto dichiarati lì non valgono, e che finora quella route non era provata. Si corregge la prova; se una route non si può proprio raggiungere così, per lei si restituisce `null`. Capita, per esempio, quando una delle richieste della prova chiude le sessioni aperte per le altre route.
 9. **Segnaposto dei testi legali.** Un `[DA COMPLETARE …]` o `[DA VERIFICARE …]` rimasto in una pagina, in un testo di `i18n/` o in un'email ora ferma `yarn build`, che lo cerca in ciò che ha costruito: [cosa controlla](legal-templates/README.md#segnaposto). Un template che li mostra apposta nelle sue pagine di esempio continua a costruirsi con `ALLOW_EXAMPLE_DATA=true`, con un avviso.
 10. **Cookie fuori dal registro.** Ogni test e2e ora fallisce se alla fine resta un cookie che `site/cookies.ts` non elenca: anche quelli di una sessione, di un accesso con un fornitore esterno o di un secondo fattore. Si aggiungono al registro, sotto "Cookie del progetto": [come funziona](COOKIE.md#come-funziona).
@@ -400,7 +400,7 @@ Nessun file elencato: non c'è.
 
 ### Hook git
 
-Li installa `yarn install`, con lefthook (`lefthook.yml`):
+Li installa il primo `yarn install`, con lefthook (`lefthook.yml`):
 
 - **a ogni commit**: gitleaks, ESLint e Prettier sui file del commit, e la forma del messaggio;
 - **a ogni push**: `yarn typecheck` su tutto il progetto, circa un minuto. ESLint non vede un errore di tipo, e Vitest esegue un test anche se non compila.
@@ -411,7 +411,7 @@ Il controllo al push guarda i file come sono sul disco, non ciò che si invia. Q
 - se invii un ramo diverso da quello aperto nella cartella (da `main`, `git push origin altro-ramo`) controlla `main`, e un errore dell'altro ramo passa;
 - parte anche quando il push cancella un ramo, invia solo un tag o non ha nulla da inviare.
 
-Se manca `node_modules/` gli hook non girano affatto, né al push né al commit: lefthook scrive `Can't find lefthook in PATH` e lascia passare. Per questo l'ultima parola è della CI, che esegue gli stessi comandi su ciò che arriva.
+Se manca `node_modules/` gli hook non girano affatto, né al push né al commit: lefthook scrive `Can't find lefthook in PATH` e lascia passare. E Yarn non riesegue l'installazione degli hook a ogni `yarn install`: se la prima è avvenuta con la variabile `CI` impostata, o prima che la cartella fosse un repository git, in `.git/hooks/` non c'è nulla e nessuno avvisa. Devono esserci `pre-commit`, `commit-msg` e `pre-push`; si rimettono con `yarn lefthook install`. Per questo l'ultima parola è della CI, che su ciò che arriva ripete gitleaks, `yarn lint` e `yarn typecheck` (la forma dei messaggi no).
 
 In un'emergenza, e solo per il controllo dei tipi:
 
@@ -481,7 +481,7 @@ Solo software open source e gratuito. La colonna "Dove gira" dice se il pacchett
 | `aws4fetch`                   | MIT               | sviluppo                                   | Firma delle richieste S3 di `yarn media:sync --remote`              |
 | `eslint`                      | MIT               | sviluppo                                   | Controllo del codice                                                |
 | `happy-dom`                   | MIT               | sviluppo                                   | Browser simulato per i test dei componenti                          |
-| `lefthook`                    | MIT               | sviluppo                                   | Hook git (gitleaks, formattazione, messaggi di commit)              |
+| `lefthook`                    | MIT               | sviluppo                                   | Hook git (gitleaks, formattazione, messaggi, tipi al push)          |
 | `prettier`                    | MIT               | sviluppo                                   | Formattazione                                                       |
 | `sharp`                       | Apache-2.0        | sviluppo                                   | Varianti delle immagini in `yarn media:sync` (vedi nota su libvips) |
 | `tailwindcss`                 | MIT               | build                                      | CSS                                                                 |
