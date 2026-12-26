@@ -37,7 +37,7 @@ Lo stesso schema vale tra un template e un sito creato da quel template, se il s
 
 Un progetto eredita dal template tutto `wrangler.jsonc`, compresi i valori che indicano una risorsa per numero o per nome in tutto l'account Cloudflare. Se li tiene, il deploy riesce lo stesso e due siti si trovano a condividere qualcosa: con lo stesso `namespace_id` i contatori delle raffiche, con lo stesso bucket le immagini, con lo stesso database i dati.
 
-I valori della base sono già rifiutati, in un template come in un progetto: i nomi dei Worker (`web-base…`), i bucket (`web-base-media…`) e i `namespace_id` (1000–1002). Il dominio di esempio no: finisce in `.example`, che non esiste, e un deploy darebbe un errore. **I propri valori li dichiara il template**, in `site/template.ts`, con i nomi dei campi di `wrangler.jsonc`:
+I valori della base sono già rifiutati, in un template come in un progetto, da `yarn lint` e da `yarn build`: i nomi dei Worker (`web-base…`), i bucket (`web-base-media…`) e i `namespace_id` (1000–1002). Il dominio di esempio no: finisce in `.example`, che non esiste, e un deploy darebbe un errore. **I propri valori li dichiara il template**, in `site/template.ts`, con i nomi dei campi di `wrangler.jsonc`:
 
 ```ts
 export const templates = defineTemplates([
@@ -53,7 +53,7 @@ export const templates = defineTemplates([
 
 - **Nel template**, finché `workerName` in `site/site.ts` è quello dichiarato, i valori sono ammessi. `yarn lint` controlla però che l'elenco sia completo e aggiornato: si ferma su un valore di `wrangler.jsonc` valido in tutto l'account che manca qui (contatori, bucket, D1, KV, Hyperdrive, code, Vectorize, Analytics Engine) e su uno che non c'è più.
 - **In un progetto nato dal template**, appena `workerName` cambia, ognuno di quei valori rimasto in produzione o in anteprima ferma `yarn lint` e `yarn build`, con il campo e il blocco in cui si trova. Il file si lascia com'è. Il primo livello di `wrangler.jsonc` non si controlla: serve solo in locale.
-- **Chi non dichiara nulla** ha solo il controllo dei valori della base, con `yarn lint` e non con `yarn build`.
+- **Chi non dichiara nulla** ha solo il controllo dei valori della base. Anche questi fermano sia `yarn lint` sia `yarn build`.
 - **I `namespace_id` si confrontano come numeri interi scritti in cifre**: `"01001"`, `" 1001"`, `"+1001"` e `"1001.0"` valgono `"1001"`. Ogni altra scrittura resta un valore diverso, anche se per un programma è lo stesso numero (`"1e3"`, `"0x3E9"`). Per questo in produzione e in anteprima `yarn lint` accetta solo le cifre, senza zeri iniziali, e rifiuta tutte queste scritture; `yarn build` questo controllo non lo fa.
 
 Vale per qualunque campo, a qualunque profondità, anche per una variabile: `PUBLIC_APP_URL: ['https://app.esempio.it']`. Non serve per i Durable Object, che appartengono al loro Worker: due progetti con nomi diversi non possono condividerli. Un template nato da un altro template aggiunge la propria voce sotto quella esistente.

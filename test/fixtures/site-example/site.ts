@@ -2,7 +2,8 @@ import { defineSite } from '../../../shared/site/site-schema.ts'
 
 export const site = defineSite({
   projectName: 'Azienda Esempio',
-  workerName: 'web-base',
+  // Un altro nome solo per build-block.test.ts: come un progetto nato dalla base
+  workerName: process.env.FIXTURE_WORKER_NAME ?? 'web-base',
   domain: 'www.azienda.example',
   additionalDomains: [],
   previewDomain: null,

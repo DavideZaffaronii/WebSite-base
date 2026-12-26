@@ -54,13 +54,16 @@ function addModuleTypes(
 }
 
 /**
- * Valori di un template rimasti in wrangler.jsonc. `yarn lint` li segnala già, ma `yarn deploy` esegue solo il
- * build. Wrangler si carica solo se un template li dichiara, perché è pesante.
+ * Valori della base o di un template rimasti in wrangler.jsonc: il sito pubblicato condividerebbe
+ * contatori e immagini con un altro. `yarn lint` li segnala già, ma `yarn deploy` esegue solo il build.
+ * Nella base, che ha i propri e non dichiara template, non c'è nulla da confrontare: si evita di caricare
+ * Wrangler, che è pesante.
  */
-async function findTemplateLeftovers(workerName: string, templates: Templates): Promise<string[]> {
-  if (templates.length === 0) return []
+async function findExampleLeftovers(workerName: string, templates: Templates): Promise<string[]> {
+  const { BASE_WORKER_NAME, findPublishedLeftovers } =
+    await import('../../scripts/lib/template-values.ts')
+  if (workerName === BASE_WORKER_NAME && templates.length === 0) return []
   const { readWranglerConfigs } = await import('../../scripts/lib/read-wrangler.ts')
-  const { findPublishedLeftovers } = await import('../../scripts/lib/template-values.ts')
   return findPublishedLeftovers(readWranglerConfigs(), workerName, templates).map(
     (problem) => `wrangler.jsonc: ${problem}`,
   )
@@ -149,7 +152,7 @@ export default defineNuxtModule({
       }
       const blockers = [
         ...findPublishBlockers(config, missingLegalPages),
-        ...(await findTemplateLeftovers(config.site.workerName, templates)),
+        ...(await findExampleLeftovers(config.site.workerName, templates)),
       ]
       if (blockers.length === 0) return
       if (nuxt.options.dev || process.env.ALLOW_EXAMPLE_DATA === 'true') {

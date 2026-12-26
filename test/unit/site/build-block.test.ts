@@ -1,7 +1,13 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, rmSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { listEnvironments } from '../../../scripts/lib/read-wrangler.ts'
+import { listEnvironments, readWranglerConfigs } from '../../../scripts/lib/read-wrangler.ts'
+import {
+  BASE_VALUES,
+  BASE_WORKER_NAME,
+  findPublishedLeftovers,
+} from '../../../scripts/lib/template-values.ts'
+import { site } from '../../../site/site.ts'
 import { EXAMPLE_TEMPLATE } from '../../fixtures/site-example/template.ts'
 
 /** Esegue il vero `nuxt build`, in cartelle separate per non toccare quelle normali. */
@@ -47,6 +53,29 @@ describe('yarn build senza ALLOW_EXAMPLE_DATA', () => {
         ),
       )
     }
+    expect(existsSync('.output-blocked')).toBe(false)
+  })
+})
+
+describe('yarn build in un progetto che non dichiara un template', () => {
+  it('si ferma sui valori della base rimasti in wrangler.jsonc, come yarn lint', () => {
+    // Quali restano lo dice il file vero: nella base ci sono tutti, un progetto li ha già cambiati
+    const found = findPublishedLeftovers(readWranglerConfigs(), 'mio-progetto', [])
+    if (site.workerName === BASE_WORKER_NAME) {
+      for (const [key, values] of Object.entries(BASE_VALUES)) {
+        const published = values.filter((value) => !/-local$|^1000$/.test(value))
+        for (const value of published) {
+          expect(found).toContainEqual(expect.stringContaining(`${key} della base (${value})`))
+        }
+      }
+    }
+    const result = build({ FIXTURE_WORKER_NAME: 'mio-progetto' })
+    const output = result.stdout + result.stderr
+    rmSync('.nuxt-blocked', { recursive: true, force: true })
+
+    expect(result.status).not.toBe(0)
+    expect(output).toContain('Build bloccato')
+    for (const problem of found) expect(output).toContain(`wrangler.jsonc: ${problem}`)
     expect(existsSync('.output-blocked')).toBe(false)
   })
 })
