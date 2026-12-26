@@ -29,3 +29,16 @@ it('un template dichiara in site/template.ts anche i valori del blocco locale', 
   )
   expect(own ? missing : []).toEqual([])
 })
+
+it('ogni valore rimasto rimanda a un passo che ne parla', () => {
+  // "Passi del progetto" di docs/DEPLOY.md, il rimando di chi non dice altro, qui descrive la verifica
+  // delle pagine statiche: chi ci arrivasse per un dominio rimasto non troverebbe cosa fare
+  for (const { examples } of templates) {
+    const left = Object.fromEntries(
+      Object.entries(examples).map(([key, values]) => [key, values[0]]),
+    )
+    const problems = findLeftovers(left, 'un-altro-sito', templates)
+    expect(problems).toHaveLength(Object.keys(examples).length)
+    for (const problem of problems) expect(problem).not.toContain('"Passi del progetto"')
+  }
+})

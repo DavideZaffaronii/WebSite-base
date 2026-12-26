@@ -33,12 +33,18 @@ export const templates = defineTemplates([
   {
     workerName: 'website-base',
     examples: {
-      // `yarn build` non confronta i nomi dei Worker con site/site.ts: con uno di questi il deploy
-      // sostituirebbe un altro sito
+      // `yarn build` ferma un `workerName` rimasto quello del template, ma i nomi scritti in
+      // wrangler.jsonc con site/site.ts li confronta solo `yarn lint`. Elencati qui fermano anche il
+      // build, quindi `yarn deploy`: con uno di questi sostituirebbe un altro sito
       name: ['website-base-local', 'website-base', 'website-base-preview'],
       pattern: ['www.azienda.example'],
       namespace_id: ['349649087', '263415783', '839679719'],
       bucket_name: ['website-base-media-local', 'website-base-media', 'website-base-media-preview'],
+    },
+    hints: {
+      // Senza, il messaggio rimanda a "Passi del progetto" di docs/DEPLOY.md, che qui parla d'altro
+      pattern:
+        'scrivi il dominio del sito, lo stesso di `domain` in site/site.ts (docs/NUOVO-SITO.md, passo 2)',
     },
   },
 ])
