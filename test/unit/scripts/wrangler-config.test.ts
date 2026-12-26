@@ -44,6 +44,7 @@ function problemsAfter(
   declaredVars: string[] = publicVars,
   declaredEnv: ProjectEnv = projectEnv,
   declaredTemplates: Templates = [],
+  company?: { isExample: boolean },
 ) {
   const copy = structuredClone(configs)
   change(copy)
@@ -53,6 +54,7 @@ function problemsAfter(
     publicVars: declaredVars,
     projectEnv: declaredEnv,
     templates: declaredTemplates,
+    company,
   }
   return findWranglerProblems(copy, project).join('\n')
 }
@@ -542,7 +544,15 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
   /** Il template, o un progetto nato da lui se `workerName` è un altro */
   function check(
     workerName: string,
-    { change, list = declared }: { change?: (configs: Configs) => void; list?: Templates } = {},
+    {
+      change,
+      list = declared,
+      company,
+    }: {
+      change?: (configs: Configs) => void
+      list?: Templates
+      company?: { isExample: boolean }
+    } = {},
   ) {
     return problemsAfter(
       (all) => {
@@ -563,11 +573,62 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
       publicVars,
       projectEnv,
       list,
+      company,
     )
   }
 
   it('nel template sono ammessi', () => {
     expect(check(NAME)).toBe('')
+  })
+
+  describe('con il nome del template e valori che non sono più i suoi', () => {
+    // Chi fa nascere un sito dal template, cambia bucket e contatore di produzione e dimentica workerName
+    const change = (all: Configs) => {
+      all.production!.ratelimits[0]!.namespace_id = '271828182'
+      all.production!.r2_buckets[0]!.bucket_name = 'sito-vero-media'
+    }
+    const TEMPLATE_LIST = /manca in site\/template\.ts|non è più in questo file/
+    const { namespace_id, bucket_name } = resources('production')
+
+    it('con i dati aziendali di esempio può essere il template: dice come aggiornare l’elenco', () => {
+      for (const company of [undefined, { isExample: true }]) {
+        const problems = check(NAME, { change, company }).split('\n')
+        expect(problems.slice(0, -1).sort()).toEqual(
+          [
+            'production → ratelimits.BURST_LIMITER ha un namespace_id che manca in site/template.ts (271828182): aggiungilo, o i progetti nati da questo template lo terranno senza saperlo',
+            'production → r2_buckets.MEDIA ha un bucket_name che manca in site/template.ts (sito-vero-media): aggiungilo, o i progetti nati da questo template lo terranno senza saperlo',
+            `site/template.ts → namespace_id: "${namespace_id}" non è più in questo file: toglilo`,
+            `site/template.ts → bucket_name: "${bucket_name}" non è più in questo file: toglilo`,
+          ].sort(),
+        )
+        // E a chi invece ha un progetto nato da lui, che quell'elenco non deve toccarlo
+        expect(problems.at(-1)).toContain(`un progetto nato dal template "${NAME}"`)
+        expect(problems.at(-1)).toContain('workerName')
+        expect(problems.at(-1)).toContain('docs/DEPLOY.md, passo 2')
+      }
+    })
+
+    it('con dati aziendali veri è un progetto: dice di cambiare nome, non di toccare l’elenco', () => {
+      const problems = check(NAME, { change, company: { isExample: false } }).split('\n')
+      expect(problems).toHaveLength(1)
+      expect(problems[0]).toContain(`site/site.ts → workerName: è ancora "${NAME}"`)
+      expect(problems[0]).toContain('docs/DEPLOY.md, passo 2')
+      expect(problems[0]).not.toMatch(TEMPLATE_LIST)
+      expect(problems[0]).not.toMatch(/aggiungilo|toglilo/)
+    })
+
+    it('cambiato il nome, restano segnalati i valori del template non ancora sostituiti', () => {
+      const problems = check('sito-vero', { change, company: { isExample: false } })
+      expect(problems).not.toMatch(TEMPLATE_LIST)
+      expect(problems).toContain(
+        `preview → r2_buckets.MEDIA ha ancora il bucket_name del template "${NAME}"`,
+      )
+      expect(problems).not.toContain('production → r2_buckets.MEDIA')
+    })
+
+    it('finché i valori sono quelli del template non dice nulla: lì si ferma yarn build', () => {
+      expect(check(NAME, { company: { isExample: false } })).toBe('')
+    })
   })
 
   it('in un progetto che ha cambiato nome sono rifiutati, in ogni ambiente pubblicato', () => {
@@ -799,6 +860,8 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
     expect(stale).toEqual([
       expect.stringMatching(/production → ratelimits\.BURST_LIMITER .*namespace_id.*161803398/),
       expect.stringContaining(`"${resources('production').namespace_id}" non è più in`),
+      // Per chi ha un progetto nato dal template: vedi il gruppo di test qui sopra
+      expect.stringContaining(`un progetto nato dal template "${NAME}"`),
     ])
     // Un tipo di risorsa che l'elenco non nomina affatto
     const { database_id: _, ...partial } = examples
