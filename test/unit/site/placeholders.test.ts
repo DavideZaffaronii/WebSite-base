@@ -46,6 +46,29 @@ describe('segnaposto dei testi legali nel risultato del build', () => {
     ])
   })
 
+  it('li trova anche andati a capo o con altri spazi, come li lascia chi impagina un testo', () => {
+    // Un file di public/ va online com'è: l'a capo di un editor resta dentro il segnaposto
+    write('public/condizioni.html', '<p>Foro competente: [DA\nCOMPLETARE: città]</p>')
+    write('public/en/terms.html', '<p>[DA\r\n   COMPLETARE: città] [DA  VERIFICARE: durata]</p>')
+    // Lo spazio che non va a capo, di chi incolla da un documento
+    write('public/note.txt', 'Sede: [DA\u00a0COMPLETARE: indirizzo]')
+    expect(findPublishedPlaceholders(output)).toEqual([
+      {
+        text: '[DA COMPLETARE: città]',
+        files: ['public/condizioni.html', 'public/en/terms.html'],
+      },
+      { text: '[DA COMPLETARE: indirizzo]', files: ['public/note.txt'] },
+      { text: '[DA VERIFICARE: durata]', files: ['public/en/terms.html'] },
+    ])
+    // Sulla riga del messaggio sta tutto il segnaposto, senza l'a capo
+    expect(describePublishedPlaceholders(findPublishedPlaceholders(output))).toContain(
+      '    [DA COMPLETARE: città] in public/condizioni.html e in altri 1\n',
+    )
+    // Attaccato a un'altra parola non è un segnaposto
+    write('public/altro.txt', '[DACOMPLETARE] [DA COMPLETAREMO]')
+    expect(findPublishedPlaceholders(output)).toHaveLength(3)
+  })
+
   it('non guarda le mappe del codice, che ripetono i commenti dei sorgenti e non si pubblicano', () => {
     write('server/index.mjs.map', '{"sourcesContent":["// [DA COMPLETARE: più tardi]"]}')
     expect(findPublishedPlaceholders(output)).toEqual([])

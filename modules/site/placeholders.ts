@@ -9,8 +9,12 @@
 import { readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
-/** `[DA COMPLETARE: …]` e `[DA VERIFICARE: …]`, con il testo che segue finché sta sulla stessa riga */
-const PLACEHOLDER = /\[DA (?:COMPLETARE|VERIFICARE)\b[^\]\n\r<>"'`\\]{0,60}\]?/g
+/**
+ * `[DA COMPLETARE: …]` e `[DA VERIFICARE: …]`, con il testo che segue finché sta sulla stessa riga. Tra
+ * le due parole va bene qualunque spazio: un a capo messo da un editor, due spazi, uno spazio che non va a
+ * capo incollato da un documento.
+ */
+const PLACEHOLDER = /\[DA\s+(?:COMPLETARE|VERIFICARE)\b[^\]\n\r<>"'`\\]{0,60}\]?/g
 /** Mappe del codice: ripetono i sorgenti, commenti compresi, e non si pubblicano */
 const NOT_PUBLISHED = /\.map$/
 /** Più di così nasconderebbe il resto del messaggio */
@@ -28,7 +32,9 @@ export function findPublishedPlaceholders(outputDir: string): PublishedPlacehold
   for (const entry of readdirSync(outputDir, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || NOT_PUBLISHED.test(entry.name)) continue
     const file = join(entry.parentPath, entry.name)
-    for (const [text] of readFileSync(file, 'utf8').matchAll(PLACEHOLDER)) {
+    for (const [written] of readFileSync(file, 'utf8').matchAll(PLACEHOLDER)) {
+      // Su una riga sola: è così che si legge nel messaggio, e che si conta una volta
+      const text = written.replace(/\s+/g, ' ')
       const files = found.get(text) ?? new Set()
       found.set(text, files.add(relative(outputDir, file)))
     }
