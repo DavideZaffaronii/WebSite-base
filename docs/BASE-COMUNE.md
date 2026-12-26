@@ -156,6 +156,8 @@ E un passo da fare a mano, una volta per dominio: la [regola WAF contro i bot](A
 
 ## A chi appartiene ogni file
 
+Le tre categorie qui sotto riguardano i file che arrivano da `web-base`. Un template ne aggiunge di suoi, e per un'app nata da lui valgono le regole della [categoria (d)](#d-file-di-un-template-le-sue-app-li-estendono).
+
 ### (a) File della base: nelle derivate non si toccano
 
 | Percorso                                                                                                                                                                                                                       | Contenuto                                                                                                                                                                                                                         |
@@ -175,7 +177,7 @@ E un passo da fare a mano, una volta per dominio: la [regola WAF contro i bot](A
 | `docs/` tranne i file elencati in (b) e (c)                                                                                                                                                                                    | Documentazione della base                                                                                                                                                                                                         |
 | `README.md` dentro `app/`, `server/`, `site/`, `test/fixtures/`                                                                                                                                                                | Una riga che spiega la cartella                                                                                                                                                                                                   |
 
-Un progetto aggiunge **file nuovi** in tutte queste cartelle senza problemi: ad esempio `server/api/register.post.ts`, `server/emails/benvenuto.ts`, `server/durable/sessioni.ts`, `test/e2e/account.spec.ts`. I conflitti nascono solo modificando quelli esistenti.
+Un progetto aggiunge **file nuovi** in tutte queste cartelle senza problemi: ad esempio `server/api/register.post.ts`, `server/emails/benvenuto.ts`, `server/durable/sessioni.ts`, `test/e2e/account.spec.ts`. I conflitti nascono solo modificando quelli esistenti. **"File esistenti" vuol dire i file della base**: quelli che un template ha aggiunto nelle stesse cartelle seguono la [categoria (d)](#d-file-di-un-template-le-sue-app-li-estendono).
 
 ### (b) File di progetto: fatti per essere cambiati
 
@@ -183,6 +185,7 @@ Un progetto aggiunge **file nuovi** in tutte queste cartelle senza problemi: ad 
 | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `site/company.ts`, `site/site.ts`, `site/media.json`                       | Dati aziendali, dominio, email, immagini                                                                                                                                                                                                                                                                                     |
 | `site/log-events.ts`                                                       | Nomi degli eventi che il progetto scrive nei log: nella base l'elenco è vuoto                                                                                                                                                                                                                                                |
+| `docs/FILE-DEL-TEMPLATE.md`                                                | Solo in un template: a chi appartiene ogni file che aggiunge alla base → [categoria (d)](#d-file-di-un-template-le-sue-app-li-estendono)                                                                                                                                                                                     |
 | `site/template.ts`                                                         | Solo in un template: i suoi valori di esempio in `wrangler.jsonc`, che i progetti nati da lì devono cambiare. Nella base l'elenco è vuoto                                                                                                                                                                                    |
 | `app/assets/css/main.css`                                                  | Token di design: colori, font, raggi                                                                                                                                                                                                                                                                                         |
 | `app/assets/css/consent.css`                                               | Aspetto del banner dei cookie, solo con variabili CSS                                                                                                                                                                                                                                                                        |
@@ -224,6 +227,15 @@ Aggiungi **solo nel punto indicato**: tenere le aggiunte in un blocco a parte ev
 | `docs/legal-templates/{it,en}/`, `docs/legal-templates/internal/` | Un **file nuovo** per ogni altra pagina legale (es. `terms.md`) o documento interno                                                                                                                                                                            |
 | `docs/legal-templates/README.md`                                  | In fondo, "Template del progetto"                                                                                                                                                                                                                              |
 | `AGENTS.md`                                                       | In fondo, "Regole del progetto"                                                                                                                                                                                                                                |
+
+### (d) File di un template: le sue app li estendono
+
+Un template (`WebSite-base`, `WebApp-base`) aggiunge alla base file suoi: cartelle intere, come quella di un database; file dentro le cartelle della categoria (a), come altri endpoint in `server/api/` o altre funzioni in `server/utils/`; file di configurazione accanto a quelli di `site/`. Per la base sono file nuovi, e le tabelle qui sopra non ne parlano. Per un'app nata da quel template sono invece file già presenti: alcuni non vanno toccati, altri sono fatti per essere riscritti, altri si estendono in un punto preciso, e quali siano lo sa solo il template.
+
+- **Il template li elenca in [FILE-DEL-TEMPLATE.md](FILE-DEL-TEMPLATE.md)**, con le stesse categorie (a), (b) e (c). Quel file è suo: la base non lo modifica, quindi un merge della base non lo tocca.
+- **Un'app** legge prima quel documento, poi questo. Dove i due parlano dello stesso file vale quello del template, che conosce le sue aggiunte: se la sua guida dice di estendere un file in un punto, lì si può.
+- **Un file che non compare in nessuno dei due** è del progetto.
+- Nei conflitti di un merge dal template vale lo stesso schema scritto [all'inizio](#aggiornare-una-derivata), con le categorie del template.
 
 ## Punti di estensione
 
