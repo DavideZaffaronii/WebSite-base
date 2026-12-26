@@ -100,6 +100,8 @@ npx wrangler r2 bucket create <nome-bucket> --jurisdiction eu
 
 Se il progetto ha altri bucket, ripeti il comando per ognuno, con la giurisdizione scritta accanto al nome (nessuna opzione se non c'è). Database, code e ogni altra risorsa del progetto si creano ora: [Passi del progetto](#passi-del-progetto).
 
+Se Wrangler, creato il bucket, propone di aggiungerlo a `wrangler.jsonc` (_Would you like Wrangler to add it on your behalf?_), **rispondi di no**: il bucket nel file c'è già, e lui lo scriverebbe una seconda volta, nel blocco sbagliato. Vale per ogni comando che crea una risorsa.
+
 Solo per il bucket delle immagini servono poi il dominio pubblico e le credenziali per pubblicare: [IMMAGINI.md](IMMAGINI.md#preparare-la-produzione).
 
 ## 5. Pubblicare le immagini
@@ -140,6 +142,8 @@ yarn cf:check
 
 `yarn build` senza variabili aggiuntive è già un controllo: si ferma se restano dati di esempio, pagine legali mancanti o, nei testi che pubblica, un segnaposto `[DA COMPLETARE …]` o `[DA VERIFICARE …]` dei [template legali](legal-templates/README.md#segnaposto). `yarn cf:check` simula il deploy di ogni ambiente **senza account**: verifica configurazione, tipi e peso del Worker. Non può verificare che bucket, segreti e dominio esistano davvero.
 
+Alla fine del build Nuxt stampa due suggerimenti, `npx nuxt preview` e `npx wrangler deploy .output/server/index.mjs --assets .output/public`: **ignorali**. Per provare in locale c'è `yarn preview`, e quel `wrangler deploy`, senza `--env`, pubblicherebbe la configurazione locale: si pubblica solo con `yarn deploy`, al [passo 8](#8-primo-deploy).
+
 ## 8. Primo deploy
 
 ```sh
@@ -169,7 +173,7 @@ Il messaggio elenca i file e dice come rimediare. Di un submodule guarda le modi
 
 **Le credenziali non arrivano al build.** Durante `yarn build` gira il codice di ogni dipendenza, che potrebbe leggere il token con cui si pubblica. `yarn deploy` toglie quindi dal suo ambiente tutte le variabili `CLOUDFLARE_…`, `CF_…`, `WRANGLER_…` e `R2_…`: le riceve solo Wrangler. Se sono scritte in `.env`, `nuxt build` le trova vuote. In `.env.yarn` invece fermano la pubblicazione, perché Yarn le passerebbe comunque al build: tienile nella shell o in `.env.local`. È una difesa contro chi cerca le credenziali fra le variabili, non un isolamento: il build può leggere i file della cartella e quelli della tua utenza, compreso l'accesso salvato da `wrangler login`.
 
-Poi cancella `.output/`, così può andare online solo ciò che ha appena costruito. Per questo si pubblica **sempre con `yarn deploy`**, mai chiamando Wrangler a mano dopo un build fatto in altro modo.
+Poi cancella `.output/`, così può andare online solo ciò che ha appena costruito. Per questo si pubblica **sempre con `yarn deploy`**, mai chiamando Wrangler a mano dopo un build fatto in altro modo. Durante `yarn deploy` il build stampa lo stesso `You can deploy this build using npx wrangler deploy …` di sempre: ignora quel suggerimento, il comando giusto lo esegue lo script subito dopo.
 
 Il divieto riguarda il Worker del sito. Un progetto può tenere in `scripts/` un altro Worker, per esempio uno strumento di prova, e pubblicarlo con `wrangler deploy --config scripts/<strumento>/wrangler.jsonc`: i test lo accettano se la configurazione ha un altro `name` e non pubblica nulla di `.output/`, e se il comando non aggiunge altro che cambi cosa o dove si pubblica: un file, `--assets`, `--name`, `--cwd`, la variabile `WRANGLER_CI_OVERRIDE_NAME`.
 
