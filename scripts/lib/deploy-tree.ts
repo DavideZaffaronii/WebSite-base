@@ -3,9 +3,9 @@
  * sito che nessuno può rifare né rileggere dalla storia, e nessuno saprebbe perché è diverso.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
+import { dirname, isAbsolute, join, relative } from 'node:path'
 
 /** Cartelle da cui il build prende codice, testi e file da pubblicare */
 const SOURCE_DIRS = [
@@ -60,6 +60,8 @@ export interface TreeState {
   hidden: readonly string[]
   /** File ignorati da .gitignore, senza il contenuto delle cartelle ignorate per intero */
   ignored: readonly string[]
+  /** Collegamenti in un commit, in una cartella che il build legge, che portano a file che non lo sono */
+  links: readonly string[]
   /** Contenuto di ogni `.nuxtrc` che Nuxt legge: quello del progetto e quelli dell'utente */
   nuxtrc: Readonly<Record<string, string>>
 }
@@ -97,7 +99,7 @@ export function findTreeRefusal(state: TreeState | null): string | null {
       'Controlla che git sia installato e che `git status` qui funzioni, poi riprova.'
     )
   }
-  const { changes, hidden, ignored, nuxtrc } = state
+  const { changes, hidden, ignored, links, nuxtrc } = state
   const untracked = changes.filter((line) => line.startsWith('??')).map((line) => line.slice(3))
   const modified = changes.filter((line) => !line.startsWith('??')).map((line) => line.slice(3))
   const settings = Object.entries(nuxtrc).flatMap(([file, text]) => {
@@ -126,6 +128,11 @@ export function findTreeRefusal(state: TreeState | null): string | null {
       'File ignorati da git che cambiano ciò che si costruisce',
       ignored.filter(isBuildInput),
       'Eliminali o spostali fuori dal progetto. Se servono al sito, toglili da .gitignore e fai un commit.',
+    ),
+    ...listed(
+      'Collegamenti verso file che non sono in un commit',
+      links,
+      'Al posto di ognuno metti una copia di ciò a cui porta, e fai un commit.',
     ),
     ...listed(
       'Impostazioni in un file .nuxtrc, che Nuxt somma a nuxt.config.ts',
@@ -176,6 +183,60 @@ function nuxtrcFiles(rootDir: string, env: Env): [label: string, path: string][]
   return [...above, ...personal]
 }
 
+/** Le dipendenze non si controllano: le fissa yarn.lock, e si reinstallano con `yarn install --immutable` */
+const DEPENDENCIES = 'node_modules'
+
+const isInside = (dir: string, path: string) => path === dir || path.startsWith(`${dir}/`)
+
+/**
+ * Di un collegamento git registra solo dove porta: ciò che il build trova lì può non essere in nessun
+ * commit, perché sta fuori dal progetto o perché git lo ignora. Si guardano i collegamenti nelle
+ * cartelle e nei file che il build legge; non quelli che si incontrano seguendone uno.
+ */
+function foreignLinks(rootDir: string): string[] | null {
+  const tracked = git(rootDir, ['ls-files', '--stage', '-z'])
+  if (!tracked) return null
+  // Ogni voce: modo, oggetto e stadio, una tabulazione, il percorso. 120000 è un collegamento
+  const links = tracked
+    .filter((entry) => entry.startsWith('120000 '))
+    .map((entry) => entry.slice(entry.indexOf('\t') + 1))
+    .filter(isBuildInput)
+  const root = realpathSync(rootDir)
+  const outside: string[] = []
+  const inside: [link: string, target: string][] = []
+  for (const link of links) {
+    let target: string
+    try {
+      target = relative(root, realpathSync(join(rootDir, link)))
+    } catch {
+      // Non porta a nulla: il build non ha niente da leggere
+      continue
+    }
+    if (target.startsWith('..') || isAbsolute(target)) outside.push(link)
+    else if (!isInside(DEPENDENCIES, target)) inside.push([link, target || '.'])
+  }
+  if (inside.length === 0) return outside
+  // I nomi vanno presi alla lettera: `[1]` o `*` in un percorso per git sarebbero un modello
+  const paths = ['--', ...new Set(inside.map(([, target]) => target))]
+  const known = git(rootDir, ['--literal-pathspecs', 'ls-files', '-z', ...paths])
+  const unknown = git(rootDir, [
+    ...['--literal-pathspecs', 'ls-files', '--others', '--ignored', '--exclude-standard'],
+    ...['--directory', '-z', ...paths],
+  ])
+  if (!known || !unknown) return null
+  const within = (target: string, path: string) =>
+    target === '.' || isInside(target, path.replace(/\/$/, ''))
+  const uncommitted = inside.filter(
+    ([, target]) =>
+      // Nessun file lì è in un commit, oppure tra quelli che ci sono ce n'è uno che git ignora
+      !known.some((path) => within(target, path)) ||
+      unknown.some(
+        (path) => !SYSTEM_FILES.test(path) && !isInside(DEPENDENCIES, path) && within(target, path),
+      ),
+  )
+  return [...outside, ...uncommitted.map(([link]) => link)].sort()
+}
+
 /** `null` se non è un repository git, o se git non c'è: non si può sapere cosa andrebbe online */
 export function readTreeState(rootDir: string, env: Env = process.env): TreeState | null {
   // Le opzioni esplicite vincono sulla configurazione di chi usa il computer (es. showUntrackedFiles)
@@ -189,9 +250,11 @@ export function readTreeState(rootDir: string, env: Env = process.env): TreeStat
   const topLevel = git(rootDir, [...ignoredFiles, '--directory'])
   // A parte e file per file: una cartella ignorata lì dentro comparirebbe con il solo nome
   const sources = git(rootDir, [...ignoredFiles, '--', ...SOURCE_DIRS, ...CONFIG_DIRS])
-  if (!changes || !flags || !topLevel || !sources) return null
+  const links = foreignLinks(rootDir)
+  if (!changes || !flags || !topLevel || !sources || !links) return null
   return {
     changes,
+    links,
     // Minuscola: assume-unchanged. S: skip-worktree
     hidden: flags.filter((line) => /^[a-zS] /.test(line)).map((line) => line.slice(2)),
     ignored: [...new Set([...topLevel.filter((path) => !path.endsWith('/')), ...sources])],

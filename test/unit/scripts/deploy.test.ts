@@ -858,6 +858,86 @@ describe('yarn deploy pubblica solo ciò che è in un commit', () => {
     ])
   })
 
+  it('si rifiuta con un collegamento che è in un commit, ma porta a file che non lo sono', () => {
+    // Git registra dove porta un collegamento, non ciò che il build trova lì
+    expectRefusals([
+      [
+        (cwd) => {
+          put('../altrove/pagine/riservata.vue')(cwd)
+          symlinkSync('../../altrove/pagine', join(cwd, 'app/pages'))
+          commitAll(cwd)
+        },
+        /Collegamenti verso file che non sono in un commit:\n- app\/pages\n/,
+        'copia',
+      ],
+      // Una cartella intera del codice che sta altrove
+      [
+        (cwd) => {
+          put('../altrove/server/api/x.ts')(cwd)
+          symlinkSync('../altrove/server', join(cwd, 'server'))
+          commitAll(cwd)
+        },
+        '- server\n',
+      ],
+      // Nel progetto, ma verso un file che git ignora
+      [
+        (cwd) => {
+          put('.env.testi')(cwd)
+          symlinkSync('../.env.testi', join(cwd, 'app/testi.ts'))
+          commitAll(cwd)
+        },
+        '- app/testi.ts\n',
+      ],
+      // Verso una cartella in un commit, con dentro un file ignorato
+      [
+        (cwd) => {
+          put('comune/utile.ts')(cwd)
+          put('comune/locale.log')(cwd)
+          mkdirSync(join(cwd, 'server'))
+          symlinkSync('../comune', join(cwd, 'server/utils'))
+          commitAll(cwd)
+        },
+        '- server/utils\n',
+      ],
+      // Un nome che per git sarebbe un modello resta un nome
+      [
+        (cwd) => {
+          put('comune[1]/utile.ts')(cwd)
+          put('comune[1]/locale.log')(cwd)
+          mkdirSync(join(cwd, 'site'))
+          symlinkSync('../comune[1]', join(cwd, 'site/dati'))
+          commitAll(cwd)
+        },
+        '- site/dati\n',
+      ],
+    ])
+  })
+
+  it('non si rifiuta per un collegamento verso file in un commit, o da dove il build non legge', () => {
+    const home = mkdtempSync(join(tmpdir(), 'deploy-'))
+    const cwd = join(home, 'progetto')
+    try {
+      for (const file of ['app/app.vue', 'comune/testi/it.ts', 'docs/guida.md']) put(file)(cwd)
+      put('../altrove/appunti.md')(cwd)
+      put('node_modules/pacchetto/stile.css')(cwd)
+      writeFileSync(join(cwd, '.gitignore'), IGNORED)
+      // Una cartella e un file del progetto, che sono nello stesso commit
+      symlinkSync('../comune/testi', join(cwd, 'app/testi'))
+      symlinkSync('./app.vue', join(cwd, 'app/copia.vue'))
+      // Fuori dal progetto, ma da una cartella che non entra nel sito
+      symlinkSync('../../altrove/appunti.md', join(cwd, 'docs/appunti.md'))
+      // Le dipendenze non si controllano: le fissa yarn.lock
+      symlinkSync('../node_modules/pacchetto/stile.css', join(cwd, 'app/stile.css'))
+      // Non porta a nulla: il build non ha niente da leggere
+      symlinkSync('./manca.ts', join(cwd, 'app/rotto.ts'))
+      git(cwd, 'init', '--quiet')
+      commitAll(cwd)
+      expect(findTreeRefusal(readTreeState(cwd, { HOME: home }))).toBeNull()
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
   it('si rifiuta se la cartella non è un repository git', () => {
     expectRefusals([[(cwd) => rmSync(join(cwd, '.git'), { recursive: true }), 'git status']])
   })
@@ -930,10 +1010,12 @@ describe('yarn deploy pubblica solo ciò che è in un commit', () => {
 
   it('con molti file ne elenca una parte, e dice quanti ne restano', () => {
     const changes = Array.from({ length: 25 }, (_, index) => `?? file-${index}`)
-    const message = findTreeRefusal({ changes, hidden: [], ignored: [], nuxtrc: {} })
+    const message = findTreeRefusal({ changes, hidden: [], ignored: [], links: [], nuxtrc: {} })
     expect(message).toContain('- … e altri 5')
     expect(message).not.toContain('file-20')
-    expect(findTreeRefusal({ changes: [], hidden: [], ignored: [], nuxtrc: {} })).toBeNull()
+    expect(
+      findTreeRefusal({ changes: [], hidden: [], ignored: [], links: [], nuxtrc: {} }),
+    ).toBeNull()
   })
 
   it('legge .nuxtrc come lo legge Nuxt', async () => {
