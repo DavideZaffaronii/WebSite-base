@@ -2,7 +2,7 @@
  * Il modulo collegato a Nuxt e a Nitro, senza un vero build: i test chiamano i suoi agganci nell'ordine
  * in cui li chiama `nuxt build`. Le funzioni che usa sono provate una per una in checks.test.ts.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -64,6 +64,8 @@ interface Options {
   pages?: { path: string }[]
   routeRules?: Record<string, object>
   preset?: string
+  /** Nuxt lo accende: un indirizzo che non si riesce a creare ferma il build */
+  failOnError?: boolean
 }
 
 /** Come `nuxt build`: moduli, pagine, poi Nitro con il preset di Cloudflare. */
@@ -71,9 +73,16 @@ async function build({
   pages = PAGES,
   routeRules = {},
   preset = 'cloudflare-module',
+  failOnError = true,
 }: Options = {}) {
-  const publicDir = mkdtempSync(join(tmpdir(), 'static-pages-'))
-  temporary.push(publicDir)
+  // Come `.output` quando Nitro chiama gli agganci: le pagine ci sono già, alla fine anche il Worker
+  const outputDir = mkdtempSync(join(tmpdir(), 'static-pages-'))
+  temporary.push(outputDir)
+  const publicDir = join(outputDir, 'public')
+  mkdirSync(join(outputDir, 'server'))
+  mkdirSync(publicDir)
+  writeFileSync(join(outputDir, 'server', 'index.mjs'), 'export default {}\n')
+  writeFileSync(join(publicDir, 'index.html'), '<!doctype html>\n')
   const nuxtHooks = createHooks()
   const nuxt = {
     options: {
@@ -89,13 +98,19 @@ async function build({
   const nitroHooks = createHooks()
   const ignore: ((path: string) => boolean)[] = []
   const nitro = {
-    options: { preset, routeRules, prerender: { ignore }, output: { publicDir } },
+    options: {
+      preset,
+      routeRules,
+      prerender: { ignore, failOnError },
+      output: { dir: outputDir, publicDir },
+    },
     hooks: { hook: nitroHooks.hook },
   }
   await nuxtHooks.call('nitro:init', nitro)
 
   return {
     nuxt,
+    outputDir,
     publicDir,
     /** Vero se il crawler salta questo indirizzo, come decide Nitro */
     isIgnored: (path: string) => ignore.some((rule) => rule(path)),
@@ -317,5 +332,83 @@ describe('_redirects', () => {
     const { publicDir, compiled } = await build({ routeRules })
     writeFileSync(join(publicDir, '_redirects'), '/vai/* https://:splat 302\n')
     await expect(compiled()).rejects.toThrow('dominio')
+  })
+})
+
+/**
+ * Un controllo che ferma il build quando Nitro ha già scritto il risultato lo cancella: altrimenti
+ * resterebbe su disco, pubblicabile a mano con `npx wrangler deploy`, ciò che il controllo ha rifiutato.
+ */
+describe('risultato di un build fermato', () => {
+  const published = (outputDir: string) =>
+    ['server/index.mjs', 'public/index.html'].filter((file) => existsSync(join(outputDir, file)))
+
+  // ALLOW_EXAMPLE_DATA lascia costruire il template, ma non allenta nessuno di questi controlli
+  describe.each([undefined, 'true'])('con ALLOW_EXAMPLE_DATA=%s', (allow) => {
+    it.each([
+      ['una riga di public/_redirects rifiutata', '/vai/* https://:splat 302\n', {}],
+      [
+        'un redirect di routeRules rifiutato',
+        '',
+        { '/vecchio/**': { redirect: { to: '/**', statusCode: 301 } } },
+      ],
+      [
+        'un redirect di routeRules rifiutato, accanto a righe valide',
+        '/prodotti.html /it/servizi 301\n',
+        { '/vecchio/**': { redirect: { to: '/**', statusCode: 301 } } },
+      ],
+    ])('%s: il risultato viene cancellato', async (_name, lines, routeRules) => {
+      vi.stubEnv('ALLOW_EXAMPLE_DATA', allow)
+      const { outputDir, publicDir, compiled } = await build({ routeRules })
+      if (lines) writeFileSync(join(publicDir, '_redirects'), lines)
+      await expect(compiled()).rejects.toThrow('Il risultato del build è stato cancellato')
+      expect(existsSync(outputDir)).toBe(false)
+    })
+
+    it('una pagina rimasta senza file: il risultato viene cancellato', async () => {
+      vi.stubEnv('ALLOW_EXAMPLE_DATA', allow)
+      const { outputDir, done } = await build()
+      const files = FILES.filter((route) => route !== '/it/contatti')
+      await expect(done(files)).rejects.toThrow(
+        /\/it\/contatti \(production\)[\s\S]*Il risultato del build è stato cancellato/,
+      )
+      expect(existsSync(outputDir)).toBe(false)
+    })
+
+    // Un link rotto o una pagina in errore: il build lo ferma Nuxt, subito dopo questo aggancio
+    it('un indirizzo che non si riesce a creare: il risultato viene cancellato', async () => {
+      vi.stubEnv('ALLOW_EXAMPLE_DATA', allow)
+      const { outputDir, done } = await build()
+      const failed = [{ route: '/it/pagina-che-non-esiste', error: { statusCode: 404 } }]
+      await expect(done(FILES, failed)).resolves.toBeUndefined()
+      expect(existsSync(outputDir)).toBe(false)
+    })
+
+    it('un build riuscito resta intatto, con i redirect uniti', async () => {
+      vi.stubEnv('ALLOW_EXAMPLE_DATA', allow)
+      const routeRules = { '/vecchio/**': { redirect: { to: '/it/notizie/**', statusCode: 301 } } }
+      const { outputDir, publicDir, done, compiled } = await build({ routeRules })
+      writeFileSync(join(publicDir, '_redirects'), '/prodotti.html /it/servizi 301\n')
+      await done(FILES)
+      await compiled()
+      expect(published(outputDir)).toEqual(['server/index.mjs', 'public/index.html'])
+      expect(readFileSync(join(publicDir, '_redirects'), 'utf8')).toContain(
+        '/vecchio/* /it/notizie/:splat 301',
+      )
+    })
+  })
+
+  it('se un indirizzo fallito non ferma il build, il risultato resta', async () => {
+    const { outputDir, done } = await build({ failOnError: false })
+    const failed = [{ route: '/it/pagina-che-non-esiste', error: { statusCode: 404 } }]
+    await expect(done(FILES, failed)).resolves.toBeUndefined()
+    expect(published(outputDir)).toEqual(['server/index.mjs', 'public/index.html'])
+  })
+
+  it('con `"not_found_handling": "none"` una pagina senza file non cancella nulla', async () => {
+    wrangler.notFoundHandling = 'none'
+    const { outputDir, done } = await build()
+    await done(FILES.filter((route) => route !== '/it/contatti'))
+    expect(published(outputDir)).toEqual(['server/index.mjs', 'public/index.html'])
   })
 })

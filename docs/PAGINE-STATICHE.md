@@ -11,6 +11,7 @@ In un sito vetrina ogni pagina è un file creato da `yarn build`. Cloudflare lo 
 - **Un link interno che porta a una pagina inesistente ferma il build.** Vale per i link alle pagine, non per quelli a un file con un'estensione (`/listino.pdf`, `/vecchia.html`), che il build non segue. Unica eccezione: le pagine legali dichiarate in `site/site.ts` ma non ancora create, e solo con `ALLOW_EXAMPLE_DATA=true`. Senza quella variabile il build si ferma già prima, perché mancano.
 - **Il build si ferma anche se una pagina resta senza file** e il browser non potrebbe aprirla ([sotto](#rendere-dinamica-una-pagina)).
 - Vengono creati i 404 (`/404.html`, `/it/404.html`, `/en/404.html`), la sitemap e `_redirects`.
+- **Un build fermato qui non lascia nulla da pubblicare.** Un link rotto, una pagina che non si riesce a creare e una pagina rimasta senza file fermano il build quando in `.output/` ci sono già le altre pagine; un [redirect](#redirect) rifiutato quando c'è già tutto. In ognuno di questi casi `.output/` viene cancellato, e il messaggio lo dice.
 
 Se una pagina non riesce a diventare un file perché legge qualcosa che al build non c'è (la data di oggi, l'indirizzo di chi visita, un parametro dopo `?`), quella parte va calcolata nel browser, dentro `onMounted()`.
 
@@ -154,7 +155,7 @@ Il build controlla i redirect di tutte e due le fonti e si ferma se uno è scrit
 
 Cloudflare legge al massimo 2000 righe per un indirizzo solo e 100 con una parte variabile, ognuna di 2000 caratteri al massimo, e salta il resto: se `_redirects` ne ha di più il build si ferma. Un redirect di `routeRules` per un indirizzo solo occupa due righe, con e senza la barra finale.
 
-Un redirect verso un altro sito con il dominio scritto per intero è accettato: lo decide chi scrive la regola, non chi visita. Il controllo è nel build: usa sempre `yarn deploy`, perché dopo un build fallito in `.output/` resta il file non controllato.
+Un redirect verso un altro sito con il dominio scritto per intero è accettato: lo decide chi scrive la regola, non chi visita. Il controllo è nel build, alla fine, quando `.output/` è già completo e contiene il redirect rifiutato: per questo il build, fermandosi, **cancella `.output/`**. Non resta nulla che un `npx wrangler deploy` a mano possa pubblicare. Per pubblicare usa comunque `yarn deploy`, che rifà sempre il build.
 
 Il build controlla come è scritta la destinazione, **non che esista**: un errore di battitura (`/it/chi-siam`) porta al 404, e così una sezione spostata verso un indirizzo che non ha una pagina (`/blog` verso `/it/notizie`, se esistono solo le singole notizie). Prova i redirect con `yarn preview`, almeno un indirizzo per regola. In `yarn dev` funzionano solo quelli di `routeRules`: un indirizzo scritto in `public/_redirects` lì risponde 404, perché quel file lo legge Cloudflare (e Wrangler in `yarn preview`), non Nuxt.
 
