@@ -163,6 +163,7 @@ WRANGLER_PORT=8887 WRANGLER_INSPECTOR_PORT=9329 MAILPIT_HTTP_PORT=8125 \
 | [docs/PAGINE-STATICHE.md](docs/PAGINE-STATICHE.md)      | Prerender, 404, redirect; aggiungere una pagina dinamica           |
 | [AGENTS.md](AGENTS.md)                                  | Regole per chi sviluppa, persona o AI                              |
 | [docs/BASE-COMUNE.md](docs/BASE-COMUNE.md)              | Cosa appartiene alla base e come aggiornare le repo derivate       |
+| [docs/FILE-DEL-TEMPLATE.md](docs/FILE-DEL-TEMPLATE.md)  | Cosa appartiene a questo template, per un sito che ne nasce        |
 | [docs/DEPLOY.md](docs/DEPLOY.md)                        | Pubblicazione su Cloudflare, passo per passo                       |
 | [docs/SEGRETI.md](docs/SEGRETI.md)                      | Chiavi e token: dove si ottengono, dove vanno, come si ruotano     |
 | [docs/IMMAGINI.md](docs/IMMAGINI.md)                    | Aggiungere e pubblicare immagini                                   |
