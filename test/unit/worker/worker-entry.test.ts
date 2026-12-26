@@ -440,14 +440,32 @@ describe('ogni risposta', () => {
   })
 
   it('la risposta di un’API non si conserva, comunque sia scritto il suo indirizzo', async () => {
-    // Il gestore di prova non dichiara nulla: `/api/%2F` per il router è `/api/:nome`
+    // Un redirect con una cache dichiarata: fuori dalle API resta com'è, quindi il valore dice se
+    // l'indirizzo è stato riconosciuto. `/api/%2F` per il router è `/api/:nome`
+    const declared = 'public, max-age=60'
+    const moved = async (path: string) => {
+      vi.spyOn(nitro, 'fetch').mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: { Location: '/it', 'Cache-Control': declared },
+        }),
+      )
+      const response = await call(createEnv(), { method: 'GET', path })
+      expect(response.status, path).toBe(302)
+      return response.headers.get('Cache-Control')
+    }
     for (const path of ['/api/prova', '/api/%2F', '/api/%2f%2F', '/api//', '//api/prova']) {
+      expect(await moved(path), path).toBe('no-store')
+    }
+    expect(await moved('/altro')).toBe(declared)
+  })
+
+  it('ciò che non dichiara una cache non si conserva, anche fuori dalle API', async () => {
+    // Il gestore di prova risponde con un JSON e non dichiara nulla
+    for (const path of ['/api/prova', '/altro']) {
       const response = await call(createEnv(), { method: 'GET', path })
       expect(response.headers.get('Cache-Control'), path).toBe('no-store')
     }
-    expect(
-      (await call(createEnv(), { method: 'GET', path: '/altro' })).headers.has('Cache-Control'),
-    ).toBe(false)
   })
 
   it('una sitemap che non esiste è un 404, senza passare da Nuxt', async () => {

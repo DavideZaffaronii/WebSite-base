@@ -199,7 +199,7 @@ for (const [name, fixtures] of [
   })
 }
 
-test('cache: una route può dichiarare la propria, e il predefinito vale solo per le pagine', async ({
+test('cache: una route può dichiarare la propria, e il predefinito vale per ogni contenuto', async ({
   request,
 }) => {
   const get = async (path: string, status: number) => {
@@ -226,9 +226,10 @@ test('cache: una route può dichiarare la propria, e il predefinito vale solo pe
     expect(readAnswerer(outputOf('variant'), path), path).toBe('worker')
     expect(cacheOf(await get(path, status)), path).toEqual(UNDECLARED_CACHE.worker)
   }
-  // Non è una pagina: decide chi la genera. Le altre intestazioni della base ci sono comunque
+  // Non è una pagina, ma anche questa può contenere i dati di chi la chiede
   const text = await get(file, 200)
-  expect(text['cache-control']).toBeUndefined()
+  expect(text['content-type']).toContain('text/plain')
+  expect(text['cache-control']).toBe('no-store')
   expect(text['x-content-type-options']).toBe('nosniff')
 })
 

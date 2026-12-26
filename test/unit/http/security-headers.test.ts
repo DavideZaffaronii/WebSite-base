@@ -288,7 +288,7 @@ describe('intestazioni finali del Worker', () => {
     }
   })
 
-  it('una pagina resa dal Worker non si conserva, se la route non dice altro', () => {
+  it('ciò che crea il Worker non si conserva, se la route non dice altro', () => {
     const cacheControl = (path: string, response: Response) =>
       finalizeResponse(path, response, 'production').headers.get('Cache-Control')
     const types = [
@@ -319,9 +319,16 @@ describe('intestazioni finali del Worker', () => {
       })
       expect(cacheControl('/vecchia', bare)).toBe(own)
     }
-    // Ciò che non è una pagina resta com'è: decide chi lo genera
-    const file = new Response('x', { headers: { 'Content-Type': 'text/plain' } })
-    expect(cacheControl('/robots.txt', file)).toBeNull()
+    // Anche ciò che non è una pagina: una ricevuta in PDF o un'esportazione hanno dati di chi le chiede
+    for (const type of ['text/plain', 'application/pdf', 'image/webp', 'application/json']) {
+      const file = (headers = {}) =>
+        new Response('x', { headers: { 'Content-Type': type, ...headers } })
+      expect(cacheControl('/ricevuta', file()), type).toBe('no-store')
+      expect(cacheControl('/listino', file({ 'Cache-Control': 'public, max-age=60' })), type).toBe(
+        'public, max-age=60',
+      )
+    }
+    expect(cacheControl('/avviso', new Response(null, { status: 204 }))).toBe('no-store')
   })
 
   it('un 304 non è un errore: aggiorna la copia del browser senza rovinarla', async () => {
