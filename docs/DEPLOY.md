@@ -337,9 +337,3 @@ Della base restano nella UE, per configurazione, le immagini (bucket R2) e i con
 ## Passi del progetto
 
 Nella base non ce ne sono. Le repo derivate aggiungono qui i propri (database, altri bucket, attività pianificate).
-
-Per ogni passo va scritto **quando** si fa, con le parole dei passi qui sopra, perché chi pubblica arriva qui da tre punti della guida:
-
-- **una volta, prima del primo deploy**: dopo quale passo (di solito il [4](#4-bucket-delle-immagini), dove si creano le risorse);
-- **prima di ogni deploy**: ciò che va ripetuto anche nei [deploy successivi](#deploy-successivi), come le migrazioni di un database;
-- **dopo il deploy**: le verifiche in più rispetto al [passo 9](#9-invio-di-prova).
