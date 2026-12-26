@@ -51,15 +51,18 @@ const SHARED_DOMAINS = [
   // R2, con l'indirizzo pubblico di prova. Quello del proprio dominio non è qui
   'r2.dev',
   'storage.googleapis.com',
+  // Il nome precedente di storage.googleapis.com: gli stessi bucket
+  'commondatastorage.googleapis.com',
   'firebasestorage.googleapis.com',
-  // Azure
+  // Azure: i file, e gli stessi file come sito statico
   'blob.core.windows.net',
+  'web.core.windows.net',
   'digitaloceanspaces.com',
   'backblazeb2.com',
 ]
 
-/** Amazon S3 mette la regione in mezzo al nome: `s3.amazonaws.com`, `nome.s3.eu-south-1.amazonaws.com` */
-const S3_HOST = /(?:^|\.)s3[.-](?:[a-z0-9-]+\.)*amazonaws\.com$/
+/** Amazon S3 mette la regione in mezzo al nome: `s3.amazonaws.com`, `nome.s3.eu-south-1.amazonaws.com`. In Cina finisce in `.cn` */
+const S3_HOST = /(?:^|\.)s3[.-](?:[a-z0-9-]+\.)*amazonaws\.com(?:\.cn)?$/
 
 /** `origin` è già un'origine https:// con il dominio per intero, in minuscolo */
 export function isSharedDomain(origin: string): boolean {

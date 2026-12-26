@@ -273,7 +273,7 @@ routeRules: {
 ```
 
 - **Quelle in `routeRules`** il build le controlla con le [regole della CSP del sito](COOKIE.md#aggiungere-un-servizio-di-terze-parti): niente jolly né domini su cui pubblica chiunque dove si esegue codice, e nessuna direttiva mancante. Se non vanno bene si ferma, anche con `ALLOW_EXAMPLE_DATA=true`, e dice quale route è. `yarn lint` non le vede, perché non carica `nuxt.config.ts`.
-- **Quelle impostate dal codice** (`setResponseHeader` in un gestore, o la risposta di un `proxy`) **non le controlla nessuno**: esistono solo quando la route risponde. Applica le stesse regole a mano e guarda la risposta con `yarn preview`.
+- **Quelle impostate dal codice** (`setResponseHeader` in un gestore, o la risposta di un `proxy`) **non le controlla nessuno**: esistono solo quando la route risponde. Nemmeno quelle scritte a mano in un file `public/_headers`: usa `routeRules`, che arriva allo stesso file. Applica le stesse regole a mano e guarda la risposta con `yarn preview`.
 - **Non a una pagina di Nuxt.** Se la rende il Worker vince la CSP del sito, con gli hash dei suoi script; se è prerenderizzata vince quella della route, senza gli hash, e i suoi script non partono. Per le pagine si cambia `site/security.ts`, che vale per tutte.
 
 ## Cache delle risposte del Worker

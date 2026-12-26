@@ -192,6 +192,8 @@ describe('findConfigProblems', () => {
     ...['https://nome.s3.eu-south-1.amazonaws.com', 'https://nome.s3-eu-west-1.amazonaws.com'],
     ...['https://s3.dualstack.eu-west-1.amazonaws.com'],
     ...['https://nome.s3-website-eu-west-1.amazonaws.com'],
+    ...['https://nome.s3.cn-north-1.amazonaws.com.cn', 'https://nome.z6.web.core.windows.net'],
+    ...['https://commondatastorage.googleapis.com'],
   ]
   /** Nomi che somigliano a quelli qui sopra ma hanno un solo proprietario */
   const NOT_SHARED = [
@@ -230,12 +232,14 @@ describe('findConfigProblems', () => {
 
   it('guarda default-src e child-src solo quando valgono per il codice', () => {
     const shared = 'https://unpkg.com'
+    // Scritte qui: un progetto può non averle in site/security.ts
+    const own = { 'script-src': ["'self'"], 'worker-src': ["'self'"] }
     const csp = (changes: Record<string, string[]>, ...removed: string[]) => ({
       ...config,
       security: {
         ...config.security,
         csp: Object.fromEntries(
-          Object.entries({ ...config.security.csp, ...changes }).filter(
+          Object.entries({ ...config.security.csp, ...own, ...changes }).filter(
             ([name]) => !removed.includes(name),
           ),
         ),
