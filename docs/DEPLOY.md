@@ -121,6 +121,8 @@ Al primo comando il Worker non esiste ancora: Wrangler ne crea uno vuoto con il 
 
 Alla fine controlla che ci siano tutti:
 
+**Non tutti i segreti si creano allo stesso modo.** Quelli della base che si generano (`ALTCHA_HMAC_KEY`, `LOG_HMAC_KEY`) si possono rifare in ogni momento senza danno, quindi vanno da `openssl` a Cloudflare con una pipe e non restano da nessuna parte. Un segreto del progetto **da cui dipendono dati già salvati**, per esempio una chiave che cifra ciò che sta nel database, è un'altra cosa: perderlo vuol dire perdere quei dati, e con la pipe non ne resta una copia. Va generato, **salvato prima nel password manager**, e poi incollato quando Wrangler lo chiede: [come](SEGRETI.md#un-segreto-da-cui-dipendono-dati-già-salvati). Quali segreti del progetto sono di questo tipo lo dicono i [passi del progetto](#passi-del-progetto) e la tabella dei segreti del progetto in SEGRETI.md.
+
 ```sh
 npx wrangler secret list --env production
 ```

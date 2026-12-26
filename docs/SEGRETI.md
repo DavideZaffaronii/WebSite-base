@@ -30,9 +30,11 @@ Le credenziali R2 e il token di deploy sono due cose diverse: le prime vedono so
 
 ## Inserire i segreti in produzione
 
-Serve aver eseguito `npx wrangler login` ([DEPLOY.md](DEPLOY.md)). Ne va inserito uno per ogni nome in `secrets.required`, blocco `production` di `wrangler.jsonc`. Qui sotto ci sono i comandi per quelli della base; per gli altri cambia solo il nome.
+Serve aver eseguito `npx wrangler login` ([DEPLOY.md](DEPLOY.md)). Ne va inserito uno per ogni nome in `secrets.required`, blocco `production` di `wrangler.jsonc`. Qui sotto ci sono i comandi per quelli della base. Per quelli del progetto cambia il nome, ma **prima va scelto il modo**, che dipende da cosa succede se il segreto si perde.
 
-Le chiavi generate passano direttamente dal generatore a Cloudflare, senza mai comparire sullo schermo:
+### Un segreto che si può rigenerare
+
+Le chiavi generate della base passano direttamente dal generatore a Cloudflare, senza mai comparire sullo schermo e senza che ne resti una copia. Va bene solo perché rifarle non costa nulla: chi stava compilando un form ricarica la pagina, e i log di un giorno non si collegano più a quelli del giorno prima.
 
 ```sh
 openssl rand -base64 32 | npx wrangler secret put ALTCHA_HMAC_KEY --env production
@@ -45,7 +47,26 @@ La chiave di Brevo va incollata quando il comando la chiede (al posto del valore
 npx wrangler secret put BREVO_API_KEY --env production
 ```
 
+### Un segreto da cui dipendono dati già salvati
+
+Una chiave che cifra o firma qualcosa che resta (dati cifrati in un database, sessioni o codici già emessi che devono continuare a valere) **non si crea con la pipe**: se un giorno il Worker venisse ricreato, o il segreto sovrascritto per errore, senza una copia quei dati sarebbero persi per tutti. La base non ne ha; un progetto dice quali sono nella sua tabella dei segreti e nei [passi del progetto](DEPLOY.md#passi-del-progetto).
+
+1. Genera il valore **nel password manager**, con il suo generatore (almeno 32 caratteri casuali), e salvalo lì con il nome del segreto e dell'ambiente. Così non passa dal terminale.
+2. Copialo dal password manager ed esegui il comando **senza valore**: Wrangler lo chiede, e ciò che incolli non compare sullo schermo.
+
+   ```sh
+   npx wrangler secret put <NOME_DEL_SEGRETO> --env production
+   ```
+
+3. Svuota gli appunti. Mai il valore dentro un comando (resterebbe nella cronologia della shell), in un file della repo o in chat con un agente AI.
+
+Per cambiarlo non basta inserirne uno nuovo: ciò che è stato cifrato con il vecchio non si leggerebbe più. Si segue la procedura che il progetto scrive nella colonna "come si ruota".
+
+### Dalla dashboard
+
 In alternativa si possono inserire dalla dashboard: Workers & Pages → il Worker → Settings → Variables and Secrets → Add, tipo **Secret**. Attenzione a scegliere il Worker dell'ambiente giusto (`…-preview` è un altro Worker).
+
+### Controllare
 
 Per vedere **quali** segreti ci sono, mai i valori: `npx wrangler secret list --env production`. Per l'ambiente di anteprima si ripete tutto con `--env preview`, con valori nuovi.
 
