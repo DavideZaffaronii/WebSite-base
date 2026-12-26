@@ -20,7 +20,7 @@ I file hanno lo stesso nome nelle due lingue: un test controlla che non ne manch
 - `[DA VERIFICARE: …]`: fatto da ricontrollare al momento della pubblicazione.
 - `<!-- NOTA: … -->`: istruzione per chi compila, da togliere.
 
-Nessuno di questi deve restare nel sito pubblicato.
+Nessuno di questi deve restare nel sito pubblicato. Per `[DA COMPLETARE` e `[DA VERIFICARE` lo controlla `yarn build`: li cerca in ciò che ha appena costruito, nelle pagine statiche come nel pacchetto del Worker, e se ne trova uno si ferma, lo elenca con il file in cui sta e cancella il risultato. Con `ALLOW_EXAMPLE_DATA=true`, che serve solo a provare il template, avvisa soltanto. I modelli in questa cartella non c'entrano: non vengono pubblicati. Gli altri due segnaposto non li controlla nessuno: un `{{campo}}` rimasto in una pagina dà un errore o un vuoto al posto del dato, una `NOTA` rimasta in un testo resta visibile a chi legge il codice della pagina.
 
 ## Creare una pagina
 

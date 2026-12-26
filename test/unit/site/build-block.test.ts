@@ -7,7 +7,9 @@ import {
   BASE_WORKER_NAME,
   findPublishedLeftovers,
 } from '../../../scripts/lib/template-values.ts'
+import { findPublishedPlaceholders } from '../../../modules/site/placeholders.ts'
 import { site } from '../../../site/site.ts'
+import { PLACEHOLDER_PAGES } from '../../fixtures/site-example/module.ts'
 import { EXAMPLE_TEMPLATE } from '../../fixtures/site-example/template.ts'
 
 /** Esegue il vero `nuxt build`, in cartelle separate per non toccare quelle normali. */
@@ -129,5 +131,32 @@ describe('yarn build con la CSP di una route', () => {
     )
     expect(output).toContain('site/security.ts')
     expect(existsSync('.output-blocked')).toBe(false)
+  })
+})
+
+describe('yarn build con un segnaposto dei testi legali', () => {
+  it('lo trova nel risultato, in una pagina statica e in una resa dal Worker, e avvisa', () => {
+    // Fino in fondo: i segnaposto si cercano in ciò che il build ha scritto. Senza ALLOW_EXAMPLE_DATA
+    // questa configurazione di prova si ferma prima, per i dati di esempio: che allora il build si fermi
+    // e cancelli il risultato lo prova test/unit/site/placeholders.test.ts, sulla stessa funzione
+    const result = build({ ALLOW_EXAMPLE_DATA: 'true', FIXTURE_PLACEHOLDERS: '1' })
+    const output = result.stdout + result.stderr
+    const found = existsSync('.output-blocked') ? findPublishedPlaceholders('.output-blocked') : []
+    rmSync('.nuxt-blocked', { recursive: true, force: true })
+    rmSync('.output-blocked', { recursive: true, force: true })
+
+    expect(result.status, output.slice(-2000)).toBe(0)
+    expect(output).toContain('nel sito ci sono ancora segnaposto dei testi legali')
+    expect(output).toContain('[DA COMPLETARE: statica] in ')
+    expect(output).toContain('[DA VERIFICARE: worker] in ')
+    const filesOf = (text: string) => found.find((item) => item.text === text)?.files ?? []
+    // Il file della pagina prerenderizzata, e il pacchetto del Worker che crea l'altra
+    expect(filesOf('[DA COMPLETARE: statica]')).toContain(`public${PLACEHOLDER_PAGES.static}.html`)
+    expect(
+      filesOf('[DA VERIFICARE: worker]').filter((file) => file.startsWith('server/')),
+    ).not.toEqual([])
+    expect(filesOf('[DA VERIFICARE: worker]')).not.toContain(
+      `public${PLACEHOLDER_PAGES.worker}.html`,
+    )
   })
 })

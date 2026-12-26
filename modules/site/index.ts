@@ -25,6 +25,7 @@ import {
   type RoutePage,
 } from './checks.ts'
 import { loadSiteConfig, loadTemplates } from './load.ts'
+import { enforcePublishedPlaceholders } from './placeholders.ts'
 import { publicSiteData, serverSiteData } from './site-data.ts'
 
 const list = (items: string[]) => items.map((item) => `  - ${item}`).join('\n')
@@ -134,6 +135,15 @@ export default defineNuxtModule({
     let nitro: Nitro | undefined
     nuxt.hook('nitro:init', (instance) => {
       nitro = instance
+      // A build finito: le pagine prerenderizzate e il pacchetto del Worker sono già scritti
+      instance.hooks.hook('compiled', () => {
+        if (nuxt.options.dev || nuxt.options._prepare) return
+        enforcePublishedPlaceholders({
+          outputDir: instance.options.output.dir,
+          allow: process.env.ALLOW_EXAMPLE_DATA === 'true',
+          warn: (message) => logger.warn(message),
+        })
+      })
     })
 
     nuxt.hook('build:before', async () => {

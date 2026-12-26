@@ -136,7 +136,7 @@ yarn build
 yarn cf:check
 ```
 
-`yarn build` senza variabili aggiuntive è già un controllo: si ferma se restano dati di esempio o pagine legali mancanti. `yarn cf:check` simula il deploy di ogni ambiente **senza account**: verifica configurazione, tipi e peso del Worker. Non può verificare che bucket, segreti e dominio esistano davvero.
+`yarn build` senza variabili aggiuntive è già un controllo: si ferma se restano dati di esempio, pagine legali mancanti o, nei testi che pubblica, un segnaposto `[DA COMPLETARE …]` o `[DA VERIFICARE …]` dei [template legali](legal-templates/README.md#segnaposto). `yarn cf:check` simula il deploy di ogni ambiente **senza account**: verifica configurazione, tipi e peso del Worker. Non può verificare che bucket, segreti e dominio esistano davvero.
 
 ## 8. Primo deploy
 
