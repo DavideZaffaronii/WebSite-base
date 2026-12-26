@@ -82,7 +82,7 @@ Cambiare il nome in `wrangler.jsonc` non sposta le immagini. In quest'ordine:
 1. Scegli il nome nuovo in `wrangler.jsonc` e [crea il bucket](DEPLOY.md#4-bucket-delle-immagini), con la giurisdizione UE. In `.env` servono [credenziali](IMMAGINI.md#credenziali-per-pubblicare) valide per lui.
 2. `yarn media:sync --remote`, con tutti gli originali in `media/`: lo script carica solo quelli che trova lì.
 3. [Sposta il dominio delle immagini](IMMAGINI.md#bucket-e-dominio) dal bucket vecchio al nuovo: tra i due passi il sito resta senza immagini per qualche minuto.
-4. `yarn deploy`. Il bucket vecchio si elimina solo dopo aver controllato il sito, e solo se nessun altro lo usa.
+4. Fai un commit, poi `yarn deploy`. Il bucket vecchio si elimina solo dopo aver controllato il sito, e solo se nessun altro lo usa.
 
 ### Prima di pubblicare una versione della base
 

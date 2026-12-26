@@ -31,7 +31,7 @@ Uniche eccezioni nel repository: favicon e icone del manifest in `public/`, e `t
 
 Per **sostituire** un'immagine, metti il nuovo file con lo stesso nome e ripeti dal punto 2: cambia l'hash nell'indirizzo, quindi nessuno vede la vecchia versione dalla cache. Controlla che l'`alt` sia ancora giusto.
 
-Per **toglierla**, elimina il file da `media/` e la voce da `site/media.json`, pubblica il sito, poi `yarn media:sync --remote --prune`.
+Per **toglierla**, elimina il file da `media/` e la voce da `site/media.json`, fai un commit, pubblica il sito, poi `yarn media:sync --remote --prune`.
 
 ## `MediaImage` è l'unico modo previsto
 

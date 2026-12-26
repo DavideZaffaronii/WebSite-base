@@ -411,7 +411,7 @@ Segnali: avviso di tetto raggiunto, molti messaggi inutili, molti _hard bounce_ 
 
 2. **Spegni la risposta automatica**, se è accesa: `email.autoReply: false`.
 3. **Stringi i limiti**: `contactPerIp` a 1–2 ogni 10 minuti, `altcha.levels` con i valori del secondo livello già nel primo.
-4. **Pubblica**: `yarn deploy`.
+4. **Pubblica**: fai un commit di queste modifiche, poi `yarn deploy`, che si rifiuta finché nella cartella c'è qualcosa che non è in un commit.
 5. Se il traffico continua a crescere, dashboard → **Security** → **Settings** → **Under Attack Mode**: ogni visitatore vede una pagina di controllo per qualche secondo. È l'ultima risorsa e va spenta appena possibile.
 6. **Finito l'attacco**, rimetti i valori di prima e controlla la [reputazione in Brevo](FORM-CONTATTO.md#tenere-docchio-la-reputazione).
 
