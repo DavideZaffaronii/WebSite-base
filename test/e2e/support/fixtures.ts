@@ -4,8 +4,8 @@
  */
 import { randomBytes } from 'node:crypto'
 import { test as base, expect, type Page } from '@playwright/test'
-import { isRegisteredCookie } from '../../../shared/site/cookies.ts'
 import { cookies as variantRegistry } from '../../fixtures/site-variant/cookies.ts'
+import { unregisteredCookies } from './registered-cookies.ts'
 
 export { expect }
 
@@ -65,9 +65,8 @@ const KNOWN_COOKIES = variantRegistry
  * cookie policy: vale per ogni percorso che i test del progetto provano, senza scriverlo in ognuno.
  */
 function expectRegisteredCookies(names: readonly string[]) {
-  const unknown = [...new Set(names)].filter((name) => !isRegisteredCookie(KNOWN_COOKIES, name))
   expect(
-    unknown.sort(),
+    unregisteredCookies(names, KNOWN_COOKIES),
     'cookie impostati durante il test che mancano in site/cookies.ts (docs/COOKIE.md)',
   ).toEqual([])
 }
