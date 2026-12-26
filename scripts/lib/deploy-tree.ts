@@ -13,8 +13,13 @@ const SOURCE_DIRS = [
   // Le usano i moduli in modules/. Il resto di scripts/ non entra nel sito
   'scripts/lib',
 ]
-/** Li scrive il sistema operativo appena si apre una cartella: non cambiano nulla */
+/** Li scrive il sistema operativo appena si apre una cartella: il build non li legge */
 const SYSTEM_FILES = /(?:^|\/)(?:\.DS_Store|Thumbs\.db)$/
+/**
+ * Tranne in `public/`, del progetto o di un layer: ciò che sta lì va online com'è, e un `.DS_Store`
+ * elenca a chiunque lo chieda i nomi di ciò che la cartella contiene o ha contenuto
+ */
+const PUBLISHED_AS_IS = /(?:^|\/)public\//
 
 /** Cartelle di configurazione: quella comune e quella con cui Nuxt può sostituire nuxt.config.ts */
 const CONFIG_DIRS = ['.config', 'nuxt.config']
@@ -83,7 +88,7 @@ function listed(title: string, items: readonly string[], remedy: string): string
 }
 
 const isBuildInput = (path: string) =>
-  !SYSTEM_FILES.test(path) &&
+  (!SYSTEM_FILES.test(path) || PUBLISHED_AS_IS.test(path)) &&
   // Anche la cartella stessa: così git nomina un collegamento a una cartella che sta altrove
   ([...SOURCE_DIRS, ...CONFIG_DIRS].some((dir) => path === dir || path.startsWith(`${dir}/`)) ||
     CONFIG_FILES.some((pattern) => pattern.test(path)))
@@ -227,11 +232,14 @@ function foreignLinks(rootDir: string): string[] | null {
   const within = (target: string, path: string) =>
     target === '.' || isInside(target, path.replace(/\/$/, ''))
   const uncommitted = inside.filter(
-    ([, target]) =>
+    ([link, target]) =>
       // Nessun file lì è in un commit, oppure tra quelli che ci sono ce n'è uno che git ignora
       !known.some((path) => within(target, path)) ||
       unknown.some(
-        (path) => !SYSTEM_FILES.test(path) && !isInside(DEPENDENCIES, path) && within(target, path),
+        (path) =>
+          (!SYSTEM_FILES.test(path) || PUBLISHED_AS_IS.test(`${link}/`)) &&
+          !isInside(DEPENDENCIES, path) &&
+          within(target, path),
       ),
   )
   return [...outside, ...uncommitted.map(([link]) => link)].sort()

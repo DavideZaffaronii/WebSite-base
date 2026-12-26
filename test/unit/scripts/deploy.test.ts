@@ -839,6 +839,18 @@ describe('yarn deploy pubblica solo ciò che è in un commit', () => {
       [put('server/api/debug.log'), '- server/api/debug.log'],
       [put('public/.cache/pagina.html'), '- public/.cache/pagina.html'],
       [put('app/.env.local', 'VITE_X=1'), '- app/.env.local'],
+      // Ciò che sta in `public/` va online com'è: anche il file che macOS scrive aprendo la cartella,
+      // con dentro i nomi di ciò che contiene
+      [put('public/.DS_Store'), '- public/.DS_Store'],
+      [put('public/immagini/.DS_Store'), '- public/immagini/.DS_Store'],
+      [put('layers/tema/public/.DS_Store'), '- layers/tema/public/.DS_Store'],
+      [
+        (cwd) => (
+          writeFileSync(join(cwd, '.git/info/exclude'), 'Thumbs.db\n'),
+          put('public/Thumbs.db')(cwd)
+        ),
+        '- public/Thumbs.db',
+      ],
       // Una cartella di configurazione ignorata per intero, e una cartella del codice che è un collegamento
       ...['.config/nitro.ts', 'nuxt.config/index.ts'].map(
         (file): [(cwd: string) => void, string] => [
@@ -901,6 +913,17 @@ describe('yarn deploy pubblica solo ciò che è in un commit', () => {
         },
         '- server/utils\n',
       ],
+      // Da `public/` va online anche il file che macOS scrive nella cartella a cui porta
+      [
+        (cwd) => {
+          put('comune/logo.svg')(cwd)
+          put('comune/.DS_Store')(cwd)
+          mkdirSync(join(cwd, 'public'))
+          symlinkSync('../comune', join(cwd, 'public/comune'))
+          commitAll(cwd)
+        },
+        '- public/comune\n',
+      ],
       // Un nome che per git sarebbe un modello resta un nome
       [
         (cwd) => {
@@ -935,7 +958,9 @@ describe('yarn deploy pubblica solo ciò che è in un commit', () => {
       for (const file of ['app/app.vue', 'comune/testi/it.ts', 'docs/guida.md']) put(file)(cwd)
       put('node_modules/pacchetto/stile.css')(cwd)
       writeFileSync(join(cwd, '.gitignore'), IGNORED)
-      // Una cartella e un file del progetto, che sono nello stesso commit
+      // Una cartella e un file del progetto, che sono nello stesso commit. Il file di macOS lì dentro
+      // non conta: da `app/` il build non lo copia
+      put('comune/testi/.DS_Store')(cwd)
       symlinkSync('../comune/testi', join(cwd, 'app/testi'))
       symlinkSync('./app.vue', join(cwd, 'app/copia.vue'))
       // Anche da una cartella che non entra nel sito
@@ -980,6 +1005,8 @@ describe('yarn deploy pubblica solo ciò che è in un commit', () => {
     const harmless = {
       // Li scrivono Nuxt con `yarn test`, macOS, e chi configura il proprio computer
       ...{ '.nuxtrc': 'setups.@nuxt/test-utils="4.5.0"\n', 'app/.DS_Store': 'x' },
+      // Fuori da `public/` il build non lo copia da nessuna parte
+      ...{ '.DS_Store': 'x', 'server/api/.DS_Store': 'x', 'docs/.DS_Store': 'x' },
       ...{ '.env': 'R2_ACCOUNT_ID=x\n', '.nuxt/tipi.d.ts': 'x', '.output/server/vecchio.mjs': 'x' },
       ...{ 'errori.log': 'x', '../.nuxtrc': 'telemetry.enabled=false\n' },
     }
