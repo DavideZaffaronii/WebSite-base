@@ -569,8 +569,22 @@ describe('findPublishBlockers', () => {
   const ready = {
     ...config,
     company: { ...config.company, isExample: false },
-    site: { ...config.site, mediaDomain: 'media.azienda.example' },
+    site: { ...config.site, workerName: 'mio-sito', mediaDomain: 'media.azienda.example' },
   }
+
+  it('blocca un sito vero con il nome della base o del template: prenderebbe il posto di un altro', () => {
+    const templates = [{ workerName: 'mio-template', examples: {} }]
+    for (const workerName of ['web-base', 'mio-template']) {
+      const forgotten = { ...ready, site: { ...ready.site, workerName } }
+      expect(findPublishBlockers(forgotten, [], {}, templates), workerName).toEqual([
+        expect.stringMatching(new RegExp(`site/site\\.ts → workerName: .*"${workerName}"`)),
+      ])
+      // Con i dati di esempio è la base, o il template stesso: il nome è il suo
+      const example = { ...forgotten, company: { ...ready.company, isExample: true } }
+      expect(findPublishBlockers(example, [], {}, templates), workerName).toHaveLength(1)
+    }
+    expect(findPublishBlockers(ready, [], {}, templates)).toEqual([])
+  })
 
   it('non blocca un sito completo', () => {
     expect(findPublishBlockers(ready, [], {})).toEqual([])
@@ -625,7 +639,7 @@ describe('origine delle immagini', () => {
     const ready = {
       ...config,
       company: { ...config.company, isExample: false },
-      site: { ...config.site, mediaDomain: domain },
+      site: { ...config.site, workerName: 'mio-sito', mediaDomain: domain },
     }
     expect(findPublishBlockers(ready, [], { MEDIA_LOCAL: 'true' })).toEqual([
       expect.stringContaining('MEDIA_LOCAL'),

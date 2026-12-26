@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import { BASE_WORKER_NAME } from '../../scripts/lib/template-values.ts'
 import { categoriesNeedingConsent } from '../../shared/site/cookies.ts'
 import { companySchema } from '../../shared/site/company-schema.ts'
 import { cookiesSchema } from '../../shared/site/cookies-schema.ts'
@@ -8,7 +9,7 @@ import { LOCALES } from '../../shared/site/locales.ts'
 import { missingAlt } from '../../shared/site/media.ts'
 import { mediaManifestSchema } from '../../shared/site/media-schema.ts'
 import { siteSchema, type Site } from '../../shared/site/site-schema.ts'
-import { templatesSchema } from '../../shared/site/template-schema.ts'
+import { templatesSchema, type Templates } from '../../shared/site/template-schema.ts'
 import type { SiteConfig } from './load.ts'
 import { isSharedDomain } from './shared-domains.ts'
 
@@ -271,6 +272,7 @@ export function findPublishBlockers(
   config: SiteConfig,
   missingLegalPages: string[],
   env: NodeJS.ProcessEnv = process.env,
+  templates: Templates = [],
 ): string[] {
   const blockers: string[] = []
   if (env.SITE_DIR) {
@@ -282,6 +284,17 @@ export function findPublishBlockers(
     blockers.push(
       'site/company.ts contiene ancora i dati di esempio: compilalo e imposta isExample: false',
     )
+  } else {
+    // Con quel nome wrangler.jsonc sembra quello della base o del template, e nessun suo valore è sbagliato
+    const { workerName } = config.site
+    if (
+      [BASE_WORKER_NAME, ...templates.map((template) => template.workerName)].includes(workerName)
+    ) {
+      blockers.push(
+        `site/site.ts → workerName: è ancora "${workerName}", quello da cui è nato il progetto. ` +
+          'Il deploy sostituirebbe quel Worker: scegline uno suo (docs/DEPLOY.md, passo 2)',
+      )
+    }
   }
   if (missingLegalPages.length > 0) {
     blockers.push(

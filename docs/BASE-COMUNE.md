@@ -131,7 +131,8 @@ Non c'è nulla da spostare. Alcuni controlli nuovi possono però fermarsi su ci�
 3. **Cache.** Ogni risposta del Worker senza un `Cache-Control` riceve `no-store`, non più solo le pagine e le API. Se il progetto ha una route che serve file, immagini o altro da tenere in cache, deve [dichiararlo](#cache-delle-risposte-del-worker).
 4. **Pagine di un gruppo** (`request.pages`). Le scritture su quei percorsi ricevono `405`. Un gestore del progetto che lì riceve dati fuori da `/api/` va dichiarato in `request.endpoints`: [i dettagli](ANTI-ABUSO.md#le-pagine-di-unarea). Un test del progetto che si aspetta altro va corretto.
 5. **`yarn deploy`** si ferma se nella cartella c'è qualcosa che non è in un commit, o se `.env.yarn` contiene credenziali: [cosa controlla](DEPLOY.md#8-primo-deploy). Se lo script `deploy` del progetto esegue prima altri comandi, quelli non devono creare o modificare file che git vede.
-6. **Hook al push.** Lo installa `yarn install`: da allora ogni `git push` esegue [`yarn typecheck`](#hook-git).
+6. **Nome del Worker.** Un sito completo (`isExample: false`) che in `site/site.ts` ha ancora il `workerName` della base o del template ora ferma `yarn build`. Se è già online con quel nome, cambiarlo crea un Worker nuovo: segreti e dominio vanno rimessi.
+7. **Hook al push.** Lo installa `yarn install`: da allora ogni `git push` esegue [`yarn typecheck`](#hook-git).
 
 E un passo da fare a mano, una volta per dominio: la [regola WAF contro i bot](ANTI-ABUSO.md#regola-waf-contro-i-bot-che-cercano-falle).
 

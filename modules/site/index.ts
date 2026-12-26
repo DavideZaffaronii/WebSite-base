@@ -151,7 +151,7 @@ export default defineNuxtModule({
         logger.warn(`Il build si fermerebbe, ${problem}`)
       }
       const blockers = [
-        ...findPublishBlockers(config, missingLegalPages),
+        ...findPublishBlockers(config, missingLegalPages, process.env, templates),
         ...(await findExampleLeftovers(config.site.workerName, templates)),
       ]
       if (blockers.length === 0) return

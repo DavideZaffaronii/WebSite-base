@@ -39,7 +39,7 @@ L'ordine conta: **il deploy si rifiuta di partire se mancano i segreti** (`secre
 
 - **`namespace_id`** va cambiato in ogni progetto: [come sceglierlo](#scegliere-i-namespace_id).
 - **I nomi dei bucket** vanno cambiati allo stesso modo. Se però il sito è già online con un bucket che `yarn lint` ora rifiuta, il nome nuovo non sposta le immagini: [segui quest'ordine](BASE-COMUNE.md#un-progetto-online-con-un-bucket-della-base).
-- `yarn lint` controlla che `wrangler.jsonc` e `site/` coincidano.
+- `yarn lint` controlla che `wrangler.jsonc` e `site/` coincidano. Se `workerName` è rimasto quello della base o del template, con `isExample: false` si ferma `yarn build`: il deploy sostituirebbe il Worker di un altro.
 - **HSTS, da decidere prima di pubblicare.** Dal primo deploy il sito dichiara `Strict-Transport-Security: max-age=31536000; includeSubDomains` (`site/security.ts`): il browser di chi lo visita aprirà per un anno **solo in HTTPS** il nome scritto in `domain` e ogni nome che finisce con quello. Con `www.esempio.it` sono solo i nomi sotto `www`; con `esempio.it` sono **tutti i sottodomini**, anche quelli che con il sito non c'entrano (`intranet.esempio.it`, un vecchio gestionale). Se uno di questi risponde solo in HTTP, togli `; includeSubDomains` dalla regola prima del primo deploy: dopo, un browser che l'ha ricevuta la ricorda, e la correzione arriva solo a chi torna sul sito.
 
 ### Scegliere i `namespace_id`
