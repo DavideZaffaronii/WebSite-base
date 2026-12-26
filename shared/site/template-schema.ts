@@ -9,8 +9,25 @@ const examplesSchema = z
   )
   .refine((examples) => Object.keys(examples).length > 0, 'elenca almeno un campo')
 
+/**
+ * Cosa fare con un valore rimasto, campo per campo: è la fine del messaggio che lo segnala. Un template
+ * lo scrive per i campi che conosce solo lui, es. `database_id`, con il rimando alla sua guida.
+ */
+const hintsSchema = z.record(z.string(), z.string().trim().min(1))
+
+const templateSchema = z
+  .strictObject({
+    workerName: workerNameSchema,
+    examples: examplesSchema,
+    hints: hintsSchema.optional(),
+  })
+  .refine(
+    ({ examples, hints = {} }) => Object.keys(hints).every((key) => key in examples),
+    'ogni suggerimento (hints) riguarda un campo elencato in examples',
+  )
+
 export const templatesSchema = z
-  .array(z.strictObject({ workerName: workerNameSchema, examples: examplesSchema }))
+  .array(templateSchema)
   .refine(
     (templates) => new Set(templates.map(({ workerName }) => workerName)).size === templates.length,
     'ogni template compare una volta sola',

@@ -12,17 +12,20 @@ import {
   installModule,
   useLogger,
 } from '@nuxt/kit'
+import type { Nitro } from 'nitropack/types'
 import type { Templates } from '../../shared/site/template-schema.ts'
 import {
   findConfigProblems,
   findEncodedPagePaths,
   findMissingLegalPages,
   findPublishBlockers,
+  findRouteCspProblems,
   findTemplateProblems,
   findWarnings,
   type RoutePage,
 } from './checks.ts'
 import { loadSiteConfig, loadTemplates } from './load.ts'
+import { enforcePublishedPlaceholders } from './placeholders.ts'
 import { publicSiteData, serverSiteData } from './site-data.ts'
 
 const list = (items: string[]) => items.map((item) => `  - ${item}`).join('\n')
@@ -52,13 +55,16 @@ function addModuleTypes(
 }
 
 /**
- * Valori di un template rimasti in wrangler.jsonc. `yarn lint` li segnala già, ma `yarn deploy` esegue solo il
- * build. Wrangler si carica solo se un template li dichiara, perché è pesante.
+ * Valori della base o di un template rimasti in wrangler.jsonc: il sito pubblicato condividerebbe
+ * contatori e immagini con un altro. `yarn lint` li segnala già, ma `yarn deploy` esegue solo il build.
+ * Nella base, che ha i propri e non dichiara template, non c'è nulla da confrontare: si evita di caricare
+ * Wrangler, che è pesante.
  */
-async function findTemplateLeftovers(workerName: string, templates: Templates): Promise<string[]> {
-  if (templates.length === 0) return []
+async function findExampleLeftovers(workerName: string, templates: Templates): Promise<string[]> {
+  const { BASE_WORKER_NAME, findPublishedLeftovers } =
+    await import('../../scripts/lib/template-values.ts')
+  if (workerName === BASE_WORKER_NAME && templates.length === 0) return []
   const { readWranglerConfigs } = await import('../../scripts/lib/read-wrangler.ts')
-  const { findPublishedLeftovers } = await import('../../scripts/lib/template-values.ts')
   return findPublishedLeftovers(readWranglerConfigs(), workerName, templates).map(
     (problem) => `wrangler.jsonc: ${problem}`,
   )
@@ -72,9 +78,11 @@ export default defineNuxtModule({
     const templates = await loadTemplates(nuxt.options.rootDir)
 
     const problems = [...findConfigProblems(config), ...findTemplateProblems(templates)]
-    if (problems.length > 0) {
-      throw new Error(`Configurazione del progetto non valida:\n${list(problems)}`)
+    const assertValid = (found: string[]) => {
+      if (found.length === 0) return
+      throw new Error(`Configurazione del progetto non valida:\n${list(found)}`)
     }
+    assertValid(problems)
 
     // In sviluppo una modifica in site/ riavvia il server da zero, così i dati vengono riletti
     nuxt.options.watch.push(config.dir)
@@ -113,11 +121,28 @@ export default defineNuxtModule({
 
     let missingLegalPages: string[] = []
     let encodedPagePaths: string[] = []
+    let resolvedPages: RoutePage[] = []
     // Registrato per ultimo: le pagine hanno già i percorsi tradotti da @nuxtjs/i18n
     nuxt.hook('modules:done', () => {
       nuxt.hook('pages:resolved', (pages) => {
-        missingLegalPages = findMissingLegalPages(config.site, pages as RoutePage[])
-        encodedPagePaths = findEncodedPagePaths(pages as RoutePage[])
+        resolvedPages = pages as RoutePage[]
+        missingLegalPages = findMissingLegalPages(config.site, resolvedPages)
+        encodedPagePaths = findEncodedPagePaths(resolvedPages)
+      })
+    })
+
+    // Lette da Nitro e non da `nuxt.options`: qui ci sono anche le regole dei moduli e delle pagine
+    let nitro: Nitro | undefined
+    nuxt.hook('nitro:init', (instance) => {
+      nitro = instance
+      // A build finito: le pagine prerenderizzate e il pacchetto del Worker sono già scritti
+      instance.hooks.hook('compiled', () => {
+        if (nuxt.options.dev || nuxt.options._prepare) return
+        enforcePublishedPlaceholders({
+          outputDir: instance.options.output.dir,
+          allow: process.env.ALLOW_EXAMPLE_DATA === 'true',
+          warn: (message) => logger.warn(message),
+        })
       })
     })
 
@@ -125,6 +150,7 @@ export default defineNuxtModule({
       // `nuxt prepare` e Vitest non pubblicano nulla. `options.test` da solo non basta: vale anche con
       // TEST=1 o NODE_ENV=test nell'ambiente, e un build vero salterebbe il controllo
       if (nuxt.options._prepare || (nuxt.options.test && process.env.VITEST)) return
+      assertValid(findRouteCspProblems(nitro?.options.routeRules ?? {}, resolvedPages))
       // Non è una mancanza del template: ALLOW_EXAMPLE_DATA non lo fa passare
       if (encodedPagePaths.length > 0) {
         const problem =
@@ -137,8 +163,8 @@ export default defineNuxtModule({
         logger.warn(`Il build si fermerebbe, ${problem}`)
       }
       const blockers = [
-        ...findPublishBlockers(config, missingLegalPages),
-        ...(await findTemplateLeftovers(config.site.workerName, templates)),
+        ...findPublishBlockers(config, missingLegalPages, process.env, templates),
+        ...(await findExampleLeftovers(config.site.workerName, templates)),
       ]
       if (blockers.length === 0) return
       if (nuxt.options.dev || process.env.ALLOW_EXAMPLE_DATA === 'true') {

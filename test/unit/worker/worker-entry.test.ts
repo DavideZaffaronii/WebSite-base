@@ -394,14 +394,47 @@ describe('raffiche sulle letture di un gruppo di pagine (request.pages)', () => 
     expect(counter.limit).not.toHaveBeenCalled()
   })
 
-  it('le scritture verso una pagina restano sul contatore delle scritture', async () => {
-    const counter = burstLimiter(false)
+  it('una pagina non accetta scritture: Nuxt la renderebbe lo stesso, fuori dal conto', async () => {
+    const counter = burstLimiter()
     const env = createEnv({ PROVA_PAGINE: counter })
-    expect((await call(env, { path: '/it/prova-area' })).status).toBe(200)
+    const forms = ['/it/prova-area', '/en/prova-area/dettaglio', '//it/prova%2Darea/']
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+      for (const path of forms) {
+        const response = await call(env, { method, path })
+        expect(await errorOf(response), `${method} ${path}`).toEqual([405, { error: 'invalid' }])
+        expect(response.headers.get('Allow')).toBe('GET, HEAD')
+        expect(response.headers.get('Cache-Control')).toBe('no-store')
+        expect(response.headers.get('Content-Security-Policy')).toContain("default-src 'self'")
+      }
+    }
+    expect(forwarded).toEqual([])
     expect(counter.limit).not.toHaveBeenCalled()
-    expect(env.BURST_LIMITER.limit).toHaveBeenCalledExactlyOnceWith({
-      key: `${IP}|${UNDECLARED_ENDPOINT}`,
-    })
+    expect(env.BURST_LIMITER.limit).not.toHaveBeenCalled()
+    expect(new Set(logs().map(({ reason, purpose }) => `${reason} ${purpose}`))).toEqual(
+      new Set(['request:method pages:prova']),
+    )
+  })
+
+  it('lì sotto le API e gli endpoint dichiarati ricevono ancora scritture, come ogni altro percorso', async () => {
+    pages.prova = { paths: ['/prova-area/**', '/api/prova-area/**'], readBurst }
+    const PATTERN = '/prova-area/invio'
+    endpoints[PATTERN] = limits.request.defaults
+    const env = createEnv()
+    const sent = [PATTERN, `${PATTERN}/`, '/api/prova-area/1', '/it/prova-area', '/it/altro']
+    try {
+      for (const path of sent) expect((await call(env, { path })).status, path).toBe(200)
+      // Forme che il router non porta a quel gestore: le renderebbe una pagina
+      for (const path of ['/prova-area//invio', '/prova-area/%2Finvio', `/${PATTERN}`]) {
+        expect((await call(env, { path })).status, path).toBe(405)
+      }
+    } finally {
+      Reflect.deleteProperty(endpoints, PATTERN)
+    }
+    expect(env.BURST_LIMITER.limit.mock.calls.map(([{ key }]) => key)).toEqual(
+      [PATTERN, PATTERN, ...Array.from({ length: 3 }, () => UNDECLARED_ENDPOINT)].map(
+        (name) => `${IP}|${name}`,
+      ),
+    )
   })
 
   it('senza un contatore che risponde, o senza IP, la pagina non si apre', async () => {
@@ -440,14 +473,32 @@ describe('ogni risposta', () => {
   })
 
   it('la risposta di un’API non si conserva, comunque sia scritto il suo indirizzo', async () => {
-    // Il gestore di prova non dichiara nulla: `/api/%2F` per il router è `/api/:nome`
+    // Un redirect con una cache dichiarata: fuori dalle API resta com'è, quindi il valore dice se
+    // l'indirizzo è stato riconosciuto. `/api/%2F` per il router è `/api/:nome`
+    const declared = 'public, max-age=60'
+    const moved = async (path: string) => {
+      vi.spyOn(nitro, 'fetch').mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: { Location: '/it', 'Cache-Control': declared },
+        }),
+      )
+      const response = await call(createEnv(), { method: 'GET', path })
+      expect(response.status, path).toBe(302)
+      return response.headers.get('Cache-Control')
+    }
     for (const path of ['/api/prova', '/api/%2F', '/api/%2f%2F', '/api//', '//api/prova']) {
+      expect(await moved(path), path).toBe('no-store')
+    }
+    expect(await moved('/altro')).toBe(declared)
+  })
+
+  it('ciò che non dichiara una cache non si conserva, anche fuori dalle API', async () => {
+    // Il gestore di prova risponde con un JSON e non dichiara nulla
+    for (const path of ['/api/prova', '/altro']) {
       const response = await call(createEnv(), { method: 'GET', path })
       expect(response.headers.get('Cache-Control'), path).toBe('no-store')
     }
-    expect(
-      (await call(createEnv(), { method: 'GET', path: '/altro' })).headers.has('Cache-Control'),
-    ).toBe(false)
   })
 
   it('una sitemap che non esiste è un 404, senza passare da Nuxt', async () => {

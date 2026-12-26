@@ -51,6 +51,34 @@ function resolveOverlaps(everywhere: Rule, rules: Rule[]): Rule[] {
   })
 }
 
+const listWeight = (sources: readonly string[]) =>
+  // Ogni voce è preceduta da uno spazio
+  `${sources.length}, ${sources.reduce((total, { length }) => total + length + 1, 0)} caratteri`
+
+/**
+ * Cosa fare con una riga troppo lunga. Una CSP cresce per due motivi che si risolvono in posti diversi:
+ * i domini, scelti dal progetto, e gli hash degli script inline, che il build raccoglie da tutte le
+ * pagine statiche e che nessuno ha scritto a mano.
+ */
+function shorteningAdvice(line: string): string {
+  const [name, value] = [line.split(':', 1)[0]!.trim(), line.slice(line.indexOf(':') + 1)]
+  if (name.toLowerCase() !== 'content-security-policy') return 'Accorcia quel valore.'
+  const sources = value.split(/[\s;]+/)
+  const hashes = sources.filter((source) => /^'sha(?:256|384|512)-/.test(source))
+  const domains = sources.filter((source) => /^[^'].*\./.test(source))
+  const heavier =
+    hashes.join(' ').length > domains.join(' ').length
+      ? 'Pesano di più gli hash: ce n’è uno per ogni script inline diverso nelle pagine statiche. Se una ' +
+        'pagina ne ha uno suo (useHead(), un modulo, un plugin), rendilo uguale in tutte oppure ' +
+        'spostalo in un file.'
+      : 'Pesano di più i domini: togli quelli che non servono da site/security.ts e dai servizi di ' +
+        'site/site.ts. In connect-src e img-src molti sottodomini si scrivono una volta sola: `https://*.dominio`.'
+  return (
+    `La CSP contiene:\n- domini: ${listWeight(domains)};\n` +
+    `- hash di script inline: ${listWeight(hashes)}.\n${heavier}`
+  )
+}
+
 /**
  * Aggiunge le intestazioni di sicurezza al `_headers` scritto da Nitro (cache di `/_nuxt/*` e
  * `routeRules` del progetto), senza sostituirlo.
@@ -77,7 +105,7 @@ export function mergeHeadersFile(
   if (tooLong) {
     throw new Error(
       `_headers: riga di ${tooLong.length} caratteri, il massimo di Cloudflare è ` +
-        `${MAX_LINE_LENGTH} (${tooLong.trim().slice(0, 40)}…). Riduci i domini della CSP.`,
+        `${MAX_LINE_LENGTH} (${tooLong.trim().slice(0, 40)}…). ${shorteningAdvice(tooLong)}`,
     )
   }
   const ruleCount = lines.filter((line) => /^\S/.test(line) && !line.startsWith('#')).length

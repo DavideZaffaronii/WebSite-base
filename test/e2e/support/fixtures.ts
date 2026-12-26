@@ -1,6 +1,11 @@
-/** Estensioni comuni ai test e2e: IP diverso per ogni test e controllo automatico delle pagine. */
+/**
+ * Estensioni comuni ai test e2e: IP diverso per ogni test, controllo automatico delle pagine e dei
+ * cookie.
+ */
 import { randomBytes } from 'node:crypto'
 import { test as base, expect, type Page } from '@playwright/test'
+import { cookies as variantRegistry } from '../../fixtures/site-variant/cookies.ts'
+import { unregisteredCookies } from './registered-cookies.ts'
 
 export { expect }
 
@@ -49,7 +54,37 @@ async function watchPage(page: Page, origin: string, problems: string[]) {
   })
 }
 
+/**
+ * Il registro del progetto più il cookie di prova della configurazione alternativa, che lo estende: un
+ * cookie non dice da quale dei Worker di prova arriva, e la porta non conta.
+ */
+const KNOWN_COOKIES = variantRegistry
+
+/**
+ * Ogni cookie rimasto alla fine di un test deve essere nel registro, da cui nascono il banner e la
+ * cookie policy: vale per ogni percorso che i test del progetto provano, senza scriverlo in ognuno.
+ */
+function expectRegisteredCookies(names: readonly string[]) {
+  expect(
+    unregisteredCookies(names, KNOWN_COOKIES),
+    'cookie impostati durante il test che mancano in site/cookies.ts (docs/COOKIE.md)',
+  ).toEqual([])
+}
+
 export const test = base.extend<Fixtures>({
+  // Il browser: i cookie scritti dal server e quelli scritti dagli script
+  context: async ({ context }, use) => {
+    await use(context)
+    // Un test può averlo già chiuso
+    const cookies = await context.cookies().catch(() => [])
+    expectRegisteredCookies(cookies.map(({ name }) => name))
+  },
+  // Le richieste senza browser: i `Set-Cookie` di ogni risposta ricevuta
+  request: async ({ request }, use) => {
+    await use(request)
+    const { cookies } = await request.storageState().catch(() => ({ cookies: [] }))
+    expectRegisteredCookies(cookies.map(({ name }) => name))
+  },
   // eslint-disable-next-line no-empty-pattern
   clientIp: async ({}, use) => use(randomIp()),
   clockOffsetMs: [0, { option: true }],

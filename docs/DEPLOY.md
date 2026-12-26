@@ -21,6 +21,8 @@ L'ordine conta: **il deploy si rifiuta di partire se mancano i segreti** (`secre
 9. [Invio di prova](#9-invio-di-prova)
 10. [Impostazioni del dominio](#10-impostazioni-del-dominio)
 
+**Questo elenco è quello della base.** Un progetto con un database, altri bucket o attività pianificate ha passi in più, che si agganciano a quelli qui sopra: sono in [Passi del progetto](#passi-del-progetto), in fondo, e ognuno dice quando va fatto. **Leggili ora, prima di cominciare**: chi segue solo i passi 1–10 pubblica, per esempio, senza aver applicato le migrazioni del database. I due punti in cui si saltano più facilmente sono richiamati al [passo 4](#4-bucket-delle-immagini) e al [passo 8](#8-primo-deploy).
+
 ## 1. Account e dominio
 
 1. Crea un account su [dash.cloudflare.com](https://dash.cloudflare.com/sign-up) (gratuito) e attiva la verifica in due passaggi: My Profile → Authentication. Se hai già un account con altri progetti, decidi se usare quello: i limiti del piano gratuito valgono **per account**, non per sito.
@@ -39,7 +41,7 @@ L'ordine conta: **il deploy si rifiuta di partire se mancano i segreti** (`secre
 
 - **`namespace_id`** va cambiato in ogni progetto: [come sceglierlo](#scegliere-i-namespace_id).
 - **I nomi dei bucket** vanno cambiati allo stesso modo. Se però il sito è già online con un bucket che `yarn lint` ora rifiuta, il nome nuovo non sposta le immagini: [segui quest'ordine](BASE-COMUNE.md#un-progetto-online-con-un-bucket-della-base).
-- `yarn lint` controlla che `wrangler.jsonc` e `site/` coincidano.
+- `yarn lint` controlla che `wrangler.jsonc` e `site/` coincidano. Se `workerName` è rimasto quello della base o del template, con `isExample: false` si ferma `yarn build`: il deploy sostituirebbe il Worker di un altro.
 - **HSTS, da decidere prima di pubblicare.** Dal primo deploy il sito dichiara `Strict-Transport-Security: max-age=31536000; includeSubDomains` (`site/security.ts`): il browser di chi lo visita aprirà per un anno **solo in HTTPS** il nome scritto in `domain` e ogni nome che finisce con quello. Con `www.esempio.it` sono solo i nomi sotto `www`; con `esempio.it` sono **tutti i sottodomini**, anche quelli che con il sito non c'entrano (`intranet.esempio.it`, un vecchio gestionale). Se uno di questi risponde solo in HTTP, togli `; includeSubDomains` dalla regola prima del primo deploy: dopo, un browser che l'ha ricevuta la ricorda, e la correzione arriva solo a chi torna sul sito.
 
 ### Scegliere i `namespace_id`
@@ -67,7 +69,7 @@ Prima del primo deploy sostituisci tutti i numeri che trovi nel file, perché ch
    npx wrangler versions view <version_id> --name <worker> --json
    ```
 
-`yarn lint` rifiuta i numeri ripetuti in blocchi diversi dello stesso progetto e, se `workerName` non è più quello della base, i numeri, i bucket e i nomi dei Worker della base in produzione e in anteprima. In produzione e in anteprima il numero va scritto **con sole cifre e senza zeri iniziali**: `yarn lint` rifiuta ogni altra scrittura (`"01001"`, `"1e3"`, `"0x3E9"`, spazi, segni), perché Wrangler la passa com'è e come la legga Cloudflare non è documentato. Nei confronti lo stesso numero con zeri davanti, spazi, un `+` o `.0` conta comunque come quello. Il controllo comprende anche numeri, bucket e altri nomi del template da cui è nato il progetto, se il template [li ha dichiarati](BASE-COMUNE.md#un-template-e-i-progetti-che-ne-nascono): questi fermano anche `yarn build`. Nessun controllo può sapere quali usano gli altri progetti. Cambiare un numero dopo il deploy è sicuro: quel contatore riparte da zero.
+`yarn lint` rifiuta i numeri ripetuti in blocchi diversi dello stesso progetto e, se `workerName` non è più quello della base, i numeri, i bucket e i nomi dei Worker della base in produzione e in anteprima. Questi ultimi li rifiuta anche `yarn build`, quindi `yarn deploy`. In produzione e in anteprima il numero va scritto **con sole cifre e senza zeri iniziali**: `yarn lint` rifiuta ogni altra scrittura (`"01001"`, `"1e3"`, `"0x3E9"`, spazi, segni), perché Wrangler la passa com'è e come la legga Cloudflare non è documentato. Nei confronti lo stesso numero con zeri davanti, spazi, un `+` o `.0` conta comunque come quello. Il controllo comprende anche numeri, bucket e altri nomi del template da cui è nato il progetto, se il template [li ha dichiarati](BASE-COMUNE.md#un-template-e-i-progetti-che-ne-nascono): questi fermano anche `yarn build`. Nessun controllo può sapere quali usano gli altri progetti. Cambiare un numero dopo il deploy è sicuro: quel contatore riparte da zero.
 
 Dopo aver sostituito i numeri esegui `yarn format`: con un numero più lungo la riga può dover andare a capo, e altrimenti `yarn lint` si ferma sulla formattazione di `wrangler.jsonc`.
 
@@ -98,6 +100,8 @@ Ogni bucket elencato in `r2_buckets`, blocco `production` di `wrangler.jsonc`, v
 npx wrangler r2 bucket create <nome-bucket> --jurisdiction eu
 ```
 
+Se Wrangler, creato il bucket, propone di aggiungerlo a `wrangler.jsonc` (_Would you like Wrangler to add it on your behalf?_), **rispondi di no**: il bucket nel file c'è già, e lui lo scriverebbe una seconda volta, nel blocco sbagliato. Vale per ogni comando che crea una risorsa.
+
 Se il progetto ha altri bucket, ripeti il comando per ognuno, con la giurisdizione scritta accanto al nome (nessuna opzione se non c'è). Database, code e ogni altra risorsa del progetto si creano ora: [Passi del progetto](#passi-del-progetto).
 
 Solo per il bucket delle immagini servono poi il dominio pubblico e le credenziali per pubblicare: [IMMAGINI.md](IMMAGINI.md#preparare-la-produzione).
@@ -116,6 +120,8 @@ Va fatto **prima** del deploy a ogni aggiunta: il sito cerca subito le immagini 
 ## 6. Segreti di produzione
 
 Vanno inseriti **tutti quelli elencati in `secrets.required`**, blocco `production` di `wrangler.jsonc`: nella base `ALTCHA_HMAC_KEY`, `LOG_HMAC_KEY` e `BREVO_API_KEY`, più quelli del progetto. I comandi, da eseguire nella cartella del progetto, sono in [SEGRETI.md](SEGRETI.md#inserire-i-segreti-in-produzione). Per `BREVO_API_KEY` serve prima [configurare Brevo](FORM-CONTATTO.md#configurare-brevo).
+
+**Non tutti i segreti si creano allo stesso modo.** Quelli della base che si generano (`ALTCHA_HMAC_KEY`, `LOG_HMAC_KEY`) si possono rifare in ogni momento senza danno, quindi vanno da `openssl` a Cloudflare con una pipe e non restano da nessuna parte. Un segreto del progetto **da cui dipendono dati già salvati**, per esempio una chiave che cifra ciò che sta nel database, è un'altra cosa: perderlo vuol dire perdere quei dati, e con la pipe non ne resta una copia. Va generato, **salvato prima nel password manager**, e poi incollato quando Wrangler lo chiede: [come](SEGRETI.md#un-segreto-da-cui-dipendono-dati-già-salvati). Quali segreti del progetto sono di questo tipo lo dicono i [passi del progetto](#passi-del-progetto) e la tabella dei segreti del progetto in SEGRETI.md.
 
 Al primo comando il Worker non esiste ancora: Wrangler ne crea uno vuoto con il nome giusto e ci mette il segreto. Con la pipe (`openssl … | …`) lo fa senza chiedere conferma.
 
@@ -136,9 +142,13 @@ yarn build
 yarn cf:check
 ```
 
-`yarn build` senza variabili aggiuntive è già un controllo: si ferma se restano dati di esempio o pagine legali mancanti. `yarn cf:check` simula il deploy di ogni ambiente **senza account**: verifica configurazione, tipi e peso del Worker. Non può verificare che bucket, segreti e dominio esistano davvero.
+Alla fine del build Nuxt stampa due suggerimenti in inglese, `You can preview this build using …` e `You can deploy this build using …`, ognuno con un comando: **ignorali**. Per provare in locale c'è `yarn preview`. Il comando proposto per pubblicare chiama Wrangler senza indicare l'ambiente, e pubblicherebbe la configurazione locale: si pubblica solo con `yarn deploy`, al [passo 8](#8-primo-deploy).
+
+`yarn build` senza variabili aggiuntive è già un controllo: si ferma se restano dati di esempio, pagine legali mancanti o, nei testi che pubblica, un segnaposto `[DA COMPLETARE …]` o `[DA VERIFICARE …]` dei [template legali](legal-templates/README.md#segnaposto). `yarn cf:check` simula il deploy di ogni ambiente **senza account**: verifica configurazione, tipi e peso del Worker. Non può verificare che bucket, segreti e dominio esistano davvero.
 
 ## 8. Primo deploy
+
+**Prima**, se il progetto ne ha: i [passi del progetto](#passi-del-progetto) che vanno fatti prima di pubblicare, per esempio le migrazioni di un database. Nella base non ce ne sono.
 
 ```sh
 yarn deploy
@@ -156,7 +166,19 @@ I file controllati sono quelli che leggono il build e Wrangler: `.env`, `.env.lo
 
 Restano ammesse le variabili che scelgono l'account: `CLOUDFLARE_ACCOUNT_ID`, che vince su un eventuale `account_id` in `wrangler.jsonc`, `CLOUDFLARE_AUTH_PROFILE` e le credenziali. Con l'account sbagliato non va online nulla: lì il Worker non esiste e non ha i segreti elencati in `secrets.required`, quindi Wrangler si ferma prima di crearlo. `CLOUDFLARE_ENV` non ha effetto, perché `yarn deploy` indica sempre l'ambiente.
 
-Poi cancella `.output/`, così può andare online solo ciò che ha appena costruito. Per questo si pubblica **sempre con `yarn deploy`**, mai chiamando Wrangler a mano dopo un build fatto in altro modo.
+**Si pubblica solo ciò che è in un commit.** Altrimenti andrebbe online un sito che nessuno può rifare, e tornando a quel commit se ne avrebbe un altro. `yarn deploy` si ferma, prima di costruire, se la cartella non è un repository git o se trova:
+
+- modifiche non ancora in un commit, anche in file che non riguardano il sito, o file che git non conosce;
+- file di cui git non guarda più le modifiche (`git update-index --assume-unchanged` o `--skip-worktree`);
+- file ignorati da git che il build legge: qualunque file dentro `app/`, `i18n/`, `layers/`, `modules/`, `public/`, `server/`, `shared/`, `site/` e `scripts/lib/`, e nella cartella principale le configurazioni che Nuxt, Nitro, Vite, PostCSS e Wrangler cercano da soli (`.nuxtignore`, `.nitrorc`, `nitro.config.…`, `.config/`, `wrangler.json`…). I `.DS_Store` che macOS scrive aprendo una cartella non contano, tranne dentro `public/`: da lì andrebbero online come ogni altro file, con i nomi di ciò che la cartella contiene;
+- collegamenti (symlink) che sono in un commit, in qualunque punto del progetto (anche al posto di `wrangler.jsonc` o di `package.json`), ma portano a file che non lo sono: fuori dal progetto, o ignorati da git. Git registra solo dove porta un collegamento, e il build legge ciò che trova lì. Non guarda i collegamenti che incontra seguendone uno;
+- impostazioni in un `.nuxtrc`, che Nuxt somma a `nuxt.config.ts`: quello del progetto, quello di una cartella che lo contiene (da un worktree, Nuxt legge quello del repository) e quello personale, in `~/.nuxtrc` o `~/.config/.nuxtrc`. Le righe `setups.…` le scrive Nuxt da sé durante `yarn test` e non danno fastidio; nemmeno le preferenze `telemetry`, `updateCheck` e `tools`.
+
+Il messaggio elenca i file e dice come rimediare. Di un submodule guarda le modifiche e i file nuovi, non quelli ignorati. Non controlla `node_modules/`: se hai modificato a mano una dipendenza, prima cancella quella cartella ed esegui `yarn install --immutable`.
+
+**Le credenziali non arrivano al build.** Durante `yarn build` gira il codice di ogni dipendenza, che potrebbe leggere il token con cui si pubblica. `yarn deploy` toglie quindi dal suo ambiente tutte le variabili `CLOUDFLARE_…`, `CF_…`, `WRANGLER_…` e `R2_…`: le riceve solo Wrangler. Se sono scritte in `.env`, `nuxt build` le trova vuote. In `.env.yarn` invece fermano la pubblicazione, perché Yarn le passerebbe comunque al build: tienile nella shell o in `.env.local`. Se a Yarn è stato detto di leggere altri file (`injectEnvironmentFiles` in un `.yarnrc.yml`, o la variabile `YARN_INJECT_ENVIRONMENT_FILES`), durante `yarn deploy` il build ne riceve comunque solo `.env.yarn`. È una difesa contro chi cerca le credenziali fra le variabili, non un isolamento: il build può leggere i file della cartella e quelli della tua utenza, compreso l'accesso salvato da `wrangler login`.
+
+Poi cancella `.output/`, così può andare online solo ciò che ha appena costruito. Per questo si pubblica **sempre con `yarn deploy`**, mai chiamando Wrangler a mano dopo un build fatto in altro modo. Durante `yarn deploy` il build stampa lo stesso `You can deploy this build using …` di sempre: ignora quel suggerimento, il comando giusto lo esegue lo script subito dopo.
 
 Il divieto riguarda il Worker del sito. Un progetto può tenere in `scripts/` un altro Worker, per esempio uno strumento di prova, e pubblicarlo con `wrangler deploy --config scripts/<strumento>/wrangler.jsonc`: i test lo accettano se la configurazione ha un altro `name` e non pubblica nulla di `.output/`, e se il comando non aggiunge altro che cambi cosa o dove si pubblica: un file, `--assets`, `--name`, `--cwd`, la variabile `WRANGLER_CI_OVERRIDE_NAME`.
 
@@ -188,12 +210,12 @@ La prova consuma i limiti veri: tre invii accettati sono il massimo della giorna
 
 Se il form risponde "servizio non disponibile" (`503`), il motivo è nei log:
 
-| Nel log                                   | Causa                                                                                                                                             | Rimedio                                                                                                                                                                                                             |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `quota_store_error`                       | L'archivio dei contatori non risponde. Al primo deploy il sospetto è la **giurisdizione UE** dei Durable Object, che in locale non si può provare | In `site/limits.ts`, blocco `quotaStore`: `jurisdiction: null` e `locationHint: 'weur'`, poi `yarn deploy`. I contatori stanno di norma in Europa occidentale ma **senza garanzia**: aggiorna l'informativa privacy |
-| `config_error`                            | Manca o non è valida la variabile indicata in `detail`. Con molte variabili insieme le righe sono più d'una                                       | [SEGRETI.md](SEGRETI.md)                                                                                                                                                                                            |
-| `email_error` con `http_401` o `http_403` | Chiave di Brevo sbagliata, permessi insufficienti o blocco degli IP sconosciuti                                                                   | [Configurare Brevo](FORM-CONTATTO.md#configurare-brevo)                                                                                                                                                             |
-| `email_error` con `http_400`              | Di solito il mittente non è verificato                                                                                                            | Dominio e mittente in Brevo devono coincidere con `email.sender` in `site/site.ts`                                                                                                                                  |
+| Nel log                                   | Causa                                                                                                                                             | Rimedio                                                                                                                                                                                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `quota_store_error`                       | L'archivio dei contatori non risponde. Al primo deploy il sospetto è la **giurisdizione UE** dei Durable Object, che in locale non si può provare | In `site/limits.ts`, blocco `quotaStore`: `jurisdiction: null` e `locationHint: 'weur'`, un commit, poi `yarn deploy`. I contatori stanno di norma in Europa occidentale ma **senza garanzia**: aggiorna l'informativa privacy |
+| `config_error`                            | Manca o non è valida la variabile indicata in `detail`. Con molte variabili insieme le righe sono più d'una                                       | [SEGRETI.md](SEGRETI.md)                                                                                                                                                                                                       |
+| `email_error` con `http_401` o `http_403` | Chiave di Brevo sbagliata, permessi insufficienti o blocco degli IP sconosciuti                                                                   | [Configurare Brevo](FORM-CONTATTO.md#configurare-brevo)                                                                                                                                                                        |
+| `email_error` con `http_400`              | Di solito il mittente non è verificato                                                                                                            | Dominio e mittente in Brevo devono coincidere con `email.sender` in `site/site.ts`                                                                                                                                             |
 
 In tutti questi casi il form **fallisce in modo sicuro**: nessun messaggio risulta inviato per errore e chi scrive vede email e telefono.
 
@@ -212,8 +234,9 @@ Alcune funzioni di Cloudflare modificano le pagine o aggiungono script. Vanno sp
 Poi:
 
 1. **Dominio senza `www`.** Rules → Create rule → Redirect Rule, modello "Redirect from root to WWW". Se il dominio principale non ha già un record DNS, aggiungine uno con proxy attivo: tipo `AAAA`, nome `@`, valore `100::`.
-2. **Regola di rate limiting**: [ANTI-ABUSO.md](ANTI-ABUSO.md#regola-waf).
-3. Verifica le intestazioni su [securityheaders.com](https://securityheaders.com) e che la console del browser non riporti errori.
+2. **Regola contro i bot che cercano falle** (`.php`, `/wp-`, `.env`…), perché non consumino la quota del Worker: [ANTI-ABUSO.md](ANTI-ABUSO.md#regola-waf-contro-i-bot-che-cercano-falle).
+3. **Regola di rate limiting**: [ANTI-ABUSO.md](ANTI-ABUSO.md#regola-waf).
+4. Verifica le intestazioni su [securityheaders.com](https://securityheaders.com) e che la console del browser non riporti errori.
 
 ## Deploy successivi
 
@@ -223,7 +246,7 @@ Se ci sono immagini nuove, prima quelle:
 yarn media:sync --remote
 ```
 
-Poi il sito:
+Poi i [passi del progetto](#passi-del-progetto) che si ripetono a ogni deploy, se ce ne sono (per esempio le migrazioni nuove). Infine il sito:
 
 ```sh
 yarn deploy
@@ -262,7 +285,8 @@ Il template **non** pubblica nulla da solo. Per attivarlo:
        runs-on: ubuntu-24.04
        steps:
          # checkout, Node, Corepack, yarn install --immutable: come in ci.yml
-         # Un passo solo: `yarn deploy` si rifiuta se trova ALLOW_EXAMPLE_DATA o altre variabili che cambiano il build
+         # Un passo solo: `yarn deploy` si rifiuta se trova ALLOW_EXAMPLE_DATA o altre variabili che cambiano il
+         # build, o file che non sono in un commit. Nessun passo prima deve quindi crearne o modificarne
          - run: yarn deploy
            env:
              CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -294,6 +318,7 @@ Valori letti sulla documentazione Cloudflare a dicembre 2026. Quelli giornalieri
 | Image Transformations       | 5.000 trasformazioni uniche al mese (spente nella base)                 | Le nuove dimensioni non vengono generate                               |
 | Log dei Worker              | 7 giorni al massimo, 500 MB al giorno                                   | I log in più si perdono                                                |
 | Regole WAF di rate limiting | 1                                                                       | —                                                                      |
+| Regole WAF personalizzate   | 5 per dominio, senza espressioni regolari                               | —                                                                      |
 
 - **Rate Limiting binding**: la documentazione non dichiara né un costo né la disponibilità sul piano gratuito. Se il deploy lo rifiutasse, segnalalo prima di toglierlo: è il primo filtro contro le raffiche.
 - **Consumo del form di contatto**: ogni apertura del form usa 1 richiesta al Worker e 2 al Durable Object; ogni invio 1 richiesta e di norma 4 al Durable Object, 6 con la risposta automatica (dettagli in [ANTI-ABUSO.md](ANTI-ABUSO.md#quanto-costa-un-invio)).

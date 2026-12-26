@@ -4,6 +4,7 @@ import {
   findEncodedPagePaths,
   findMissingLegalPages,
   findPublishBlockers,
+  findRouteCspProblems,
   findWarnings,
 } from '../../../modules/site/checks.ts'
 import { resolveSiteDir } from '../../../modules/site/load.ts'
@@ -13,6 +14,153 @@ import { BASE_LOG_EVENTS } from '../../../shared/site/log-events-schema.ts'
 import { exampleConfig as config } from '../../helpers/site-config.ts'
 
 const legalPaths = Object.values(config.site.legalPages).flatMap(({ it, en }) => [it, en])
+
+describe('findRouteCspProblems', () => {
+  const problemsOf = (value: string, header = 'content-security-policy') =>
+    findRouteCspProblems({ '/embed/**': { headers: { [header]: value } } })
+  const WHERE = 'routeRules "/embed/**" → Content-Security-Policy'
+  const missing = (name: string) =>
+    `${WHERE} → ${name}: manca, e senza è ammesso tutto (la CSP di una route sostituisce per intero ` +
+    'quella del sito)'
+
+  it('ammette quelle strette, comprese quelle consigliate nelle guide', () => {
+    for (const csp of [
+      "default-src 'none'; sandbox",
+      "default-src 'none'",
+      'sandbox',
+      'sandbox allow-forms; frame-ancestors https://partner.example',
+      "default-src 'self'; base-uri 'self'; frame-ancestors https://partner.example;",
+      "  Default-Src 'self' ;; script-src 'self' https://cdn.example.com ; base-uri 'none'",
+      "default-src 'self'; style-src-attr 'unsafe-inline'; img-src * data:; base-uri 'self'; upgrade-insecure-requests",
+    ]) {
+      expect(problemsOf(csp), csp).toEqual([])
+    }
+    expect(findRouteCspProblems({})).toEqual([])
+    expect(findRouteCspProblems({ '/it/a': {}, '/it/b': { headers: { 'x-a': '*' } } })).toEqual([])
+  })
+
+  it('applica le regole della CSP del sito, e dice quale route è', () => {
+    const base = "default-src 'self'; base-uri 'self'"
+    expect(problemsOf(`${base}; script-src https://*.example.com`)).toEqual([
+      `${WHERE} → script-src: https://*.example.com non è ammesso: qui serve ogni dominio per ` +
+        'intero, es. https://cdn.esempio.it',
+    ])
+    expect(problemsOf(`${base}; script-src https://unpkg.com`)).toEqual([
+      expect.stringContaining(
+        `${WHERE} → script-src: https://unpkg.com non è ammesso: lì chiunque`,
+      ),
+    ])
+    for (const refused of [
+      "script-src 'self' 'unsafe-inline'",
+      "SCRIPT-SRC 'self' 'unsafe-eval'",
+      'worker-src blob:',
+      'script-src *',
+      "style-src 'unsafe-inline'",
+      "style-src 'UNSAFE-INLINE'",
+    ]) {
+      expect(problemsOf(`${base}; ${refused}`), refused).toHaveLength(1)
+    }
+    // Il nome di un'intestazione non distingue maiuscole e minuscole
+    for (const header of ['Content-Security-Policy', 'CONTENT-SECURITY-POLICY']) {
+      expect(problemsOf(`${base}; script-src *`, header), header).toHaveLength(1)
+    }
+  })
+
+  it('una CSP di route sostituisce quella del sito: da sola deve bastare', () => {
+    // L'errore più facile: volerne cambiare una direttiva e perdere tutte le altre
+    expect(problemsOf('frame-ancestors https://partner.example')).toEqual([
+      missing('script-src'),
+      missing('object-src'),
+      missing('base-uri'),
+    ])
+    expect(problemsOf("default-src 'self'")).toEqual([missing('base-uri')])
+    expect(problemsOf('')).toHaveLength(3)
+    // Con `allow-scripts` la sandbox lascia girare il codice
+    expect(problemsOf('sandbox allow-scripts')).toHaveLength(3)
+  })
+
+  it('di una direttiva ripetuta guarda anche le copie che il browser ignora', () => {
+    const csp = "default-src 'none'; script-src 'self'; script-src *; base-uri 'none'"
+    expect(problemsOf(csp)).toHaveLength(1)
+  })
+
+  describe('su una pagina di Nuxt', () => {
+    // Come le riceve il modulo: con la lingua, i figli relativi al genitore, i parametri di vue-router
+    const pages = [
+      { path: '/it' },
+      { path: '/it/contatti' },
+      { path: '/en/contact' },
+      { path: '/it/area', children: [{ path: '' }, { path: 'profilo' }, { path: 'ordini/:id()' }] },
+      { path: '/it/prodotti/:slug()' },
+      { path: '/en/:pathMatch(.*)*' },
+    ]
+    // Una CSP che di per sé va bene: il difetto è solo dove è messa
+    const VALID = "default-src 'self'; object-src 'none'; base-uri 'self'"
+    const covered = (route: string) => {
+      const found = findRouteCspProblems(
+        { [route]: { headers: { 'Content-Security-Policy': VALID } } },
+        pages,
+      )
+      expect(found.length, route).toBeLessThanOrEqual(1)
+      return found[0] ?? null
+    }
+
+    it('rifiuta la regola: lì vale quella del sito, o gli script della pagina si fermano', () => {
+      expect(covered('/it/contatti')).toBe(
+        'routeRules "/it/contatti" → Content-Security-Policy: questa regola arriva a una pagina di ' +
+          'Nuxt (/it/contatti), dove non funziona: resa dal Worker la pagina riceve comunque la CSP ' +
+          'del sito, prerenderizzata riceve questa senza gli hash dei suoi script, che il browser ' +
+          'blocca. Per le pagine cambia site/security.ts; restringi la regola a ciò che non è una ' +
+          'pagina (docs/BASE-COMUNE.md, "La CSP di una singola route")',
+      )
+      // Scritta in un altro modo, o per tutto ciò che sta sotto un percorso
+      for (const route of ['/it', '/it/contatti/', '/it/contatti/**', '/it/area/profilo']) {
+        expect(covered(route), route).toContain('arriva a una pagina di Nuxt (')
+      }
+      expect(covered('/it/area/**')).toContain(
+        '(/it/area, /it/area/profilo, /it/area/ordini/:id())',
+      )
+      expect(covered('/it/area/profilo/**')).toContain('(/it/area/profilo)')
+      // Una pagina con parametri è compresa quando lo è la sua parte fissa
+      expect(covered('/it/prodotti/**')).toContain('(/it/prodotti/:slug())')
+      expect(covered('/en/**')).toContain('(/en/contact, /en/:pathMatch(.*)*)')
+      expect(covered('/it/a**')).toBeNull()
+      expect(covered('/it/**')).toContain('(/it, /it/contatti, /it/area e altre 3)')
+      expect(covered('/**')).toContain('(/it, /it/contatti, /en/contact e altre 5)')
+    })
+
+    it('non rifiuta una regola che a una pagina non arriva di sicuro', () => {
+      for (const route of [
+        ...[
+          '/allegati/**',
+          '/api/**',
+          '/widget',
+          '/it/contatti-vecchi',
+          '/it/contatt',
+          '/IT/contatti',
+        ],
+        // Un solo indirizzo di una pagina che ne ha molti: può rispondere un gestore
+        ...['/it/prodotti/listino.pdf', '/en/feed.xml', '/it/area/ordini/1'],
+        // Una regola con parametri non si sa dove arrivi
+        ...['/it/*/x', '/it/:lingua'],
+      ]) {
+        expect(covered(route), route).toBeNull()
+      }
+    })
+
+    it('alle regole senza una CSP non guarda, e i difetti della CSP li dice comunque', () => {
+      const rules = {
+        '/it/contatti': { headers: { 'Referrer-Policy': 'no-referrer' }, prerender: true },
+        '/it/**': { headers: { 'cache-control': 'public, max-age=60' } },
+      }
+      expect(findRouteCspProblems(rules, pages)).toEqual([])
+      const bad = { '/it': { headers: { 'content-security-policy': 'script-src *' } } }
+      expect(findRouteCspProblems(bad, pages)).toHaveLength(4)
+      // Senza l'elenco delle pagine resta il controllo delle fonti
+      expect(findRouteCspProblems(bad)).toHaveLength(3)
+    })
+  })
+})
 
 describe('findConfigProblems', () => {
   it('non trova problemi nella configurazione del template', () => {
@@ -40,6 +188,8 @@ describe('findConfigProblems', () => {
     ['style-src', "'unsafe-inline'", ''],
     ['style-src-elem', "'unsafe-inline'", ''],
     ['style-src', "'unsafe-eval'", ''],
+    // Il browser non distingue maiuscole e minuscole nelle parole chiave
+    ['style-src', "'Unsafe-Inline'", ''],
     ['default-src', "'unsafe-inline'", ALLOWED],
     ['worker-src', "'unsafe-eval'", ALLOWED],
     ['worker-src', 'blob:', ALLOWED],
@@ -101,6 +251,85 @@ describe('findConfigProblems', () => {
       }
     },
   )
+
+  // Un indirizzo per voce dell'elenco, com'è scritto nelle guide dei servizi
+  const SHARED = [
+    ...['https://cdn.jsdelivr.net', 'https://esm.run', 'https://unpkg.com', 'https://esm.sh'],
+    ...['https://jspm.dev', 'https://ga.jspm.io', 'https://cdn.skypack.dev'],
+    ...['https://cdn.statically.io', 'https://raw.githack.com', 'https://cdnjs.cloudflare.com'],
+    ...['https://ajax.googleapis.com', 'https://raw.githubusercontent.com', 'https://gitlab.com'],
+    ...['https://nome.github.io', 'https://nome.gitlab.io', 'https://nome.pages.dev'],
+    ...['https://nome.account.workers.dev', 'https://nome.vercel.app', 'https://nome.netlify.app'],
+    ...['https://nome.web.app', 'https://nome.firebaseapp.com', 'https://nome.surge.sh'],
+    ...['https://nome.herokuapp.com', 'https://nome.onrender.com', 'https://pub-0a1b.r2.dev'],
+    ...['https://storage.googleapis.com', 'https://nome.storage.googleapis.com'],
+    ...['https://firebasestorage.googleapis.com', 'https://nome.blob.core.windows.net'],
+    ...['https://nome.fra1.digitaloceanspaces.com', 'https://f000.backblazeb2.com'],
+    ...['https://s3.amazonaws.com', 'https://nome.s3.amazonaws.com'],
+    ...['https://nome.s3.eu-south-1.amazonaws.com', 'https://nome.s3-eu-west-1.amazonaws.com'],
+    ...['https://s3.dualstack.eu-west-1.amazonaws.com'],
+    ...['https://nome.s3-website-eu-west-1.amazonaws.com'],
+    ...['https://nome.s3.cn-north-1.amazonaws.com.cn', 'https://nome.z6.web.core.windows.net'],
+    ...['https://commondatastorage.googleapis.com'],
+  ]
+  /** Nomi che somigliano a quelli qui sopra ma hanno un solo proprietario */
+  const NOT_SHARED = [
+    ...['https://www.googletagmanager.com', 'https://maps.googleapis.com', 'https://js.stripe.com'],
+    ...['https://notgithub.io', 'https://unpkg.com.example.com', 'https://cdnjs.example.com'],
+    ...['https://mys3.amazonaws.com', 'https://challenges.cloudflare.com'],
+  ]
+  const EXECUTING = ['script-src', 'script-src-elem', 'script-src-attr', 'worker-src']
+
+  it.each(EXECUTING)('in %s rifiuta i domini su cui pubblica chiunque', (directive) => {
+    const passed = SHARED.filter(
+      (source) => findConfigProblems(withCsp(directive, ["'self'", source])).length === 0,
+    )
+    expect(passed).toEqual([])
+    expect(findConfigProblems(withCsp(directive, NOT_SHARED))).toEqual([])
+  })
+
+  it('di un dominio condiviso dice cosa fare al suo posto, una volta sola', () => {
+    const reason =
+      'https://cdn.jsdelivr.net non è ammesso: lì chiunque può pubblicare un file, quindi vale come ' +
+      "un jolly. Porta lo script nel sito e servilo da 'self' (docs/COOKIE.md)"
+    expect(findConfigProblems(withCsp('script-src', ['https://cdn.jsdelivr.net']))).toEqual([
+      `site/security.ts → script-src: ${reason}`,
+    ])
+    expect(findConfigProblems(withService({ 'script-src': ['https://cdn.jsdelivr.net'] }))).toEqual(
+      [`site/site.ts → servizio "stats" → script-src: ${reason}`],
+    )
+  })
+
+  it('un dominio condiviso resta ammesso dove non arriva codice', () => {
+    for (const directive of ['style-src', 'img-src', 'font-src', 'connect-src', 'frame-src']) {
+      expect(findConfigProblems(withCsp(directive, SHARED)), directive).toEqual([])
+      expect(findConfigProblems(withService({ [directive]: SHARED })), directive).toEqual([])
+    }
+  })
+
+  it('guarda default-src e child-src solo quando valgono per il codice', () => {
+    const shared = 'https://unpkg.com'
+    // Scritte qui: un progetto può non averle in site/security.ts
+    const own = { 'script-src': ["'self'"], 'worker-src': ["'self'"] }
+    const csp = (changes: Record<string, string[]>, ...removed: string[]) => ({
+      ...config,
+      security: {
+        ...config.security,
+        csp: Object.fromEntries(
+          Object.entries({ ...config.security.csp, ...own, ...changes }).filter(
+            ([name]) => !removed.includes(name),
+          ),
+        ),
+      },
+    })
+    // Con script-src e worker-src default-src vale solo per il resto, es. i font
+    expect(findConfigProblems(csp({ 'default-src': [shared] }))).toEqual([])
+    expect(findConfigProblems(csp({ 'default-src': [shared] }, 'script-src'))).toEqual([
+      expect.stringMatching(/^site\/security\.ts → default-src: https:\/\/unpkg\.com/),
+    ])
+    expect(findConfigProblems(csp({ 'child-src': [shared] }))).toEqual([])
+    expect(findConfigProblems(csp({ 'child-src': [shared] }, 'worker-src'))).toHaveLength(1)
+  })
 
   it('ammette ’wasm-unsafe-eval’ solo in script-src', () => {
     const source = "'wasm-unsafe-eval'"
@@ -417,8 +646,22 @@ describe('findPublishBlockers', () => {
   const ready = {
     ...config,
     company: { ...config.company, isExample: false },
-    site: { ...config.site, mediaDomain: 'media.azienda.example' },
+    site: { ...config.site, workerName: 'mio-sito', mediaDomain: 'media.azienda.example' },
   }
+
+  it('blocca un sito vero con il nome della base o del template: prenderebbe il posto di un altro', () => {
+    const templates = [{ workerName: 'mio-template', examples: {} }]
+    for (const workerName of ['web-base', 'mio-template']) {
+      const forgotten = { ...ready, site: { ...ready.site, workerName } }
+      expect(findPublishBlockers(forgotten, [], {}, templates), workerName).toEqual([
+        expect.stringMatching(new RegExp(`site/site\\.ts → workerName: .*"${workerName}"`)),
+      ])
+      // Con i dati di esempio è la base, o il template stesso: il nome è il suo
+      const example = { ...forgotten, company: { ...ready.company, isExample: true } }
+      expect(findPublishBlockers(example, [], {}, templates), workerName).toHaveLength(1)
+    }
+    expect(findPublishBlockers(ready, [], {}, templates)).toEqual([])
+  })
 
   it('non blocca un sito completo', () => {
     expect(findPublishBlockers(ready, [], {})).toEqual([])
@@ -473,7 +716,7 @@ describe('origine delle immagini', () => {
     const ready = {
       ...config,
       company: { ...config.company, isExample: false },
-      site: { ...config.site, mediaDomain: domain },
+      site: { ...config.site, workerName: 'mio-sito', mediaDomain: domain },
     }
     expect(findPublishBlockers(ready, [], { MEDIA_LOCAL: 'true' })).toEqual([
       expect.stringContaining('MEDIA_LOCAL'),

@@ -27,6 +27,15 @@ export const FIXTURE_PAGES = {
   injectedStatic: 'e2e-fixture-injected-static',
 } as const
 
+/**
+ * Pagine con un segnaposto dei testi legali, una prerenderizzata e una resa dal Worker. Esistono solo
+ * nel build che test/unit/site/build-block.test.ts chiede con `FIXTURE_PLACEHOLDERS`: nei test e2e no
+ */
+export const FIXTURE_PLACEHOLDERS = {
+  static: 'e2e-fixture-placeholder-static',
+  worker: 'e2e-fixture-placeholder',
+} as const
+
 /** Regola `swr` su un indirizzo che non esiste: serve solo a guardare cosa finisce nel pacchetto */
 export const FIXTURE_CACHED = '/it/e2e-fixture-cached'
 
@@ -68,4 +77,6 @@ export const FIXTURE_LIMITED = {
   spa: 'e2e-fixture-limited/spa',
   /** Scritta da un gestore, senza lingua: del Worker anche in un progetto tutto statico */
   worker: '/e2e-fixture-limited/worker',
+  /** Endpoint dichiarato sotto lo stesso percorso. Non esiste: una scrittura che arriva a Nuxt è un 404 */
+  endpoint: '/e2e-fixture-limited/invio',
 } as const

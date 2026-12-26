@@ -11,6 +11,7 @@ import {
   FIXTURE_FAULT,
   FIXTURE_LIMITED,
   FIXTURE_PAGES,
+  FIXTURE_PLACEHOLDERS,
 } from './names.ts'
 
 const PAGES = [
@@ -28,6 +29,17 @@ const PAGES = [
   // Con un limite sulle letture, nei due modi in cui il Worker rende una pagina
   { path: FIXTURE_LIMITED.page, file: 'SpaPage', rules: { robots: false } },
   { path: FIXTURE_LIMITED.spa, file: 'SpaPage', rules: { ssr: false, robots: false } },
+  // Testi legali lasciati a metà: solo quando un test del build li chiede, mai negli e2e
+  ...(process.env.FIXTURE_PLACEHOLDERS
+    ? [
+        {
+          path: FIXTURE_PLACEHOLDERS.static,
+          file: 'PlaceholderStatic',
+          rules: { prerender: true, robots: false },
+        },
+        { path: FIXTURE_PLACEHOLDERS.worker, file: 'PlaceholderWorker', rules: { robots: false } },
+      ]
+    : []),
 ]
 
 const component = (name: string) =>

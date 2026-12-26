@@ -47,6 +47,8 @@ interface ProjectConfig {
   projectEnv: ProjectEnv
   /** Da site/template.ts: valori di esempio dei template da cui nasce il progetto */
   templates?: Templates
+  /** Da site/company.ts: con dati aziendali veri non è un template, è un sito */
+  company?: { isExample: boolean }
 }
 
 function environmentProblems(
@@ -150,6 +152,31 @@ const routePatterns = ({ routes }: WranglerEnvConfig) =>
 const duplicates = (values: (string | undefined)[]) =>
   values.filter((value, index) => value !== undefined && values.indexOf(value) !== index)
 
+/**
+ * L'elenco di site/template.ts che non dice più ciò che c'è in wrangler.jsonc. Chi mantiene un template
+ * deve aggiornarlo. Ma si chiama come il template anche un progetto nato da lui che ha già cambiato i
+ * valori e non `workerName`: aggiornando l'elenco ci metterebbe i propri, e nessun controllo lo
+ * fermerebbe più. Con dati aziendali veri è di certo un progetto, e deve solo cambiare nome; con quelli
+ * di esempio non si può sapere, e si dicono le due cose.
+ */
+function templateListProblems(
+  configs: Record<string, object>,
+  { site, company, templates = [] }: ProjectConfig,
+): string[] {
+  const outdated = findOutdatedExamples(configs, site.workerName, templates)
+  if (outdated.length === 0) return []
+  const name = site.workerName
+  if (company?.isExample === false) {
+    return [
+      `site/site.ts → workerName: è ancora "${name}", quello del template da cui è nato il progetto, ma qui i valori non sono più i suoi. Il deploy sostituirebbe quel Worker: scegline uno suo (docs/DEPLOY.md, passo 2). site/template.ts resta com'è`,
+    ]
+  }
+  return [
+    ...outdated,
+    `se questo non è il template ma un progetto nato dal template "${name}", lascia site/template.ts com'è: in site/site.ts scegli un workerName suo (docs/DEPLOY.md, passo 2)`,
+  ]
+}
+
 /** Incongruenze tra wrangler.jsonc (file statico) e la configurazione in `site/`. */
 export function findWranglerProblems(
   configs: Record<string, WranglerEnvConfig>,
@@ -178,7 +205,7 @@ export function findWranglerProblems(
 
   problems.push(
     ...findPublishedLeftovers(otherValues, site.workerName, templates),
-    ...findOutdatedExamples(configs, site.workerName, templates),
+    ...templateListProblems(configs, project),
   )
 
   const { production, preview } = configs

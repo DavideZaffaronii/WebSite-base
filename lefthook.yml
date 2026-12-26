@@ -16,3 +16,13 @@ commit-msg:
   commands:
     conventional-commits:
       run: node scripts/check-commit-message.ts {1}
+
+# Al push e non al commit: dura circa un minuto. Guarda i file come sono sul disco, non i singoli commit
+pre-push:
+  commands:
+    typecheck:
+      # Lefthook salta un comando se il push non contiene file che esistono ancora, e un push che ne elimina
+      # soltanto è un modo tipico di rompere i tipi. Con un elenco mai vuoto, citato in un commento della
+      # riga eseguita, parte sempre
+      files: echo lefthook.yml
+      run: 'yarn typecheck # {files}'

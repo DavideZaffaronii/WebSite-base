@@ -28,7 +28,7 @@ Regole complete e procedura in caso di esposizione: [docs/SEGRETI.md](docs/SEGRE
 ## Come si lavora
 
 - Codice, variabili e commit in **inglese**; documentazione e commenti in **italiano**. I commenti spiegano il perché.
-- Commit piccoli, con Conventional Commits. Mai `--no-verify`.
+- Commit piccoli, con Conventional Commits. Mai `--no-verify`, e mai saltare il controllo dei tipi che parte al push: se fallisce, si corregge.
 - Prima di ogni commit: `yarn lint`, `yarn typecheck`, `yarn test`. Prima di consegnare anche `yarn test:e2e`.
 - Mai indebolire, saltare o togliere un test per farlo passare. Se qualcosa non funziona, scrivilo.
 - Una dipendenza nuova va giustificata: licenza libera, mantenuta, senza script di installazione.

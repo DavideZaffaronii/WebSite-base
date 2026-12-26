@@ -19,7 +19,7 @@ export type GuardResult =
   | { ok: true; endpoint: string; policy: EndpointPolicy }
   | { ok: false; status: 403 | 405 | 413 | 415; reason: RequestRejection }
 
-const READ_METHODS = ['GET', 'HEAD']
+export const READ_METHODS = ['GET', 'HEAD']
 const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE']
 const LOCAL_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/
 
@@ -104,6 +104,15 @@ export function findEndpoint(
 }
 
 /**
+ * Se il router porta davvero questo percorso a un endpoint dichiarato. Non basta la forma larga: nessun
+ * gestore riceve `/area//invio`, e se `/area/**` ha una pagina la risposta sarebbe quella pagina.
+ */
+export const isDeclaredEndpoint = (
+  pathname: string,
+  { endpoints }: Pick<EndpointRules, 'endpoints'>,
+): boolean => Object.keys(endpoints).some((pattern) => matches(pattern, routedPathname(pathname)))
+
+/**
  * Limite di raffiche per le letture di un percorso, o `null` se nessuna regola ne dichiara uno. Vale
  * la più specifica tra quelle che lo dichiarano: una regola scritta solo per i suoi contenuti (es.
  * `/api/account/foto`) non toglie il limite che `/api/account/**` ha messo.
@@ -147,7 +156,9 @@ export function pathLocale<Locale extends string>(
  * Le pagine le sceglie il router di Vue, non quello di Nitro: come legga ogni forma dell'indirizzo
  * dipende dalla pagina. Qui basta quindi che il percorso corrisponda in una delle due forme, con o
  * senza la lingua: contare una richiesta in più costa meno che lasciarne passare una senza limite.
- * Tra più gruppi vale il percorso esatto, poi quello `/**` più specifico.
+ * Tra più gruppi vale il percorso esatto, poi quello `/**` più specifico: quello che copre il tratto
+ * più lungo dell'indirizzo. La lingua tolta per trovarlo fa parte di quel tratto: `/u/**` trovato in
+ * `/it/u/1` copre `/it/u/`, più di `/it/**`. A parità vale il percorso scritto con la lingua.
  */
 export function findPageBurst(
   pathname: string,
@@ -156,19 +167,28 @@ export function findPageBurst(
 ): { endpoint: string; readBurst: ReadBurst } | null {
   const groups = Object.entries(pages)
   if (groups.length === 0) return null
-  const forms = [routedPathname(pathname), normalizePathname(pathname)].flatMap((path) => [
-    path,
-    withoutLocale(path, locales),
-  ])
+  const forms = [routedPathname(pathname), normalizePathname(pathname)].flatMap((path) => {
+    const bare = withoutLocale(path, locales)
+    return [
+      { path, skipped: 0 },
+      { path: bare, skipped: path.length - bare.length },
+    ]
+  })
   const [found] = groups
     .flatMap(([name, { paths, readBurst }]) =>
-      paths
-        .filter((pattern) => forms.some((form) => matches(pattern, form)))
-        .map((pattern) => ({ name, pattern, readBurst })),
+      paths.flatMap((pattern) => {
+        const skipped = forms
+          .filter(({ path }) => matches(pattern, path))
+          .map((form) => form.skipped)
+        return skipped.length > 0
+          ? [{ name, pattern, readBurst, covered: pattern.length + Math.max(...skipped) }]
+          : []
+      }),
     )
     .sort(
       (a, b) =>
         Number(a.pattern.endsWith('/**')) - Number(b.pattern.endsWith('/**')) ||
+        b.covered - a.covered ||
         b.pattern.length - a.pattern.length,
     )
   return found

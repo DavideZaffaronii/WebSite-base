@@ -161,12 +161,33 @@ Il binding va in `ratelimits` come quello di un endpoint: in ogni ambiente, con 
 
 - **Un contatore solo per tutto il gruppo**, per IP: le pagine elencate contano insieme, in tutte le lingue. Il nome del gruppo (minuscole, cifre e trattini) è quello che compare nei log, in `purpose`: `pages:account`.
 - **I percorsi** si scrivono come quelli degli endpoint: esatti, oppure con `/**` finale, che non comprende il percorso stesso. `/members` vale per `/en/members`, per `/it/members` e per `/members`: se le lingue hanno lo stesso nome basta scriverlo una volta. Un percorso scritto con la lingua (`/it/area-riservata`) vale solo per quella. Scrivere l'indirizzo in un altro modo (una barra in più, una lettera codificata) non lo toglie dal gruppo.
+- **Non accettano scritture**: Nuxt rende una pagina con qualunque metodo, quindi chi ha finito il limite la leggerebbe con un `POST`. Su questi percorsi ogni metodo diverso da `GET` e `HEAD` riceve un `405` con `Allow: GET, HEAD`, senza arrivare a Nuxt. Restano fuori i percorsi sotto `/api/` e gli endpoint dichiarati in `request.endpoints`, che seguono le loro regole. Se sotto quei percorsi un gestore in `server/routes/` riceve scritture (es. il ritorno di un accesso esterno a `/area-riservata/ritorno`), va quindi dichiarato lì, come [ogni endpoint che riceve dati](#proteggere-un-nuovo-endpoint). Chi non dichiara gruppi non trova nulla di cambiato.
 - **Conta solo ciò che arriva al Worker**: le pagine rese a ogni richiesta, con o senza SSR (`ssr: false`), e gli indirizzi inesistenti sotto quei percorsi. Una pagina prerenderizzata è un file: Cloudflare la serve senza passare dal Worker, quindi lì il limite non vale, e non serve.
 - **Non sostituisce `readBurst` sugli endpoint**: dopo la prima pagina Nuxt naviga nel browser e al Worker chiede solo i dati, da `/api/…`. Un'area riservata vuole entrambi. Se un endpoint con `readBurst` copre lo stesso indirizzo vale la sua regola: una lettura si conta una volta sola.
 - **Oltre il limite** chi apre la pagina nel browser riceve un `429` con una pagina essenziale: un titolo e una riga di testo nella lingua dell'indirizzo, o in quella predefinita se l'indirizzo non ne ha una. Ha `Retry-After` e `no-store`, come ogni altro rifiuto. Chi non chiede una pagina (`fetch()`, un programma: `Accept` senza `text/html`) e ogni percorso sotto `/api/` ricevono il `429` in JSON.
 - **Non è la pagina di errore del progetto**, di proposito. Quella la prepara Nuxt, e chi insiste oltre il limite farebbe lavorare il Worker quanto una pagina vera: in locale più di una pagina `ssr: false`, cioè più che senza limite. La pagina del limite è testo fisso, scritto dal Worker in `server/utils/abuse/limited-page.ts`: non esegue codice del progetto, non legge la sessione e non contiene nulla della richiesta. È senza grafica, come la pagina di errore della base. Tieni il limite largo abbastanza perché una persona non la incontri: conta anche chi ricarica, e vale il conto qui sotto.
 
 **Quando no.** Il rischio è bloccare chi non fa nulla di male: un ufficio, una scuola o molti telefoni della stessa rete mobile escono da **un solo IP**, e una pagina può fare 5 o 10 letture a visita, che raddoppiano con i ricaricamenti. Conta le letture della pagina più pesante e moltiplica per le persone che possono usarla insieme dietro lo stesso IP: con 10 letture a pagina, 200 al minuto sono 20 pagine al minuto per tutto l'ufficio. Nel dubbio parti largo, e guarda nei log gli eventi `abuse_block` con `reason` `burst` e il nome della regola in `purpose`. Per un limite preciso per persona, e non per IP, usa una quota sull'account: `guard.enforceQuota('letture', { key: 'account:123' })`, che però costa una chiamata al Durable Object a ogni lettura.
+
+#### Gli indirizzi che non esistono
+
+In un progetto con pagine rese dal Worker, un indirizzo che non esiste arriva comunque a Nuxt, che prepara la pagina di errore: al Worker costa quanto una pagina vera e, fuori dai gruppi dichiarati, non ha un limite. Cosa può fare un progetto:
+
+- **Un gruppo per tutto ciò che sta sotto le lingue**, con un contatore suo:
+
+  ```ts
+  pages: {
+    account: { paths: ['/account', '/account/**'], readBurst: { binding: 'PAGE_LIMITER', limit: 300, periodSeconds: 60 } },
+    // Ogni altro indirizzo sotto /it e /en, anche quelli che non esistono
+    sito: { paths: ['/it', '/it/**', '/en', '/en/**'], readBurst: { binding: 'SITE_LIMITER', limit: 600, periodSeconds: 60 } },
+  },
+  ```
+
+  Il gruppo più preciso continua a valere per le sue pagine, con il suo conto: `/it/account/profilo` è di `account`, `/it/pagina-inesistente` di `sito`. **Effetti sulle pagine normali**: tutte le pagine sotto le lingue che arrivano al Worker contano insieme, per IP, e oltre il limite chi naviga vede la pagina "troppe richieste" anche su quelle pubbliche; le scritture verso quei percorsi ricevono `405`. Le pagine prerenderizzate non contano, perché non passano dal Worker. Il limite va scelto largo: vale ciò che è scritto in "Quando no", qui sopra.
+
+- **`/**` da solo non è ammesso**, di proposito: `yarn lint` lo rifiuta. Conterebbe insieme alle pagine ogni altra lettura che arriva al Worker (le API senza una regola loro, i file mancanti, l'icona del sito) e toglierebbe le scritture a ogni percorso fuori da `/api/`.
+
+- **Resta scoperto** ciò che sta fuori dalle lingue: `/qualcosa`, `/wp-login.php`, `/IT/contatti`, un file che manca in `/_nuxt/`. Gli indirizzi più battuti li ferma, prima del Worker, la [regola WAF contro i bot](#regola-waf-contro-i-bot-che-cercano-falle); ogni altro costa una richiesta e una pagina di errore, e per quelli vale [ciò che questi controlli non fermano](#cosa-questi-controlli-non-fermano). Un sito con tutte le pagine prerenderizzate può far rispondere Cloudflare con un 404 statico a chi naviga (`assets.not_found_handling` in `wrangler.jsonc`), senza passare dal Worker.
 
 ### I metodi di `guard`
 
@@ -288,9 +309,55 @@ Se la accendi (`email.autoReply` in `site/site.ts`): al massimo una al giorno pe
 
 ## Configurare Cloudflare
 
+### Regola WAF contro i bot che cercano falle
+
+Appena un dominio è online, molti bot vi cercano le falle di altri sistemi: `/wp-login.php`, `/.env`, `/.git/config`. Qui non trovano nulla, ma ogni indirizzo che non è un file **arriva al Worker**, che deve rispondere 404: è una richiesta tolta alle 100.000 al giorno del piano gratuito, che sono **di tutto l'account**. Un bot insistente, o uno per ogni sito, può esaurirle, e da quel momento form e pagine dinamiche si fermano fino a mezzanotte UTC, **in tutti i progetti**. Questa regola li ferma prima del Worker. Consigliata per ogni sito.
+
+È una _custom rule_, diversa dalla regola di rate limiting qui sotto: sul piano gratuito se ne possono avere **5** per dominio, e ne basta una ([fonte](https://developers.cloudflare.com/waf/custom-rules/#availability)).
+
+1. Dashboard → il dominio → **Security** → **Security rules** → **Create rule** → **Custom rules**.
+2. Nome: `bot`
+3. **When incoming requests match** → **Edit expression**, e incolla:
+
+   ```txt
+   ends_with(lower(http.request.uri.path), ".php")
+   or lower(http.request.uri.path) contains ".php/"
+   or ends_with(lower(http.request.uri.path), ".asp")
+   or ends_with(lower(http.request.uri.path), ".aspx")
+   or ends_with(lower(http.request.uri.path), ".jsp")
+   or ends_with(lower(http.request.uri.path), ".sql")
+   or starts_with(lower(http.request.uri.path), "/wp-")
+   or lower(http.request.uri.path) contains "/wp-admin"
+   or lower(http.request.uri.path) contains "/wp-content/"
+   or lower(http.request.uri.path) contains "/wp-includes/"
+   or starts_with(lower(http.request.uri.path), "/phpmyadmin")
+   or starts_with(lower(http.request.uri.path), "/cgi-bin/")
+   or (http.request.uri.path contains "/." and not starts_with(http.request.uri.path, "/.well-known/"))
+   ```
+
+4. **Then take action**: _Block_
+5. **Deploy**
+
+L'ultima riga ferma tutti i file nascosti (`/.env`, `/.git/…`, `/.aws/…`), tranne `/.well-known/`, che serve a certificati e servizi veri. Prima di attivarla:
+
+- **Vale per tutto il dominio, sottodomini compresi.** Se su un altro sottodominio c'è un sito in WordPress o in PHP, lo bloccherebbe: racchiudi l'espressione tra parentesi e mettici davanti `http.host eq "www.azienda.it" and`, con il dominio di questo sito.
+- **Se il progetto ha un indirizzo che finisce così**, per esempio un vecchio `/contatti.php` da reindirizzare, togli la riga che lo riguarda: la regola arriva prima anche dei redirect del sito.
+- Non serve allungarla all'infinito: ferma il grosso, non chi sceglie un indirizzo inesistente qualunque. Per quello vale [ciò che questi controlli non fermano](#cosa-questi-controlli-non-fermano). L'operatore `matches` (espressioni regolari) sul piano gratuito non c'è.
+
+Poi prova, con il dominio vero:
+
+```sh
+curl -sI https://www.azienda.it/.env
+curl -sI https://www.azienda.it/it
+```
+
+La prima deve dare `403` e la seconda la risposta di sempre. Con `npx wrangler tail --env production` aperto, la prima non deve comparire. Ciò che la regola ferma si vede in **Security** → **Events**.
+
+> **Non verificato sul servizio reale.** Sintassi, numero di regole e azioni vengono dalla documentazione di Cloudflare di dicembre 2026 ([operatori](https://developers.cloudflare.com/ruleset-engine/rules-language/operators/), [funzioni](https://developers.cloudflare.com/ruleset-engine/rules-language/functions/)). In locale le regole WAF non esistono: che l'espressione sia accettata lo dice la dashboard, che le richieste fermate non arrivino al Worker lo dice la prova qui sopra. Che di conseguenza non contino nella quota è la lettura della documentazione, che mette le regole WAF [prima dei Worker](https://developers.cloudflare.com/rules/normalization/) ma non lo scrive in modo esplicito: lo confermano i numeri in dashboard → Workers & Pages → il Worker → Metrics.
+
 ### Regola WAF
 
-Il piano gratuito ne permette **una**, che conta le richieste per IP su **10 secondi** e blocca per **10 secondi**; si può filtrare solo per percorso ([fonte](https://developers.cloudflare.com/waf/rate-limiting-rules/)). Ferma le raffiche prima che consumino la quota del Worker, non lo spam lento.
+Il piano gratuito ne permette **una** di questo tipo (_rate limiting_), che conta le richieste per IP su **10 secondi** e blocca per **10 secondi**; nell'espressione si possono usare solo il percorso e il campo dei bot verificati ([fonte](https://developers.cloudflare.com/waf/rate-limiting-rules/)). Ferma le raffiche prima che consumino la quota del Worker, non lo spam lento.
 
 1. Dashboard → il dominio → **Security** → **Security rules** → **Create rule** → **Rate limiting rules**.
 2. Nome: `api`
@@ -326,8 +393,9 @@ I livelli sopra proteggono l'invio di email e la reputazione del dominio. **Non*
 | Tetto giornaliero di email (250)                 | Chi controlla molti indirizzi (una rete IPv6 `/48` contiene 65.536 blocchi `/64`, ognuno contato come un IP diverso) non è fermato dalle quote per IP: gli restano il calcolo ALTCHA al livello massimo e il tetto                                                                                   | 250 messaggi inutili nella casella del titolare, poi il form chiuso per tutti con email e telefono |
 
 - Anche una richiesta rifiutata dal Worker (`403`, `429`…) è una richiesta del Worker: i livelli 0 e 2 risparmiano lavoro e chiamate ai contatori, non la quota.
+- Un indirizzo che non esiste, fuori dai gruppi di pagine, fa preparare al Worker la pagina di errore senza alcun limite: [cosa può fare un progetto](#gli-indirizzi-che-non-esistono).
 - La regola WAF conta solo `/api/` e solo raffiche: sotto 15 richieste in 10 secondi un indirizzo ne fa comunque più di 100.000 al giorno.
-- **Cosa riduce il danno:** prerenderizzare tutte le pagine che non hanno bisogno del Worker, a partire da quella dei contatti (con `rootPage: 'static'` se lo sono tutte), così a quote finite il sito resta visibile con email e telefono; passare al piano a pagamento dei Worker, che non ha il limite giornaliero ma fa pagare l'eccedenza; _Under Attack Mode_ mentre l'attacco è in corso.
+- **Cosa riduce il danno:** la [regola contro i bot che cercano falle](#regola-waf-contro-i-bot-che-cercano-falle), che toglie il traffico inutile di ogni giorno; prerenderizzare tutte le pagine che non hanno bisogno del Worker, a partire da quella dei contatti (con `rootPage: 'static'` se lo sono tutte), così a quote finite il sito resta visibile con email e telefono; passare al piano a pagamento dei Worker, che non ha il limite giornaliero ma fa pagare l'eccedenza; _Under Attack Mode_ mentre l'attacco è in corso.
 
 ## Durante un attacco
 
@@ -343,7 +411,7 @@ Segnali: avviso di tetto raggiunto, molti messaggi inutili, molti _hard bounce_ 
 
 2. **Spegni la risposta automatica**, se è accesa: `email.autoReply: false`.
 3. **Stringi i limiti**: `contactPerIp` a 1–2 ogni 10 minuti, `altcha.levels` con i valori del secondo livello già nel primo.
-4. **Pubblica**: `yarn deploy`.
+4. **Pubblica**: fai un commit di queste modifiche, poi `yarn deploy`, che si rifiuta finché nella cartella c'è qualcosa che non è in un commit.
 5. Se il traffico continua a crescere, dashboard → **Security** → **Settings** → **Under Attack Mode**: ogni visitatore vede una pagina di controllo per qualche secondo. È l'ultima risorsa e va spenta appena possibile.
 6. **Finito l'attacco**, rimetti i valori di prima e controlla la [reputazione in Brevo](FORM-CONTATTO.md#tenere-docchio-la-reputazione).
 

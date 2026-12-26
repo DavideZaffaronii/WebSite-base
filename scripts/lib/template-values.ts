@@ -91,9 +91,29 @@ function findValues(node: unknown, keys: readonly string[], path: string[] = [])
   })
 }
 
+/**
+ * Cosa fare con un valore rimasto. Per i campi della base lo dice DEPLOY.md al passo 2. Degli altri (un
+ * database, un indirizzo) sa solo il template che li dichiara: lo scrive in `hints` di site/template.ts,
+ * altrimenti si rimanda ai suoi passi, che stanno in fondo alla stessa guida.
+ */
+const ACCOUNT_WIDE_HINT =
+  "scegline uno che nessun altro progetto dell'account usa (docs/DEPLOY.md, passo 2)"
+const BASE_HINTS: Record<string, string> = Object.fromEntries(
+  Object.keys(BASE_VALUES).map((key) => [key, ACCOUNT_WIDE_HINT]),
+)
+const PROJECT_HINT =
+  'sostituiscilo con quello di questo progetto (docs/DEPLOY.md, "Passi del progetto")'
+
+interface Origin {
+  label: string
+  workerName: string
+  examples: Record<string, string[]>
+  hints?: Record<string, string>
+}
+
 /** Da chi un progetto con questo nome ha ereditato valori da cambiare: la base e i template, mai lui stesso. */
 function inheritedExamples(workerName: string, templates: Templates) {
-  const origins: { label: string; workerName: string; examples: Record<string, string[]> }[] = [
+  const origins: Origin[] = [
     { label: 'della base', workerName: BASE_WORKER_NAME, examples: BASE_VALUES },
     ...templates.map((template) => ({
       label: `del template "${template.workerName}"`,
@@ -120,14 +140,14 @@ export function findLeftovers(
   workerName: string,
   templates: Templates = [],
 ): string[] {
-  return inheritedExamples(workerName, templates).flatMap(({ label, examples }) =>
+  return inheritedExamples(workerName, templates).flatMap(({ label, examples, hints = {} }) =>
     Object.entries(examples).flatMap(([field, values]) =>
       findValues(config, [field])
         .filter(({ value }) => includesValue(field, values, value))
-        .map(
-          ({ key, value, place }) =>
-            `${place} ha ancora il ${key} ${label} (${describeValue(key, value)}): scegline uno che nessun altro progetto dell'account usa (docs/DEPLOY.md, passo 2)`,
-        ),
+        .map(({ key, value, place }) => {
+          const hint = hints[key] ?? BASE_HINTS[key] ?? PROJECT_HINT
+          return `${place} ha ancora il ${key} ${label} (${describeValue(key, value)}): ${hint}`
+        }),
     ),
   )
 }

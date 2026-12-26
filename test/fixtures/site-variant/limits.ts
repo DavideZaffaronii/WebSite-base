@@ -17,6 +17,7 @@ export const limits = defineLimits({
         ...base.request.defaults,
         readBurst: { binding: 'BURST_LIMITER', ...base.burst },
       },
+      [FIXTURE_LIMITED.endpoint]: base.request.defaults,
     },
     pages: {
       // Il progetto può non dichiararne: allora il suo tipo non ha proprio la chiave

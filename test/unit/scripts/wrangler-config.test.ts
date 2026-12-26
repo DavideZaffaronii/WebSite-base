@@ -44,6 +44,7 @@ function problemsAfter(
   declaredVars: string[] = publicVars,
   declaredEnv: ProjectEnv = projectEnv,
   declaredTemplates: Templates = [],
+  company?: { isExample: boolean },
 ) {
   const copy = structuredClone(configs)
   change(copy)
@@ -53,6 +54,7 @@ function problemsAfter(
     publicVars: declaredVars,
     projectEnv: declaredEnv,
     templates: declaredTemplates,
+    company,
   }
   return findWranglerProblems(copy, project).join('\n')
 }
@@ -542,7 +544,15 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
   /** Il template, o un progetto nato da lui se `workerName` è un altro */
   function check(
     workerName: string,
-    { change, list = declared }: { change?: (configs: Configs) => void; list?: Templates } = {},
+    {
+      change,
+      list = declared,
+      company,
+    }: {
+      change?: (configs: Configs) => void
+      list?: Templates
+      company?: { isExample: boolean }
+    } = {},
   ) {
     return problemsAfter(
       (all) => {
@@ -563,11 +573,62 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
       publicVars,
       projectEnv,
       list,
+      company,
     )
   }
 
   it('nel template sono ammessi', () => {
     expect(check(NAME)).toBe('')
+  })
+
+  describe('con il nome del template e valori che non sono più i suoi', () => {
+    // Chi fa nascere un sito dal template, cambia bucket e contatore di produzione e dimentica workerName
+    const change = (all: Configs) => {
+      all.production!.ratelimits[0]!.namespace_id = '271828182'
+      all.production!.r2_buckets[0]!.bucket_name = 'sito-vero-media'
+    }
+    const TEMPLATE_LIST = /manca in site\/template\.ts|non è più in questo file/
+    const { namespace_id, bucket_name } = resources('production')
+
+    it('con i dati aziendali di esempio può essere il template: dice come aggiornare l’elenco', () => {
+      for (const company of [undefined, { isExample: true }]) {
+        const problems = check(NAME, { change, company }).split('\n')
+        expect(problems.slice(0, -1).sort()).toEqual(
+          [
+            'production → ratelimits.BURST_LIMITER ha un namespace_id che manca in site/template.ts (271828182): aggiungilo, o i progetti nati da questo template lo terranno senza saperlo',
+            'production → r2_buckets.MEDIA ha un bucket_name che manca in site/template.ts (sito-vero-media): aggiungilo, o i progetti nati da questo template lo terranno senza saperlo',
+            `site/template.ts → namespace_id: "${namespace_id}" non è più in questo file: toglilo`,
+            `site/template.ts → bucket_name: "${bucket_name}" non è più in questo file: toglilo`,
+          ].sort(),
+        )
+        // E a chi invece ha un progetto nato da lui, che quell'elenco non deve toccarlo
+        expect(problems.at(-1)).toContain(`un progetto nato dal template "${NAME}"`)
+        expect(problems.at(-1)).toContain('workerName')
+        expect(problems.at(-1)).toContain('docs/DEPLOY.md, passo 2')
+      }
+    })
+
+    it('con dati aziendali veri è un progetto: dice di cambiare nome, non di toccare l’elenco', () => {
+      const problems = check(NAME, { change, company: { isExample: false } }).split('\n')
+      expect(problems).toHaveLength(1)
+      expect(problems[0]).toContain(`site/site.ts → workerName: è ancora "${NAME}"`)
+      expect(problems[0]).toContain('docs/DEPLOY.md, passo 2')
+      expect(problems[0]).not.toMatch(TEMPLATE_LIST)
+      expect(problems[0]).not.toMatch(/aggiungilo|toglilo/)
+    })
+
+    it('cambiato il nome, restano segnalati i valori del template non ancora sostituiti', () => {
+      const problems = check('sito-vero', { change, company: { isExample: false } })
+      expect(problems).not.toMatch(TEMPLATE_LIST)
+      expect(problems).toContain(
+        `preview → r2_buckets.MEDIA ha ancora il bucket_name del template "${NAME}"`,
+      )
+      expect(problems).not.toContain('production → r2_buckets.MEDIA')
+    })
+
+    it('finché i valori sono quelli del template non dice nulla: lì si ferma yarn build', () => {
+      expect(check(NAME, { company: { isExample: false } })).toBe('')
+    })
   })
 
   it('in un progetto che ha cambiato nome sono rifiutati, in ogni ambiente pubblicato', () => {
@@ -708,6 +769,60 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
     expect(problems).toContain('production → vars ha ancora il PUBLIC_APP_URL del template')
   })
 
+  describe('cosa fare con un valore rimasto', () => {
+    const STEP_2 =
+      "scegline uno che nessun altro progetto dell'account usa (docs/DEPLOY.md, passo 2)"
+    const PROJECT_STEPS =
+      'sostituiscilo con quello di questo progetto (docs/DEPLOY.md, "Passi del progetto")'
+    const urls = { BETTER_AUTH_URL: ['https://prova-template-preview.example.workers.dev'] }
+    const change = (all: Configs) => {
+      all.preview!.vars.BETTER_AUTH_URL = urls.BETTER_AUTH_URL[0]!
+    }
+    const endOf = (problems: string, key: string) =>
+      problems
+        .split('\n')
+        .filter((problem) => problem.includes(` ha ancora il ${key} del template`))
+        .map((problem) => problem.slice(problem.indexOf('): ') + 3))
+
+    it('contatori e bucket rimandano al passo che ne parla, il resto ai passi del progetto', () => {
+      const list = [{ workerName: NAME, examples: { ...examples, ...urls } }]
+      const problems = check('sito-nuovo', { list, change })
+      for (const key of ['namespace_id', 'bucket_name']) {
+        expect(endOf(problems, key), key).toEqual([STEP_2, STEP_2])
+      }
+      // Il passo 2 non parla di database né di indirizzi: mandarci chi legge lo lascia senza risposta
+      for (const key of ['database_id', 'database_name']) {
+        expect(endOf(problems, key), key).toEqual([PROJECT_STEPS, PROJECT_STEPS])
+      }
+      expect(endOf(problems, 'BETTER_AUTH_URL')).toEqual([PROJECT_STEPS])
+    })
+
+    it('il template può dire cosa fare, campo per campo', () => {
+      const hints = {
+        database_id:
+          'crea il database e scrivi qui il suo identificativo (docs/DEPLOY.md, "Database")',
+        BETTER_AUTH_URL: 'scrivi l’indirizzo della tua anteprima (docs/AUTH.md)',
+      }
+      const list = [{ workerName: NAME, examples: { ...examples, ...urls }, hints }]
+      expect(check(NAME, { list, change })).toBe('')
+      const problems = check('sito-nuovo', { list, change })
+      expect(endOf(problems, 'database_id')).toEqual([hints.database_id, hints.database_id])
+      expect(endOf(problems, 'BETTER_AUTH_URL')).toEqual([hints.BETTER_AUTH_URL])
+      // Dove il template non dice nulla resta il rimando di sempre
+      expect(endOf(problems, 'namespace_id')).toEqual([STEP_2, STEP_2])
+      expect(endOf(problems, 'database_name')).toEqual([PROJECT_STEPS, PROJECT_STEPS])
+    })
+
+    it('un suggerimento vale solo per un campo elencato, e non può essere vuoto', () => {
+      const valid = { workerName: NAME, examples, hints: { database_id: 'crea il database' } }
+      expect(templatesSchema.safeParse([valid]).success).toBe(true)
+      for (const hints of [{ database: 'refuso nel nome' }, { database_id: ' ' }]) {
+        const wrong = [{ workerName: NAME, examples, hints }]
+        expect(templatesSchema.safeParse(wrong).success, JSON.stringify(hints)).toBe(false)
+      }
+    })
+  })
+
   it('un valore di primo livello, come il nome del Worker, sta nel blocco', () => {
     const list = [{ workerName: NAME, examples: { ...examples, name: [NAME, `${NAME}-preview`] } }]
     expect(check(NAME, { list })).toBe('')
@@ -745,6 +860,8 @@ describe('valori di esempio dichiarati da un template (site/template.ts)', () =>
     expect(stale).toEqual([
       expect.stringMatching(/production → ratelimits\.BURST_LIMITER .*namespace_id.*161803398/),
       expect.stringContaining(`"${resources('production').namespace_id}" non è più in`),
+      // Per chi ha un progetto nato dal template: vedi il gruppo di test qui sopra
+      expect.stringContaining(`un progetto nato dal template "${NAME}"`),
     ])
     // Un tipo di risorsa che l'elenco non nomina affatto
     const { database_id: _, ...partial } = examples

@@ -108,6 +108,9 @@ test.describe('con cookie non tecnici', () => {
     ).toHaveAttribute('href', site.legalPages.cookie.it)
     // Nessun cookie prima della scelta, a parte quelli tecnici
     expect(await consentCookie(page)).toBeUndefined()
+    const technical = variantRegistry.filter(({ category }) => category === 'necessary')
+    const early = (await page.context().cookies()).map(({ name }) => name)
+    expect(early.filter((name) => !isRegisteredCookie(technical, name))).toEqual([])
     // Il banner non copre la pagina: si scrive in un form, si segue un link
     await page.goto('/it/contatti')
     await waitForBanner(page)

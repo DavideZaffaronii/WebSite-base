@@ -7,7 +7,7 @@ import { defineTemplates } from '../../../shared/site/template-schema.ts'
  */
 export const EXAMPLE_TEMPLATE = 'template-di-prova'
 
-export const templates = defineTemplates([
+const exampleTemplates = defineTemplates([
   {
     workerName: EXAMPLE_TEMPLATE,
     examples: {
@@ -17,3 +17,6 @@ export const templates = defineTemplates([
     },
   },
 ])
+
+/** Con un nome suo è un progetto che non dichiara nulla: restano da controllare i valori della base */
+export const templates = process.env.FIXTURE_WORKER_NAME ? [] : exampleTemplates

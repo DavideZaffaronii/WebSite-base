@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { localUrl, ports } from '../../../scripts/lib/e2e-ports.ts'
 import { navigationsReachWorker } from '../../../scripts/lib/read-wrangler.ts'
+import { LOCALE_COOKIE_NAME } from '../../../shared/site/cookies.ts'
 import { LOCAL_MEDIA_BASE, mediaKeys, type MediaManifest } from '../../../shared/site/media.ts'
 import { security } from '../../../site/security.ts'
 import { site } from '../../../site/site.ts'
@@ -45,9 +46,7 @@ const EXPECTED_DIFFERENCES = [
   'cache-control',
   // Stesso tipo, scritto con o senza uno spazio
   'content-type',
-  // La lingua visitata, ricordata solo dal Worker (cookie tecnico, nel registro)
-  'set-cookie',
-  // Indicazioni di @nuxtjs/robots: valgono quanto la loro assenza
+  // `noindex` sugli errori del Worker; sulle pagine riuscite valgono quanto la loro assenza
   'x-robots-tag',
   // Aggiunta da Nitro alle pagine di errore; per tutte vale già `frame-ancestors 'none'` della CSP
   'x-frame-options',
@@ -200,7 +199,7 @@ for (const [name, fixtures] of [
   })
 }
 
-test('cache: una route può dichiarare la propria, e il predefinito vale solo per le pagine', async ({
+test('cache: una route può dichiarare la propria, e il predefinito vale per ogni contenuto', async ({
   request,
 }) => {
   const get = async (path: string, status: number) => {
@@ -227,9 +226,10 @@ test('cache: una route può dichiarare la propria, e il predefinito vale solo pe
     expect(readAnswerer(outputOf('variant'), path), path).toBe('worker')
     expect(cacheOf(await get(path, status)), path).toEqual(UNDECLARED_CACHE.worker)
   }
-  // Non è una pagina: decide chi la genera. Le altre intestazioni della base ci sono comunque
+  // Non è una pagina, ma anche questa può contenere i dati di chi la chiede
   const text = await get(file, 200)
-  expect(text['cache-control']).toBeUndefined()
+  expect(text['content-type']).toContain('text/plain')
+  expect(text['cache-control']).toBe('no-store')
   expect(text['x-content-type-options']).toBe('nosniff')
 })
 
@@ -258,6 +258,42 @@ test('un errore non resta mai in cache, in qualunque forma sia scritto l’indir
       expect(response.status(), path).toBe(404)
       expect(response.headers()['cache-control'], `${path} (${mode})`).toBe('no-store')
     }
+  }
+})
+
+test('un errore non imposta il cookie della lingua e resta fuori dai motori di ricerca', async ({
+  request,
+}) => {
+  const missing = [
+    ...['/inesistente', '/it/inesistente', '/en/missing', '/api/inesistente'],
+    ...['/_nuxt/inesistente.js', '/_media/inesistente', '/_i18n/x/zz/messages.json'],
+    '/__sitemap__/inesistente.xml',
+  ]
+  const modes = navigationsReachWorker() ? ['no-cors', 'navigate'] : ['no-cors']
+  for (const path of missing) {
+    // La pagina di errore e la sua forma JSON sono due strade diverse di Nuxt
+    for (const accept of ['text/html', 'application/json']) {
+      for (const mode of modes) {
+        const response = await request.get(path, {
+          headers: { Accept: accept, 'Sec-Fetch-Mode': mode },
+        })
+        const label = `${path} (${accept}, ${mode})`
+        expect(response.status(), label).toBe(404)
+        expect(response.headers(), label).not.toHaveProperty('set-cookie')
+        expect(response.headers()['x-robots-tag'], label).toBe('noindex')
+      }
+    }
+  }
+  // Dove la lingua si sceglie il cookie resta: il redirect di "/" e una pagina vera resa dal Worker.
+  // `fetch` e non `request`, che ricorda i cookie: a chi ha già quello giusto non si riscrive
+  const cookieOf = async (path: string, status: number) => {
+    const response = await fetch(`${localUrl(ports.main)}${path}`, { redirect: 'manual' })
+    expect(response.status, path).toBe(status)
+    return response.headers.get('set-cookie')
+  }
+  if (site.rootPage === 'worker') expect(await cookieOf('/', 302)).toContain(LOCALE_COOKIE_NAME)
+  if (workerUnlessStatic('main', '/it/contatti') === 'worker') {
+    expect(await cookieOf('/it/contatti', 200)).toContain(LOCALE_COOKIE_NAME)
   }
 })
 

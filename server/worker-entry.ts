@@ -19,9 +19,11 @@ import {
   checkRequestHead,
   findPageBurst,
   findReadBurst,
+  isDeclaredEndpoint,
   isReadMethod,
   normalizePathname,
   pathLocale,
+  READ_METHODS,
   readBodyWithin,
   routedPathname,
 } from './utils/abuse/request-guard'
@@ -133,16 +135,19 @@ async function handle(
   const isRead = isReadMethod(method)
   // La regola di un endpoint viene prima: una lettura si conta una volta sola
   const endpointRule = isRead ? findReadBurst(pathname, limits.request) : null
-  const pageRule =
-    isRead && !endpointRule ? findPageBurst(pathname, limits.request.pages, site.locales) : null
-  const readRule = endpointRule ?? pageRule
+  // Per una scrittura decide il gruppo solo se il percorso non è di un'API o di un endpoint dichiarato
+  const mayBePage = isRead
+    ? !endpointRule
+    : !names.some(isApi) && !isDeclaredEndpoint(pathname, limits.request)
+  const pageRule = mayBePage ? findPageBurst(pathname, limits.request.pages, site.locales) : null
+  const readRule = isRead ? (endpointRule ?? pageRule) : null
   if (isRead && !readRule) return nitroHandler.fetch(request, env, context)
 
   const ipKey = clientIpKey(headers)
   const block = async (reason: string, response: Response) => {
     // Il percorso lo sceglie chi chiama: nel log va solo se è un endpoint dichiarato
     const declared = names.find((name) => name in limits.request.endpoints)
-    const purpose = readRule?.endpoint ?? declared ?? 'altro'
+    const purpose = (readRule ?? pageRule)?.endpoint ?? declared ?? 'altro'
     const ip =
       runtimeEnv && ipKey ? await hashForLog(runtimeEnv.LOG_HMAC_KEY, ipKey, Date.now()) : undefined
     logEvent({ event: 'abuse_block', reason, purpose, ip })
@@ -175,6 +180,13 @@ async function handle(
       : reply
     const stopped = await stopBurst(readBurst.binding, name, readBurst.periodSeconds, stop)
     return stopped ?? nitroHandler.fetch(request, env, context)
+  }
+
+  // Nuxt rende una pagina con qualunque metodo: una scrittura la leggerebbe fuori dal conto del gruppo
+  if (pageRule) {
+    const refused = reply('invalid', undefined, 405)
+    refused.headers.set('Allow', READ_METHODS.join(', '))
+    return block('request:method', refused)
   }
 
   const guard = checkRequestHead(

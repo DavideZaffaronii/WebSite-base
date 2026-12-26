@@ -17,6 +17,12 @@
  *       examples: {
  *         namespace_id: ['<numero locale>', '<numero di produzione>', '<numero di anteprima>'],
  *         bucket_name: ['mio-template-media', 'mio-template-media-preview'],
+ *         database_id: ['<id di esempio>'],
+ *       },
+ *       // Facoltativo: cosa fare con un valore rimasto, per i campi che la base non conosce. Chiude il
+ *       // messaggio di `yarn lint` e `yarn build`; senza, rimanda a "Passi del progetto" di docs/DEPLOY.md
+ *       hints: {
+ *         database_id: 'crea il database e scrivi qui il suo id (docs/DEPLOY.md, "Database")',
  *       },
  *     },
  *   ])

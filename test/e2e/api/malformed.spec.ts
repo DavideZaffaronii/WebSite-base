@@ -174,6 +174,13 @@ const INTERNALS =
 const isLocalLimit = (name: E2eInstance['name'], status: number, text: string) =>
   name === 'production' && status === 503 && text === '{"error":"unavailable"}'
 
+/**
+ * Risposte di chi ha ricevuto la richiesta e l'ha guardata: un esito, un redirect o il rifiuto di un
+ * contenuto. Le altre (401, 403, 404, 405, 413, 415, 429) le dà un controllo che viene prima: se una
+ * route risponde solo così, nessuna delle richieste malformate è arrivata a chi legge il corpo.
+ */
+const reachesHandler = (status: number) => status <= 400 || status === 422
+
 for (const [name, output] of WORKERS) {
   test(`una richiesta malformata alle API non provoca errori del server: ${name}`, async ({
     playwright,
@@ -188,10 +195,13 @@ for (const [name, output] of WORKERS) {
     )
 
     const all: { route: Route; probe: ApiProbe; attempt: Attempt }[] = []
+    /** Route che ricevono dati e per cui il progetto ha dichiarato come farsi accettare */
+    const declared: string[] = []
     for (const route of routes) {
       const { path, method = 'POST' } = route
       const own = await projectSetup.apiProbe?.({ path, method }, { name, url })
       const probe = own ?? BASE_PROBES[path] ?? {}
+      if ((own?.headers || own?.body) && !READS.includes(method)) declared.push(path)
       all.push(...attempts(route, probe).map((attempt) => ({ route, probe, attempt })))
     }
     // Le richieste crescono con le route del progetto, e il tempo massimo con loro
@@ -200,6 +210,8 @@ for (const [name, output] of WORKERS) {
     const failures: string[] = []
     /** Stati ricevuti dal JSON inviato a ogni route: dicono fin dove sono arrivate le richieste */
     const reached = new Map<string, Set<number>>()
+    /** Stati ricevuti da ogni richiesta con un contenuto, di qualunque tipo */
+    const answered = new Map<string, Set<number>>()
     await inGroups(all, async ({ route, probe, attempt: { method, path, type, body } }) => {
       const response = await request.fetch(`${url}${path}`, {
         method,
@@ -220,6 +232,7 @@ for (const [name, output] of WORKERS) {
       if (type === JSON_TYPE) {
         reached.set(route.path, (reached.get(route.path) ?? new Set()).add(status))
       }
+      if (type) answered.set(route.path, (answered.get(route.path) ?? new Set()).add(status))
       const isRevealing = status >= 400 && INTERNALS.test(text)
       if ((status >= 500 && !isLocalLimit(name, status, text)) || isRevealing) {
         const size = body === undefined ? '' : ` ${type}, ${body.length} caratteri`
@@ -239,6 +252,16 @@ for (const [name, output] of WORKERS) {
         expect.arrayContaining(isCountedFirst ? [503] : [400, 413]),
       )
       expect([...reached.get(path)!], path).not.toContain(429)
+    }
+    // Lo stesso per le prove dichiarate dal progetto: con una sessione scaduta o un segreto sbagliato
+    // ogni richiesta si fermerebbe al 401, e la prova passerebbe senza aver provato nulla. Non in
+    // `production`, dove in locale i contatori non funzionano e un accesso non riesce
+    if (name !== 'production') {
+      const unreached = declared
+        .map((path) => [path, [...(answered.get(path) ?? [])].sort()] as const)
+        .filter(([, statuses]) => !statuses.some(reachesHandler))
+        .map(([path, statuses]) => `${path}: solo ${statuses.join(', ')}`)
+      expect(unreached, 'route con una prova dichiarata che non arrivano al gestore').toEqual([])
     }
   })
 }
