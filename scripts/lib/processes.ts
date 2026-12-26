@@ -4,14 +4,20 @@ import { createConnection } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const running = new Set<ChildProcess>()
-/** Anche quelli il cui capogruppo è già uscito: potrebbero aver lasciato processi figli */
-const started: ChildProcess[] = []
 
-/** Tiene traccia di un processo avviato con `detached: true`, per fermarlo con tutto il suo gruppo. */
+/**
+ * Tiene traccia di un processo avviato con `detached: true`, per fermarlo con tutto il suo gruppo.
+ *
+ * Quando finisce, ciò che ha lasciato in esecuzione si ferma subito e non alla fine dei test: finché nel
+ * gruppo c'è qualcuno il sistema non riassegna quel numero, dopo sì, e mandare un segnale a un numero
+ * vecchio di minuti potrebbe fermare un programma che non c'entra.
+ */
 export function trackProcess(child: ChildProcess): void {
-  started.push(child)
   running.add(child)
-  child.once('exit', () => running.delete(child))
+  child.once('exit', () => {
+    running.delete(child)
+    signalGroup(child, 'SIGKILL')
+  })
 }
 
 /** Avvia un programma in un gruppo di processi proprio, con l'output in un file di log. */
@@ -48,7 +54,7 @@ export async function stopProcesses(): Promise<void> {
   for (const child of running) signalGroup(child, 'SIGTERM')
   const deadline = Date.now() + 5000
   while (running.size > 0 && Date.now() < deadline) await sleep(50)
-  for (const child of started) signalGroup(child, 'SIGKILL')
+  for (const child of running) signalGroup(child, 'SIGKILL')
 }
 
 export function isPortBusy(port: number): Promise<boolean> {
