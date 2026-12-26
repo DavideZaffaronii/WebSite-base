@@ -9,8 +9,8 @@ import {
 } from '../../../scripts/lib/template-values.ts'
 import { findPublishedPlaceholders } from '../../../modules/site/placeholders.ts'
 import { site } from '../../../site/site.ts'
-import { PLACEHOLDER_PAGES } from '../../fixtures/site-example/module.ts'
 import { EXAMPLE_TEMPLATE } from '../../fixtures/site-example/template.ts'
+import { FIXTURE_PLACEHOLDERS } from '../../fixtures/site-variant/names.ts'
 
 /** Esegue il vero `nuxt build`, in cartelle separate per non toccare quelle normali. */
 function build(extraEnv: Record<string, string>) {
@@ -136,10 +136,17 @@ describe('yarn build con la CSP di una route', () => {
 
 describe('yarn build con un segnaposto dei testi legali', () => {
   it('lo trova nel risultato, in una pagina statica e in una resa dal Worker, e avvisa', () => {
-    // Fino in fondo: i segnaposto si cercano in ciò che il build ha scritto. Senza ALLOW_EXAMPLE_DATA
-    // questa configurazione di prova si ferma prima, per i dati di esempio: che allora il build si fermi
-    // e cancelli il risultato lo prova test/unit/site/placeholders.test.ts, sulla stessa funzione
-    const result = build({ ALLOW_EXAMPLE_DATA: 'true', FIXTURE_PLACEHOLDERS: '1' })
+    // Fino in fondo: i segnaposto si cercano in ciò che il build ha scritto. Con la configurazione
+    // alternativa degli e2e, l'unica con cui un build completo riesce in ogni progetto: quella fissa di
+    // esempio non ha i dati che le pagine di un progetto chiedono. Senza ALLOW_EXAMPLE_DATA una
+    // configurazione di prova si ferma prima, per `SITE_DIR`: che allora il build si fermi e cancelli il
+    // risultato lo prova test/unit/site/placeholders.test.ts, sulla stessa funzione
+    const result = build({
+      ALLOW_EXAMPLE_DATA: 'true',
+      MEDIA_LOCAL: 'true',
+      SITE_DIR: 'test/fixtures/site-variant',
+      FIXTURE_PLACEHOLDERS: '1',
+    })
     const output = result.stdout + result.stderr
     const found = existsSync('.output-blocked') ? findPublishedPlaceholders('.output-blocked') : []
     rmSync('.nuxt-blocked', { recursive: true, force: true })
@@ -152,7 +159,9 @@ describe('yarn build con un segnaposto dei testi legali', () => {
     const filesOf = (text: string) => found.find((item) => item.text === text)?.files ?? []
     // Il file della pagina prerenderizzata, e il pacchetto del Worker che crea l'altra. In un progetto che
     // prerenderizza tutte le pagine anche la seconda è un file: il suo testo resta comunque nel Worker
-    expect(filesOf('[DA COMPLETARE: statica]')).toContain(`public${PLACEHOLDER_PAGES.static}.html`)
+    expect(filesOf('[DA COMPLETARE: statica]')).toContain(
+      `public/it/${FIXTURE_PLACEHOLDERS.static}.html`,
+    )
     expect(
       filesOf('[DA VERIFICARE: worker]').filter((file) => file.startsWith('server/')),
     ).not.toEqual([])

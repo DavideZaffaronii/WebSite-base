@@ -27,6 +27,15 @@ export const FIXTURE_PAGES = {
   injectedStatic: 'e2e-fixture-injected-static',
 } as const
 
+/**
+ * Pagine con un segnaposto dei testi legali, una prerenderizzata e una resa dal Worker. Esistono solo
+ * nel build che test/unit/site/build-block.test.ts chiede con `FIXTURE_PLACEHOLDERS`: nei test e2e no
+ */
+export const FIXTURE_PLACEHOLDERS = {
+  static: 'e2e-fixture-placeholder-static',
+  worker: 'e2e-fixture-placeholder',
+} as const
+
 /** Regola `swr` su un indirizzo che non esiste: serve solo a guardare cosa finisce nel pacchetto */
 export const FIXTURE_CACHED = '/it/e2e-fixture-cached'
 
