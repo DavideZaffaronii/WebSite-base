@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -23,6 +31,15 @@ import { findSiteDeploys } from '../../helpers/site-deploys.ts'
 const environments = ['production', 'preview']
 const plan = (args: string[] = [], env: Record<string, string | undefined> = {}) =>
   planDeploy(args, env, environments)
+
+/**
+ * Il lettore vero di .env, preso dove lo prende Nuxt: nuxt → @nuxt/kit → c12 (che usa dotenv). Se questa
+ * catena cambia, prima di toccare i test va riverificato come `nuxt build` legge .env
+ */
+function resolveC12(): string {
+  const fromNuxt = createRequire(resolve('node_modules/nuxt/package.json'))
+  return createRequire(fromNuxt.resolve('@nuxt/kit')).resolve('c12')
+}
 
 describe('yarn deploy', () => {
   it.each(['true', '1', 'false'])(
@@ -408,11 +425,7 @@ describe('yarn deploy', () => {
   })
 
   it('in .env legge ogni nome che legge `nuxt build`', async () => {
-    // Il lettore vero, preso dove lo prende Nuxt: nuxt → @nuxt/kit → c12 (che usa dotenv). Se questa
-    // catena cambia, prima di toccare il test va riverificato come `nuxt build` legge .env
-    const fromNuxt = createRequire(resolve('node_modules/nuxt/package.json'))
-    const c12 = createRequire(fromNuxt.resolve('@nuxt/kit')).resolve('c12')
-    const { loadDotenv } = (await import(pathToFileURL(c12).href)) as {
+    const { loadDotenv } = (await import(pathToFileURL(resolveC12()).href)) as {
       loadDotenv: (options: object) => Promise<Record<string, string>>
     }
     const cwd = mkdtempSync(join(tmpdir(), 'deploy-'))
@@ -471,6 +484,125 @@ describe('yarn deploy', () => {
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }
+  })
+})
+
+/** Registra le variabili ricevute, senza eseguire nulla del comando che sostituisce */
+const recorder = (file: string, extra = '') =>
+  `require('node:fs').writeFileSync(${JSON.stringify(file)}, JSON.stringify(process.env));${extra}`
+
+/**
+ * Una cartella da cui `scripts/deploy.ts` può arrivare in fondo senza pubblicare: `yarn` e Wrangler sono
+ * finti e annotano solo con quale ambiente sono partiti.
+ */
+function withFakeProject(
+  files: Record<string, string>,
+  check: (deploy: (shell?: Record<string, string>) => FakeDeploy, cwd: string) => void,
+) {
+  const parent = mkdtempSync(join(tmpdir(), 'deploy-'))
+  const cwd = join(parent, 'progetto')
+  const write = (path: string, content: string, mode?: number) => {
+    mkdirSync(join(path, '..'), { recursive: true })
+    writeFileSync(path, content, { mode })
+  }
+  const logs = { yarn: join(parent, 'yarn.json'), wrangler: join(parent, 'wrangler.json') }
+  // Ciò che il build vero scriverebbe: senza, Wrangler non partirebbe
+  const build = `const fs = require('node:fs');
+    fs.mkdirSync('.output/server', { recursive: true });
+    fs.mkdirSync('.output/public', { recursive: true });
+    fs.writeFileSync('.output/server/index.mjs', '')`
+  write(
+    join(parent, 'bin/yarn'),
+    `#!${process.execPath}\n${recorder(logs.yarn, `(() => {${build}})()`)}`,
+    0o755,
+  )
+  write(join(cwd, 'node_modules/wrangler/bin/wrangler.js'), recorder(logs.wrangler))
+  const config = {
+    name: 'prova-deploy',
+    compatibility_date: '2026-01-01',
+    main: '.output/server/index.mjs',
+    assets: { directory: '.output/public' },
+    env: { production: { name: 'prova-deploy' } },
+  }
+  write(join(cwd, 'wrangler.jsonc'), JSON.stringify(config))
+  for (const [file, content] of Object.entries(files)) write(join(cwd, file), content)
+  const readLog = (file: string) =>
+    existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>) : null
+  try {
+    check((shell = {}) => {
+      for (const file of Object.values(logs)) rmSync(file, { force: true })
+      const { status, stderr } = spawnSync(process.execPath, [resolve('scripts/deploy.ts')], {
+        cwd,
+        env: { PATH: `${join(parent, 'bin')}:${process.env.PATH}`, HOME: parent, ...shell },
+        encoding: 'utf8',
+      })
+      return { status, stderr, yarn: readLog(logs.yarn), wrangler: readLog(logs.wrangler) }
+    }, cwd)
+  } finally {
+    rmSync(parent, { recursive: true, force: true })
+  }
+}
+
+interface FakeDeploy {
+  status: number | null
+  stderr: string
+  /** Variabili ricevute dal comando, `null` se non è mai partito */
+  yarn: Record<string, string> | null
+  wrangler: Record<string, string> | null
+}
+
+describe('le credenziali per pubblicare', () => {
+  const CREDENTIALS = {
+    ...{ CLOUDFLARE_API_TOKEN: 'riservato', CLOUDFLARE_ACCOUNT_ID: 'riservato' },
+    ...{ CF_API_TOKEN: 'riservato', WRANGLER_R2_SQL_AUTH_TOKEN: 'riservato' },
+    ...{ R2_SECRET_ACCESS_KEY: 'riservato' },
+  }
+
+  it('dalla shell arrivano a Wrangler e non a `yarn build`, che riceve tutto il resto', () => {
+    withFakeProject({}, (deploy) => {
+      const { status, stderr, yarn, wrangler } = deploy({ ...CREDENTIALS, ALTRA: 'x' })
+      expect(status, stderr).toBe(0)
+      expect(wrangler).toMatchObject({ ...CREDENTIALS, ALTRA: 'x' })
+      expect(yarn).toMatchObject({ ALTRA: 'x' })
+      expect(JSON.stringify(yarn)).not.toContain('riservato')
+      for (const name of Object.keys(CREDENTIALS)) expect(yarn).not.toHaveProperty(name)
+    })
+  })
+
+  it('scritte in .env, `nuxt build` le trova già presenti ma vuote, e quindi non le legge', async () => {
+    const text = 'CLOUDFLARE_API_TOKEN=riservato\nR2_SECRET_ACCESS_KEY=riservato\nALTRA=x\n'
+    let received: Record<string, string> | null = null
+    withFakeProject({ '.env': text }, (deploy) => {
+      received = deploy({ CLOUDFLARE_API_TOKEN: 'riservato' }).yarn
+    })
+    expect(received).toMatchObject({ CLOUDFLARE_API_TOKEN: '', R2_SECRET_ACCESS_KEY: '' })
+    expect(received).not.toHaveProperty('ALTRA')
+
+    // Lo stesso lettore di `nuxt build`, sullo stesso file
+    const { setupDotenv } = (await import(pathToFileURL(resolveC12()).href)) as {
+      setupDotenv: (options: object) => Promise<unknown>
+    }
+    const cwd = mkdtempSync(join(tmpdir(), 'deploy-'))
+    try {
+      writeFileSync(join(cwd, '.env'), text)
+      const env: Record<string, string> = { ...received! }
+      await setupDotenv({ cwd, fileName: '.env', env })
+      expect(env).toMatchObject({ CLOUDFLARE_API_TOKEN: '', R2_SECRET_ACCESS_KEY: '', ALTRA: 'x' })
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('in .env.yarn fermano tutto, perché Yarn le darebbe comunque al build', () => {
+    withFakeProject({ '.env.yarn': 'ALTRA=x\nCLOUDFLARE_API_TOKEN=riservato\n' }, (deploy, cwd) => {
+      const refused = deploy()
+      expect(refused).toMatchObject({ status: 1, yarn: null, wrangler: null })
+      expect(refused.stderr).toContain('- CLOUDFLARE_API_TOKEN')
+      expect(refused.stderr).toContain('.env.local')
+      expect(refused.stderr).not.toMatch(/riservato|ALTRA/)
+      writeFileSync(join(cwd, '.env.yarn'), 'ALTRA=x\n')
+      expect(deploy().status).toBe(0)
+    })
   })
 })
 

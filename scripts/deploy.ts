@@ -7,7 +7,16 @@
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { collectVariables, findRefusal, planDeploy, runDeploy, type Step } from './lib/deploy.ts'
+import {
+  collectVariables,
+  environmentFor,
+  findRefusal,
+  findYarnFileRefusal,
+  planDeploy,
+  runDeploy,
+  YARN_FILE,
+  type Step,
+} from './lib/deploy.ts'
 
 function fail(message: string): never {
   console.error(message)
@@ -15,24 +24,25 @@ function fail(message: string): never {
 }
 
 const args = process.argv.slice(2)
-const env = collectVariables(args, process.env, (name) =>
-  existsSync(name) ? readFileSync(name, 'utf8') : undefined,
-)
+const readFile = (name: string) => (existsSync(name) ? readFileSync(name, 'utf8') : undefined)
+const env = collectVariables(args, process.env, readFile)
 
 // Prima di leggere qualunque altra cosa: con una di quelle variabili non parte nemmeno il build
-const refusal = findRefusal(args, env)
+const refusal = findRefusal(args, env) ?? findYarnFileRefusal(readFile(YARN_FILE) ?? '')
 if (refusal) fail(refusal)
 
 const { listEnvironments, readPublishedPaths } = await import('./lib/read-wrangler.ts')
 const plan = planDeploy(args, env, listEnvironments())
 if (!plan.ok) fail(plan.message)
 
-function run([command, ...args]: Step): boolean {
+function run(step: Step): boolean {
+  const [command, ...args] = step
   const [program, programArgs] =
     command === 'wrangler'
       ? [process.execPath, ['node_modules/wrangler/bin/wrangler.js', ...args]]
       : [command, args]
-  return spawnSync(program, programArgs, { stdio: 'inherit' }).status === 0
+  const stepEnv = environmentFor(step, process.env, readFile('.env'))
+  return spawnSync(program, programArgs, { stdio: 'inherit', env: stepEnv }).status === 0
 }
 
 const published = readPublishedPaths(plan.target)
