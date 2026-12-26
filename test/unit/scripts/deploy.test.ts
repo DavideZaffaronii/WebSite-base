@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -707,6 +708,24 @@ describe('yarn deploy pubblica solo ciò che è in un commit', () => {
       [put('server/api/debug.log'), '- server/api/debug.log'],
       [put('public/.cache/pagina.html'), '- public/.cache/pagina.html'],
       [put('app/.env.local', 'VITE_X=1'), '- app/.env.local'],
+      // Una cartella di configurazione ignorata per intero, e una cartella del codice che è un collegamento
+      ...['.config/nitro.ts', 'nuxt.config/index.ts'].map(
+        (file): [(cwd: string) => void, string] => [
+          (cwd) => (
+            writeFileSync(join(cwd, '.git/info/exclude'), `${file.split('/')[0]}/\n`),
+            put(file)(cwd)
+          ),
+          `- ${file}`,
+        ],
+      ),
+      [
+        (cwd) => {
+          writeFileSync(join(cwd, '.git/info/exclude'), 'layers\n')
+          put('../altrove/grafica/nuxt.config.ts')(cwd)
+          symlinkSync('../altrove', join(cwd, 'layers'))
+        },
+        '- layers\n',
+      ],
     ])
   })
 
@@ -753,6 +772,31 @@ describe('yarn deploy pubblica solo ciò che è in un commit', () => {
       [put('../.nuxtrc', 'site.url=https://altro.example\n'), /- ~\/\.nuxtrc: site\.url\n/],
       [put('../.config/.nuxtrc', 'site.url=x\n'), /- ~\/\.config\/\.nuxtrc: site\.url\n/],
     ])
+  })
+
+  it('trova il .nuxtrc di una cartella superiore: da un worktree Nuxt legge quello del repository', () => {
+    expectRefusals([
+      [
+        (cwd) => {
+          // Come .claude/worktrees/<nome>: qui dentro `.git` è un file, e per Nuxt il progetto è fuori
+          put('../.git/config', '')(cwd)
+          put('../.nuxtrc', 'app.baseURL=/altro/\n')(cwd)
+        },
+        /app\.baseURL/,
+      ],
+    ])
+    const root = mkdtempSync(join(tmpdir(), 'deploy-'))
+    const cwd = join(root, 'a/b/progetto')
+    try {
+      put('app/app.vue')(cwd)
+      git(cwd, 'init', '--quiet')
+      commitAll(cwd)
+      writeFileSync(join(root, 'a/.nuxtrc'), 'app.baseURL=/altro/\n')
+      const message = findTreeRefusal(readTreeState(cwd, { HOME: join(root, 'casa') }))
+      expect(message).toContain(`- ${join('..', '..', '.nuxtrc')}: app.baseURL`)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('con molti file ne elenca una parte, e dice quanti ne restano', () => {

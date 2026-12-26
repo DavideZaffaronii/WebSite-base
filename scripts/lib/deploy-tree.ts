@@ -5,7 +5,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 
 /** Cartelle da cui il build prende codice, testi e file da pubblicare */
 const SOURCE_DIRS = [
@@ -16,14 +16,16 @@ const SOURCE_DIRS = [
 /** Li scrive il sistema operativo appena si apre una cartella: non cambiano nulla */
 const SYSTEM_FILES = /(?:^|\/)(?:\.DS_Store|Thumbs\.db)$/
 
+/** Cartelle di configurazione: quella comune e quella con cui Nuxt può sostituire nuxt.config.ts */
+const CONFIG_DIRS = ['.config', 'nuxt.config']
+
 /**
  * File di configurazione che gli strumenti del build cercano da soli nella cartella del progetto. Trovati
  * registrando ogni file cercato da `yarn build`, con Nuxt 4.7 e Nitro 2.
  */
 const CONFIG_FILES = [
-  // Nuxt e Nitro: anche in `.config/`, e in qualunque formato (.ts, .js, .json, .yaml…)
-  /^\.config\//,
-  /^(?:nuxt|nitro)\.(?:config|schema)(?:\.|\/|$)/,
+  // Nuxt e Nitro, in qualunque formato (.ts, .js, .json, .yaml…)
+  /^(?:nuxt|nitro)\.(?:config|schema)\./,
   /^\.(?:nitrorc|nuxtignore)$/,
   // Vite, e ciò che riscrive il CSS
   /^(?:vite|postcss|cssnano)\.config\./,
@@ -80,7 +82,8 @@ function listed(title: string, items: readonly string[], remedy: string): string
 
 const isBuildInput = (path: string) =>
   !SYSTEM_FILES.test(path) &&
-  (SOURCE_DIRS.some((dir) => path.startsWith(`${dir}/`)) ||
+  // Anche la cartella stessa: così git nomina un collegamento a una cartella che sta altrove
+  ([...SOURCE_DIRS, ...CONFIG_DIRS].some((dir) => path === dir || path.startsWith(`${dir}/`)) ||
     CONFIG_FILES.some((pattern) => pattern.test(path)))
 
 /**
@@ -151,15 +154,24 @@ function git(rootDir: string, args: readonly string[]): string[] | null {
 
 type Env = Readonly<Record<string, string | undefined>>
 
+/** La cartella e tutte quelle che la contengono */
+const ancestors = (dir: string): string[] =>
+  dirname(dir) === dir ? [dir] : [dir, ...ancestors(dirname(dir))]
+
 /** Dove Nuxt cerca `.nuxtrc`, con il nome da mostrare */
 function nuxtrcFiles(rootDir: string, env: Env): [label: string, path: string][] {
   const home = env.HOME || homedir()
   const config = env.XDG_CONFIG_HOME || join(home, '.config')
-  return [
-    [NUXTRC, join(rootDir, NUXTRC)],
+  const personal: [string, string][] = [
     [`~/${NUXTRC}`, join(home, NUXTRC)],
     [join(config, NUXTRC).replace(home, '~'), join(config, NUXTRC)],
   ]
+  // Nuxt legge anche quello del "workspace": la cartella superiore più vicina con `.git/config`, o con i
+  // file di alcuni strumenti. Da un worktree è il repository da cui nasce. Si guardano tutte
+  const above = ancestors(rootDir)
+    .map((dir): [string, string] => [relative(rootDir, join(dir, NUXTRC)), join(dir, NUXTRC)])
+    .filter(([, path]) => !personal.some(([, known]) => known === path))
+  return [...above, ...personal]
 }
 
 /** `null` se non è un repository git, o se git non c'è: non si può sapere cosa andrebbe online */
@@ -174,7 +186,7 @@ export function readTreeState(rootDir: string, env: Env = process.env): TreeStat
   const ignoredFiles = ['ls-files', '--others', '--ignored', '--exclude-standard', '-z']
   const topLevel = git(rootDir, [...ignoredFiles, '--directory'])
   // A parte e file per file: una cartella ignorata lì dentro comparirebbe con il solo nome
-  const sources = git(rootDir, [...ignoredFiles, '--', ...SOURCE_DIRS])
+  const sources = git(rootDir, [...ignoredFiles, '--', ...SOURCE_DIRS, ...CONFIG_DIRS])
   if (!changes || !flags || !topLevel || !sources) return null
   return {
     changes,
