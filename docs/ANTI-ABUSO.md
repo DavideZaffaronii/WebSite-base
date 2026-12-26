@@ -289,9 +289,55 @@ Se la accendi (`email.autoReply` in `site/site.ts`): al massimo una al giorno pe
 
 ## Configurare Cloudflare
 
+### Regola WAF contro i bot che cercano falle
+
+Appena un dominio è online, molti bot vi cercano le falle di altri sistemi: `/wp-login.php`, `/.env`, `/.git/config`. Qui non trovano nulla, ma ogni indirizzo che non è un file **arriva al Worker**, che deve rispondere 404: è una richiesta tolta alle 100.000 al giorno del piano gratuito, che sono **di tutto l'account**. Un bot insistente, o uno per ogni sito, può esaurirle, e da quel momento form e pagine dinamiche si fermano fino a mezzanotte UTC, **in tutti i progetti**. Questa regola li ferma prima del Worker. Consigliata per ogni sito.
+
+È una _custom rule_, diversa dalla regola di rate limiting qui sotto: sul piano gratuito se ne possono avere **5** per dominio, e ne basta una ([fonte](https://developers.cloudflare.com/waf/custom-rules/#availability)).
+
+1. Dashboard → il dominio → **Security** → **Security rules** → **Create rule** → **Custom rules**.
+2. Nome: `bot`
+3. **When incoming requests match** → **Edit expression**, e incolla:
+
+   ```txt
+   ends_with(lower(http.request.uri.path), ".php")
+   or lower(http.request.uri.path) contains ".php/"
+   or ends_with(lower(http.request.uri.path), ".asp")
+   or ends_with(lower(http.request.uri.path), ".aspx")
+   or ends_with(lower(http.request.uri.path), ".jsp")
+   or ends_with(lower(http.request.uri.path), ".sql")
+   or starts_with(lower(http.request.uri.path), "/wp-")
+   or lower(http.request.uri.path) contains "/wp-admin"
+   or lower(http.request.uri.path) contains "/wp-content/"
+   or lower(http.request.uri.path) contains "/wp-includes/"
+   or starts_with(lower(http.request.uri.path), "/phpmyadmin")
+   or starts_with(lower(http.request.uri.path), "/cgi-bin/")
+   or (http.request.uri.path contains "/." and not starts_with(http.request.uri.path, "/.well-known/"))
+   ```
+
+4. **Then take action**: _Block_
+5. **Deploy**
+
+L'ultima riga ferma tutti i file nascosti (`/.env`, `/.git/…`, `/.aws/…`), tranne `/.well-known/`, che serve a certificati e servizi veri. Prima di attivarla:
+
+- **Vale per tutto il dominio, sottodomini compresi.** Se su un altro sottodominio c'è un sito in WordPress o in PHP, lo bloccherebbe: racchiudi l'espressione tra parentesi e mettici davanti `http.host eq "www.azienda.it" and`, con il dominio di questo sito.
+- **Se il progetto ha un indirizzo che finisce così**, per esempio un vecchio `/contatti.php` da reindirizzare, togli la riga che lo riguarda: la regola arriva prima anche dei redirect del sito.
+- Non serve allungarla all'infinito: ferma il grosso, non chi sceglie un indirizzo inesistente qualunque. Per quello vale [ciò che questi controlli non fermano](#cosa-questi-controlli-non-fermano). L'operatore `matches` (espressioni regolari) sul piano gratuito non c'è.
+
+Poi prova, con il dominio vero:
+
+```sh
+curl -sI https://www.azienda.it/.env
+curl -sI https://www.azienda.it/it
+```
+
+La prima deve dare `403` e la seconda la risposta di sempre. Con `npx wrangler tail --env production` aperto, la prima non deve comparire. Ciò che la regola ferma si vede in **Security** → **Events**.
+
+> **Non verificato sul servizio reale.** Sintassi, numero di regole e azioni vengono dalla documentazione di Cloudflare di dicembre 2026 ([operatori](https://developers.cloudflare.com/ruleset-engine/rules-language/operators/), [funzioni](https://developers.cloudflare.com/ruleset-engine/rules-language/functions/)). In locale le regole WAF non esistono: che l'espressione sia accettata lo dice la dashboard, che le richieste fermate non arrivino al Worker lo dice la prova qui sopra. Che di conseguenza non contino nella quota è la lettura della documentazione, che mette le regole WAF [prima dei Worker](https://developers.cloudflare.com/rules/normalization/) ma non lo scrive in modo esplicito: lo confermano i numeri in dashboard → Workers & Pages → il Worker → Metrics.
+
 ### Regola WAF
 
-Il piano gratuito ne permette **una**, che conta le richieste per IP su **10 secondi** e blocca per **10 secondi**; si può filtrare solo per percorso ([fonte](https://developers.cloudflare.com/waf/rate-limiting-rules/)). Ferma le raffiche prima che consumino la quota del Worker, non lo spam lento.
+Il piano gratuito ne permette **una** di questo tipo (_rate limiting_), che conta le richieste per IP su **10 secondi** e blocca per **10 secondi**; si può filtrare solo per percorso ([fonte](https://developers.cloudflare.com/waf/rate-limiting-rules/)). Ferma le raffiche prima che consumino la quota del Worker, non lo spam lento.
 
 1. Dashboard → il dominio → **Security** → **Security rules** → **Create rule** → **Rate limiting rules**.
 2. Nome: `api`
@@ -328,7 +374,7 @@ I livelli sopra proteggono l'invio di email e la reputazione del dominio. **Non*
 
 - Anche una richiesta rifiutata dal Worker (`403`, `429`…) è una richiesta del Worker: i livelli 0 e 2 risparmiano lavoro e chiamate ai contatori, non la quota.
 - La regola WAF conta solo `/api/` e solo raffiche: sotto 15 richieste in 10 secondi un indirizzo ne fa comunque più di 100.000 al giorno.
-- **Cosa riduce il danno:** prerenderizzare tutte le pagine che non hanno bisogno del Worker, a partire da quella dei contatti (con `rootPage: 'static'` se lo sono tutte), così a quote finite il sito resta visibile con email e telefono; passare al piano a pagamento dei Worker, che non ha il limite giornaliero ma fa pagare l'eccedenza; _Under Attack Mode_ mentre l'attacco è in corso.
+- **Cosa riduce il danno:** la [regola contro i bot che cercano falle](#regola-waf-contro-i-bot-che-cercano-falle), che toglie il traffico inutile di ogni giorno; prerenderizzare tutte le pagine che non hanno bisogno del Worker, a partire da quella dei contatti (con `rootPage: 'static'` se lo sono tutte), così a quote finite il sito resta visibile con email e telefono; passare al piano a pagamento dei Worker, che non ha il limite giornaliero ma fa pagare l'eccedenza; _Under Attack Mode_ mentre l'attacco è in corso.
 
 ## Durante un attacco
 

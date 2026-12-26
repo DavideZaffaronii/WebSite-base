@@ -223,8 +223,9 @@ Alcune funzioni di Cloudflare modificano le pagine o aggiungono script. Vanno sp
 Poi:
 
 1. **Dominio senza `www`.** Rules → Create rule → Redirect Rule, modello "Redirect from root to WWW". Se il dominio principale non ha già un record DNS, aggiungine uno con proxy attivo: tipo `AAAA`, nome `@`, valore `100::`.
-2. **Regola di rate limiting**: [ANTI-ABUSO.md](ANTI-ABUSO.md#regola-waf).
-3. Verifica le intestazioni su [securityheaders.com](https://securityheaders.com) e che la console del browser non riporti errori.
+2. **Regola contro i bot che cercano falle** (`.php`, `/wp-`, `.env`…), perché non consumino la quota del Worker: [ANTI-ABUSO.md](ANTI-ABUSO.md#regola-waf-contro-i-bot-che-cercano-falle).
+3. **Regola di rate limiting**: [ANTI-ABUSO.md](ANTI-ABUSO.md#regola-waf).
+4. Verifica le intestazioni su [securityheaders.com](https://securityheaders.com) e che la console del browser non riporti errori.
 
 ## Deploy successivi
 
@@ -306,6 +307,7 @@ Valori letti sulla documentazione Cloudflare a dicembre 2026. Quelli giornalieri
 | Image Transformations       | 5.000 trasformazioni uniche al mese (spente nella base)                 | Le nuove dimensioni non vengono generate                               |
 | Log dei Worker              | 7 giorni al massimo, 500 MB al giorno                                   | I log in più si perdono                                                |
 | Regole WAF di rate limiting | 1                                                                       | —                                                                      |
+| Regole WAF personalizzate   | 5 per dominio, senza espressioni regolari                               | —                                                                      |
 
 - **Rate Limiting binding**: la documentazione non dichiara né un costo né la disponibilità sul piano gratuito. Se il deploy lo rifiutasse, segnalalo prima di toglierlo: è il primo filtro contro le raffiche.
 - **Consumo del form di contatto**: ogni apertura del form usa 1 richiesta al Worker e 2 al Durable Object; ogni invio 1 richiesta e di norma 4 al Durable Object, 6 con la risposta automatica (dettagli in [ANTI-ABUSO.md](ANTI-ABUSO.md#quanto-costa-un-invio)).
