@@ -21,6 +21,8 @@ L'ordine conta: **il deploy si rifiuta di partire se mancano i segreti** (`secre
 9. [Invio di prova](#9-invio-di-prova)
 10. [Impostazioni del dominio](#10-impostazioni-del-dominio)
 
+**Questo elenco è quello della base.** Un progetto con un database, altri bucket o attività pianificate ha passi in più, che si agganciano a quelli qui sopra: sono in [Passi del progetto](#passi-del-progetto), in fondo, e ognuno dice quando va fatto. **Leggili ora, prima di cominciare**: chi segue solo i passi 1–10 pubblica, per esempio, senza aver applicato le migrazioni del database. I due punti in cui si saltano più facilmente sono richiamati al [passo 4](#4-bucket-delle-immagini) e al [passo 8](#8-primo-deploy).
+
 ## 1. Account e dominio
 
 1. Crea un account su [dash.cloudflare.com](https://dash.cloudflare.com/sign-up) (gratuito) e attiva la verifica in due passaggi: My Profile → Authentication. Se hai già un account con altri progetti, decidi se usare quello: i limiti del piano gratuito valgono **per account**, non per sito.
@@ -98,9 +100,9 @@ Ogni bucket elencato in `r2_buckets`, blocco `production` di `wrangler.jsonc`, v
 npx wrangler r2 bucket create <nome-bucket> --jurisdiction eu
 ```
 
-Se il progetto ha altri bucket, ripeti il comando per ognuno, con la giurisdizione scritta accanto al nome (nessuna opzione se non c'è). Database, code e ogni altra risorsa del progetto si creano ora: [Passi del progetto](#passi-del-progetto).
-
 Se Wrangler, creato il bucket, propone di aggiungerlo a `wrangler.jsonc` (_Would you like Wrangler to add it on your behalf?_), **rispondi di no**: il bucket nel file c'è già, e lui lo scriverebbe una seconda volta, nel blocco sbagliato. Vale per ogni comando che crea una risorsa.
+
+Se il progetto ha altri bucket, ripeti il comando per ognuno, con la giurisdizione scritta accanto al nome (nessuna opzione se non c'è). Database, code e ogni altra risorsa del progetto si creano ora: [Passi del progetto](#passi-del-progetto).
 
 Solo per il bucket delle immagini servono poi il dominio pubblico e le credenziali per pubblicare: [IMMAGINI.md](IMMAGINI.md#preparare-la-produzione).
 
@@ -119,11 +121,11 @@ Va fatto **prima** del deploy a ogni aggiunta: il sito cerca subito le immagini 
 
 Vanno inseriti **tutti quelli elencati in `secrets.required`**, blocco `production` di `wrangler.jsonc`: nella base `ALTCHA_HMAC_KEY`, `LOG_HMAC_KEY` e `BREVO_API_KEY`, più quelli del progetto. I comandi, da eseguire nella cartella del progetto, sono in [SEGRETI.md](SEGRETI.md#inserire-i-segreti-in-produzione). Per `BREVO_API_KEY` serve prima [configurare Brevo](FORM-CONTATTO.md#configurare-brevo).
 
+**Non tutti i segreti si creano allo stesso modo.** Quelli della base che si generano (`ALTCHA_HMAC_KEY`, `LOG_HMAC_KEY`) si possono rifare in ogni momento senza danno, quindi vanno da `openssl` a Cloudflare con una pipe e non restano da nessuna parte. Un segreto del progetto **da cui dipendono dati già salvati**, per esempio una chiave che cifra ciò che sta nel database, è un'altra cosa: perderlo vuol dire perdere quei dati, e con la pipe non ne resta una copia. Va generato, **salvato prima nel password manager**, e poi incollato quando Wrangler lo chiede: [come](SEGRETI.md#un-segreto-da-cui-dipendono-dati-già-salvati). Quali segreti del progetto sono di questo tipo lo dicono i [passi del progetto](#passi-del-progetto) e la tabella dei segreti del progetto in SEGRETI.md.
+
 Al primo comando il Worker non esiste ancora: Wrangler ne crea uno vuoto con il nome giusto e ci mette il segreto. Con la pipe (`openssl … | …`) lo fa senza chiedere conferma.
 
 Alla fine controlla che ci siano tutti:
-
-**Non tutti i segreti si creano allo stesso modo.** Quelli della base che si generano (`ALTCHA_HMAC_KEY`, `LOG_HMAC_KEY`) si possono rifare in ogni momento senza danno, quindi vanno da `openssl` a Cloudflare con una pipe e non restano da nessuna parte. Un segreto del progetto **da cui dipendono dati già salvati**, per esempio una chiave che cifra ciò che sta nel database, è un'altra cosa: perderlo vuol dire perdere quei dati, e con la pipe non ne resta una copia. Va generato, **salvato prima nel password manager**, e poi incollato quando Wrangler lo chiede: [come](SEGRETI.md#un-segreto-da-cui-dipendono-dati-già-salvati). Quali segreti del progetto sono di questo tipo lo dicono i [passi del progetto](#passi-del-progetto) e la tabella dei segreti del progetto in SEGRETI.md.
 
 ```sh
 npx wrangler secret list --env production
@@ -140,11 +142,13 @@ yarn build
 yarn cf:check
 ```
 
-`yarn build` senza variabili aggiuntive è già un controllo: si ferma se restano dati di esempio, pagine legali mancanti o, nei testi che pubblica, un segnaposto `[DA COMPLETARE …]` o `[DA VERIFICARE …]` dei [template legali](legal-templates/README.md#segnaposto). `yarn cf:check` simula il deploy di ogni ambiente **senza account**: verifica configurazione, tipi e peso del Worker. Non può verificare che bucket, segreti e dominio esistano davvero.
-
 Alla fine del build Nuxt stampa due suggerimenti, `npx nuxt preview` e `npx wrangler deploy .output/server/index.mjs --assets .output/public`: **ignorali**. Per provare in locale c'è `yarn preview`, e quel `wrangler deploy`, senza `--env`, pubblicherebbe la configurazione locale: si pubblica solo con `yarn deploy`, al [passo 8](#8-primo-deploy).
 
+`yarn build` senza variabili aggiuntive è già un controllo: si ferma se restano dati di esempio, pagine legali mancanti o, nei testi che pubblica, un segnaposto `[DA COMPLETARE …]` o `[DA VERIFICARE …]` dei [template legali](legal-templates/README.md#segnaposto). `yarn cf:check` simula il deploy di ogni ambiente **senza account**: verifica configurazione, tipi e peso del Worker. Non può verificare che bucket, segreti e dominio esistano davvero.
+
 ## 8. Primo deploy
+
+**Prima**, se il progetto ne ha: i [passi del progetto](#passi-del-progetto) che vanno fatti prima di pubblicare, per esempio le migrazioni di un database. Nella base non ce ne sono.
 
 ```sh
 yarn deploy
@@ -241,7 +245,7 @@ Se ci sono immagini nuove, prima quelle:
 yarn media:sync --remote
 ```
 
-Poi il sito:
+Poi i [passi del progetto](#passi-del-progetto) che si ripetono a ogni deploy, se ce ne sono (per esempio le migrazioni nuove). Infine il sito:
 
 ```sh
 yarn deploy
@@ -333,3 +337,9 @@ Della base restano nella UE, per configurazione, le immagini (bucket R2) e i con
 ## Passi del progetto
 
 Nella base non ce ne sono. Le repo derivate aggiungono qui i propri (database, altri bucket, attività pianificate).
+
+Per ogni passo va scritto **quando** si fa, con le parole dei passi qui sopra, perché chi pubblica arriva qui da tre punti della guida:
+
+- **una volta, prima del primo deploy**: dopo quale passo (di solito il [4](#4-bucket-delle-immagini), dove si creano le risorse);
+- **prima di ogni deploy**: ciò che va ripetuto anche nei [deploy successivi](#deploy-successivi), come le migrazioni di un database;
+- **dopo il deploy**: le verifiche in più rispetto al [passo 9](#9-invio-di-prova).
