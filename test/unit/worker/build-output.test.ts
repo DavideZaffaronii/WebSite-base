@@ -46,6 +46,43 @@ describe('_headers', () => {
   })
 })
 
+describe('riga della CSP troppo lunga', () => {
+  const hashes = (count: number) =>
+    Array.from({ length: count }, (_, i) => `'sha256-${String(i).padStart(43, 'a')}='`)
+  const domains = (count: number) => Array.from({ length: count }, (_, i) => `https://sito-${i}.it`)
+  const messageOf = (...sources: string[]) => {
+    const csp = `default-src 'self'; script-src 'self' ${sources.join(' ')}; img-src 'self'`
+    try {
+      mergeHeadersFile('', { headers: { 'Content-Security-Policy': csp }, noindexOrigins: [] })
+    } catch (error) {
+      return (error as Error).message
+    }
+    return ''
+  }
+
+  it('nomina i domini e gli script inline, con quanto pesano, e consiglia sul più pesante', () => {
+    // Ogni voce conta anche lo spazio che la precede
+    const byHashes = messageOf(...hashes(40), ...domains(2))
+    expect(byHashes).toContain('hash di script inline: 40, 2160 caratteri')
+    expect(byHashes).toContain('domini: 2, 36 caratteri')
+    expect(byHashes).toMatch(/Pesano di più gli hash[^]*useHead/)
+    expect(byHashes).not.toContain('Pesano di più i domini')
+
+    const byDomains = messageOf(...hashes(2), ...domains(100))
+    expect(byDomains).toContain('hash di script inline: 2, 108 caratteri')
+    expect(byDomains).toContain('domini: 100, 1890 caratteri')
+    expect(byDomains).toMatch(/Pesano di più i domini[^]*site\/security\.ts/)
+    expect(byDomains).not.toContain('Pesano di più gli hash')
+  })
+
+  it('per un’altra intestazione non parla di CSP', () => {
+    const headers = { 'Permissions-Policy': 'x'.repeat(2000) }
+    const merge = () => mergeHeadersFile('', { headers, noindexOrigins: [] })
+    expect(merge).toThrow(/Permissions-Policy/)
+    expect(merge).not.toThrow(/CSP|domini/)
+  })
+})
+
 describe('routeRules', () => {
   it('toglie `swr` solo quando Nitro l’ha già tradotto in `cache`', () => {
     const cache = { swr: true, maxAge: 60 }
