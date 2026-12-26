@@ -346,6 +346,33 @@ Mai `--no-verify`, che al commit salterebbe anche gitleaks.
 
 `enableScripts: false` in `.yarnrc.yml`: nessun pacchetto esegue codice durante `yarn install`. Quelli che ne avrebbero uno sono in `dependenciesMeta` con `built: false` e funzionano comunque. Per abilitarne uno: `built: true`, scrivendo il motivo (qui, o in [DIPENDENZE-PROGETTO.md](DIPENDENZE-PROGETTO.md) se serve a un progetto). Inoltre `npmMinimalAgeGate: 3d` rifiuta le versioni pubblicate da meno di tre giorni.
 
+### Aggiornare Yarn
+
+`packageManager` in `package.json` contiene la versione di Yarn **e il suo hash**: `yarn@<versione>+sha512.<hash>`. Quando Corepack scarica quella versione confronta il file con l'hash e, se non coincide, si ferma (`Mismatch hashes`) senza eseguirlo. Una versione già scaricata sul computer non viene ricontrollata; in CI si scarica ogni volta. Vanno quindi cambiati **insieme**, e lo fa questo comando (Dependabot non aggiorna questa voce):
+
+```sh
+corepack use yarn@4.19.0
+```
+
+con la versione nuova al posto di quella dell'esempio. Scrive versione e hash, poi esegue `yarn install`: controlla con `git diff` che in `yarn.lock` non sia cambiato altro. L'hash è calcolato su ciò che ha appena scaricato da `repo.yarnpkg.com`. Per confrontarlo con una seconda fonte, il registro npm, il risultato di questo comando deve essere lo stesso:
+
+```sh
+curl -s https://registry.npmjs.org/@yarnpkg/cli-dist/-/cli-dist-4.19.0.tgz | tar -xzOf - package/bin/yarn.js | shasum -a 512
+```
+
+Cambiando solo la versione a mano, senza l'hash, Yarn funzionerebbe ma senza verifica: per questo un test lo rifiuta. Anche Corepack ha una versione fissa, in `.github/workflows/ci.yml` e nel README: si cambiano insieme.
+
+### `h3`, `@nuxt/kit` e `nitropack` non dichiarati
+
+Il codice della base li importa, ma in `package.json` non ci sono, ed è una scelta. Sono dipendenze di Nuxt e devono essere **la stessa copia** che usa Nuxt: dichiarandoli, un aggiornamento di Nuxt (o di Dependabot, che li tratterebbe come pacchetti a sé) potrebbe installarne due versioni diverse. Questi pacchetti si scambiano oggetti (la richiesta, gli errori, il contesto di Nuxt) e due versioni non è detto che si capiscano: l'errore può comparire solo a sito acceso. Senza dichiararli arriva sempre quella che Yarn mette in cima a `node_modules/`, che oggi è quella di Nuxt.
+
+Non è garantito che resti così: un altro pacchetto di sviluppo installa già `h3` 2, incompatibile, in una cartella sua. Se un aggiornamento le scambiasse, `test/unit/ci/toolchain.test.ts` fallisce. In quel caso:
+
+1. `yarn why h3` (o il pacchetto indicato dal test) mostra chi porta ogni versione.
+2. Se la causa è un aggiornamento appena fatto, prova prima `yarn dedupe`; se non basta, rimandalo o aggiorna insieme anche Nuxt.
+3. Se il pacchetto è sparito perché Nuxt non lo usa più, vanno cambiati gli import: di solito è il passaggio a una versione maggiore di Nuxt o Nitro, e la sua guida dice con cosa.
+4. Solo se non c'è altro modo, dichiaralo in `package.json` con la **stessa versione** che `yarn why` mostra per Nuxt, controlla che il test passi, aggiungi la riga alla tabella qui sotto e una regola `ignore` in `.github/dependabot.yml`. Va tolto appena possibile.
+
 ## Dipendenze e licenze
 
 Solo software open source e gratuito. La colonna "Dove gira" dice se il pacchetto finisce nel sito pubblicato o resta sul computer di chi sviluppa. Le versioni sono in `package.json`, fissate una per una; un test confronta questa tabella, più quella del progetto in [DIPENDENZE-PROGETTO.md](DIPENDENZE-PROGETTO.md), con `package.json` e con la licenza dichiarata da ogni pacchetto installato, così un aggiornamento che cambia licenza non passa inosservato.
