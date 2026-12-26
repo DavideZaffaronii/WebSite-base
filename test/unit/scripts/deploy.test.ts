@@ -699,6 +699,32 @@ describe('yarn deploy pubblica solo ciò che è in un commit', () => {
     ])
   })
 
+  it('il rimedio per i file nascosti a git, eseguito com’è scritto, li rende di nuovo visibili', () => {
+    for (const flag of ['--assume-unchanged', '--skip-worktree']) {
+      const home = mkdtempSync(join(tmpdir(), 'deploy-'))
+      const cwd = join(home, 'progetto')
+      try {
+        put('app/app.vue', 'uno')(cwd)
+        git(cwd, 'init', '--quiet')
+        commitAll(cwd)
+        git(cwd, 'update-index', flag, 'app/app.vue')
+        const message = findTreeRefusal(readTreeState(cwd, { HOME: home })) ?? ''
+        expect(message, flag).toContain(
+          'File di cui git non guarda più le modifiche:\n- app/app.vue',
+        )
+        // Ogni comando tra apici inversi, con il nome del file al posto di `<file>`
+        const commands = [...message.matchAll(/`git (update-index [^`]*<file>)`/g)].map(
+          ([, command]) => command!.replace('<file>', 'app/app.vue').split(' '),
+        )
+        expect(commands.length, flag).toBeGreaterThan(0)
+        for (const command of commands) git(cwd, ...command)
+        expect(findTreeRefusal(readTreeState(cwd, { HOME: home })), flag).toBeNull()
+      } finally {
+        rmSync(home, { recursive: true, force: true })
+      }
+    }
+  })
+
   it('si rifiuta con i file ignorati da git che il build legge', () => {
     expectRefusals([
       [put('.nuxtrc', 'setups.modulo="1"\napp.baseURL=/altro/\n'), /\.nuxtrc: app\.baseURL\n/],

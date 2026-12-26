@@ -118,7 +118,9 @@ export function findTreeRefusal(state: TreeState | null): string | null {
     ...listed(
       'File di cui git non guarda più le modifiche',
       hidden,
-      'Per ognuno: `git update-index --no-assume-unchanged --no-skip-worktree <file>`.',
+      // Due comandi: scritte insieme, git esegue solo la prima delle due opzioni
+      'Per ognuno: `git update-index --no-assume-unchanged <file>` e poi ' +
+        '`git update-index --no-skip-worktree <file>`.',
     ),
     ...listed(
       'File ignorati da git che cambiano ciò che si costruisce',
