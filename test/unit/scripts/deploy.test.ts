@@ -676,7 +676,12 @@ describe('yarn deploy pubblica solo ciò che è in un commit', () => {
       [(cwd) => rmSync(join(cwd, 'app/app.vue')), '- app/app.vue'],
       // Pronta per il commit, ma non ancora in un commit
       [(cwd) => (put('app/app.vue', 'due')(cwd), git(cwd, 'add', '--all')), '- app/app.vue'],
-      [(cwd) => git(cwd, 'mv', 'app/app.vue', 'app/altro.vue'), '- app/altro.vue'],
+      // Un file rinominato: il nome nuovo e quello vecchio, tutti e due per intero
+      [
+        (cwd) => git(cwd, 'mv', 'app/app.vue', 'app/altro.vue'),
+        '- app/altro.vue\n',
+        '- app/app.vue\n',
+      ],
       [
         put('app/pages/pagina con spazi è.vue'),
         'File che git non conosce:\n- app/pages/pagina con spazi è.vue',
