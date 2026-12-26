@@ -323,6 +323,33 @@ Forzano la versione di una dipendenza indiretta. Ognuna va giustificata e tolta 
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `@mapbox/node-pre-gyp/tar` 8.x | La versione richiesta (7.x) ha vulnerabilità di severità alta segnalate da `yarn npm audit`. Catena: `nitropack` → `@vercel/nft` → `@mapbox/node-pre-gyp` → `tar`. Il pacchetto usa `tar` solo nei comandi per installare e pubblicare moduli nativi, che il build non esegue | Quando `yarn why tar` mostra che `@mapbox/node-pre-gyp` richiede già una versione corretta, o non c'è più |
 
+### Avvisi noti di `yarn npm audit`
+
+La CI si ferma per le vulnerabilità di severità **alta** o critica (`yarn npm audit --all --recursive --severity high`), e oggi non ce ne sono. Senza `--severity` compaiono anche questi avvisi **moderati**, noti e accettati (stato a dicembre 2026):
+
+| Pacchetto                 | Avviso                                                                                                                                                                                                               | Chi lo porta                                                                                           |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `glob` 13.0.7             | Uno schema di ricerca costruito ad arte può bloccare il programma che lo elabora ([GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c))                                                          | `@vue/test-utils` → `js-beautify`                                                                      |
+| `minimatch` 10.2.6        | Come sopra, più uno schema che trova più o meno file del dovuto ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)) | `@vue/test-utils` → `js-beautify` → `editorconfig` e `glob`; `nitropack` → `archiver` → `readdir-glob` |
+| `node-domexception` 1.0.0 | Non è una vulnerabilità: il pacchetto è superato, perché Node ha già ciò che offre                                                                                                                                   | `wrangler` → `cloudflare` → `formdata-node`                                                            |
+
+**Perché si accettano.** Sono strumenti di test, di build e di deploy: girano sul computer di chi sviluppa e in CI, e nel sito pubblicato non ci sono. I primi due avvisi si sfruttano solo facendo elaborare uno schema scelto da chi attacca, e qui gli schemi li scrivono quei pacchetti. **Perché non si forzano** con `resolutions`: chi li usa chiede una versione precisa, e la correzione è in una versione maggiore diversa, che nessuno ha provato con loro. Romperebbe i test o il build per togliere un rischio che non c'è.
+
+Per ricontrollare, per esempio dopo un aggiornamento:
+
+```sh
+yarn npm audit --all --recursive
+yarn why minimatch
+```
+
+Il secondo comando mostra chi porta ogni versione. Se un avviso non compare più, togli la sua riga. Se ne compare uno **nuovo**, prima di aggiungerlo qui guarda chi lo porta: se il pacchetto finisce nel sito (colonna "Dove gira" [qui sotto](#dipendenze-e-licenze)) non vale questo ragionamento, e va aggiornato. Per sapere se il codice di un pacchetto è nel sito, dopo `yarn build`:
+
+```sh
+grep -rl minimatch .output
+```
+
+Nessun file elencato: non c'è.
+
 ### `@cloudflare/workers-types`
 
 `yarn cf:types` genera i tipi dei binding ma non quelli del runtime (`--include-runtime=false`). I tipi completi del runtime dichiarano infatti un `Element` globale che si fonde con quello del browser e fa fallire il controllo dei tipi nei componenti Vue. Il pacchetto permette di importare solo i tipi che servono, dove servono.
