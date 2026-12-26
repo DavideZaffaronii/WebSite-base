@@ -102,6 +102,81 @@ describe('findConfigProblems', () => {
     },
   )
 
+  // Un indirizzo per voce dell'elenco, com'è scritto nelle guide dei servizi
+  const SHARED = [
+    ...['https://cdn.jsdelivr.net', 'https://esm.run', 'https://unpkg.com', 'https://esm.sh'],
+    ...['https://jspm.dev', 'https://ga.jspm.io', 'https://cdn.skypack.dev'],
+    ...['https://cdn.statically.io', 'https://raw.githack.com', 'https://cdnjs.cloudflare.com'],
+    ...['https://ajax.googleapis.com', 'https://raw.githubusercontent.com', 'https://gitlab.com'],
+    ...['https://nome.github.io', 'https://nome.gitlab.io', 'https://nome.pages.dev'],
+    ...['https://nome.account.workers.dev', 'https://nome.vercel.app', 'https://nome.netlify.app'],
+    ...['https://nome.web.app', 'https://nome.firebaseapp.com', 'https://nome.surge.sh'],
+    ...['https://nome.herokuapp.com', 'https://nome.onrender.com', 'https://pub-0a1b.r2.dev'],
+    ...['https://storage.googleapis.com', 'https://nome.storage.googleapis.com'],
+    ...['https://firebasestorage.googleapis.com', 'https://nome.blob.core.windows.net'],
+    ...['https://nome.fra1.digitaloceanspaces.com', 'https://f000.backblazeb2.com'],
+    ...['https://s3.amazonaws.com', 'https://nome.s3.amazonaws.com'],
+    ...['https://nome.s3.eu-south-1.amazonaws.com', 'https://nome.s3-eu-west-1.amazonaws.com'],
+    ...['https://s3.dualstack.eu-west-1.amazonaws.com'],
+    ...['https://nome.s3-website-eu-west-1.amazonaws.com'],
+  ]
+  /** Nomi che somigliano a quelli qui sopra ma hanno un solo proprietario */
+  const NOT_SHARED = [
+    ...['https://www.googletagmanager.com', 'https://maps.googleapis.com', 'https://js.stripe.com'],
+    ...['https://notgithub.io', 'https://unpkg.com.example.com', 'https://cdnjs.example.com'],
+    ...['https://mys3.amazonaws.com', 'https://challenges.cloudflare.com'],
+  ]
+  const EXECUTING = ['script-src', 'script-src-elem', 'script-src-attr', 'worker-src']
+
+  it.each(EXECUTING)('in %s rifiuta i domini su cui pubblica chiunque', (directive) => {
+    const passed = SHARED.filter(
+      (source) => findConfigProblems(withCsp(directive, ["'self'", source])).length === 0,
+    )
+    expect(passed).toEqual([])
+    expect(findConfigProblems(withCsp(directive, NOT_SHARED))).toEqual([])
+  })
+
+  it('di un dominio condiviso dice cosa fare al suo posto, una volta sola', () => {
+    const reason =
+      'https://cdn.jsdelivr.net non è ammesso: lì chiunque può pubblicare un file, quindi vale come ' +
+      "un jolly. Porta lo script nel sito e servilo da 'self' (docs/COOKIE.md)"
+    expect(findConfigProblems(withCsp('script-src', ['https://cdn.jsdelivr.net']))).toEqual([
+      `site/security.ts → script-src: ${reason}`,
+    ])
+    expect(findConfigProblems(withService({ 'script-src': ['https://cdn.jsdelivr.net'] }))).toEqual(
+      [`site/site.ts → servizio "stats" → script-src: ${reason}`],
+    )
+  })
+
+  it('un dominio condiviso resta ammesso dove non arriva codice', () => {
+    for (const directive of ['style-src', 'img-src', 'font-src', 'connect-src', 'frame-src']) {
+      expect(findConfigProblems(withCsp(directive, SHARED)), directive).toEqual([])
+      expect(findConfigProblems(withService({ [directive]: SHARED })), directive).toEqual([])
+    }
+  })
+
+  it('guarda default-src e child-src solo quando valgono per il codice', () => {
+    const shared = 'https://unpkg.com'
+    const csp = (changes: Record<string, string[]>, ...removed: string[]) => ({
+      ...config,
+      security: {
+        ...config.security,
+        csp: Object.fromEntries(
+          Object.entries({ ...config.security.csp, ...changes }).filter(
+            ([name]) => !removed.includes(name),
+          ),
+        ),
+      },
+    })
+    // Con script-src e worker-src default-src vale solo per il resto, es. i font
+    expect(findConfigProblems(csp({ 'default-src': [shared] }))).toEqual([])
+    expect(findConfigProblems(csp({ 'default-src': [shared] }, 'script-src'))).toEqual([
+      expect.stringMatching(/^site\/security\.ts → default-src: https:\/\/unpkg\.com/),
+    ])
+    expect(findConfigProblems(csp({ 'child-src': [shared] }))).toEqual([])
+    expect(findConfigProblems(csp({ 'child-src': [shared] }, 'worker-src'))).toHaveLength(1)
+  })
+
   it('ammette ’wasm-unsafe-eval’ solo in script-src', () => {
     const source = "'wasm-unsafe-eval'"
     expect(findConfigProblems(withCsp('script-src', ["'self'", source]))).toEqual([])

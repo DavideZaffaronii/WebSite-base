@@ -8,8 +8,9 @@
  *
  * Dove si esegue codice (default-src, script-src, worker-src, child-src, object-src, base-uri) sono
  * ammessi solo 'self', 'none' e origini https:// con il dominio per intero, più 'wasm-unsafe-eval' in
- * script-src. Mai 'unsafe-eval', mai 'unsafe-inline' fuori da style-src-attr. Altrimenti `yarn lint` e
- * il build si fermano (modules/site/checks.ts).
+ * script-src. Mai 'unsafe-eval', mai 'unsafe-inline' fuori da style-src-attr, mai per gli script un
+ * dominio su cui pubblica chiunque, es. cdn.jsdelivr.net (docs/COOKIE.md). Altrimenti `yarn lint` e il
+ * build si fermano (modules/site/checks.ts).
  */
 import { defineSecurity } from '../shared/security/csp.ts'
 

@@ -10,6 +10,9 @@ import { mediaManifestSchema } from '../../shared/site/media-schema.ts'
 import { siteSchema, type Site } from '../../shared/site/site-schema.ts'
 import { templatesSchema } from '../../shared/site/template-schema.ts'
 import type { SiteConfig } from './load.ts'
+import { isSharedDomain } from './shared-domains.ts'
+
+type Csp = Readonly<Record<string, readonly string[]>>
 
 /** Direttive che decidono quale codice può girare; `default-src` vale per quelle non scritte */
 const CODE_DIRECTIVES = [
@@ -47,16 +50,37 @@ function isUnsafeCspSource(directive: string, source: string): boolean {
   return source === "'unsafe-eval'" || !/^[^\s;,]+$/.test(source)
 }
 
-/** Cosa scrivere al posto di una fonte rifiutata dove si esegue codice; altrove basta il rifiuto. */
-function hintFor(directive: string, source: string): string {
-  if (!CODE_DIRECTIVES.includes(directive)) return ''
-  return source.includes('*')
-    ? ': qui serve ogni dominio per intero, es. https://cdn.esempio.it'
-    : ": qui valgono solo 'self', 'none' e domini https:// per intero (docs/COOKIE.md)"
+/**
+ * Direttive dove un dominio condiviso vale come un jolly. `default-src` e `child-src` contano solo quando
+ * il browser le usa al posto di quelle degli script e dei worker: altrimenti riguardano il resto, es. i
+ * font. Un `script-src` aggiunto da un servizio non cambia nulla: partirebbe dai valori di `default-src`
+ * (`resolveCspDirectives`).
+ */
+function runsCode(directive: string, csp: Csp): boolean {
+  if (directive === 'default-src') return !csp['script-src']
+  if (directive === 'child-src') return !csp['worker-src']
+  return ['script-src', 'script-src-elem', 'script-src-attr', 'worker-src'].includes(directive)
+}
+
+/** Perché una fonte non va bene e cosa scrivere al suo posto, oppure `null` se è ammessa. */
+function sourceProblem(directive: string, source: string, csp: Csp): string | null {
+  if (isUnsafeCspSource(directive, source)) {
+    if (!CODE_DIRECTIVES.includes(directive)) return 'non è ammesso'
+    return source.includes('*')
+      ? 'non è ammesso: qui serve ogni dominio per intero, es. https://cdn.esempio.it'
+      : "non è ammesso: qui valgono solo 'self', 'none' e domini https:// per intero (docs/COOKIE.md)"
+  }
+  if (runsCode(directive, csp) && isSharedDomain(source)) {
+    return (
+      'non è ammesso: lì chiunque può pubblicare un file, quindi vale come un jolly. ' +
+      "Porta lo script nel sito e servilo da 'self' (docs/COOKIE.md)"
+    )
+  }
+  return null
 }
 
 /** Fonti non ammesse in un gruppo di direttive; `where` dice dove sono scritte. */
-function cspSourceProblems(where: string, csp: Readonly<Record<string, readonly string[]>>) {
+function cspSourceProblems(where: string, csp: Csp): string[] {
   return Object.entries(csp).flatMap(([directive, sources]) => {
     // Il browser accetta anche `Script-Src`, che qui sfuggirebbe al confronto
     if (!/^[a-z-]+$/.test(directive)) {
@@ -64,16 +88,15 @@ function cspSourceProblems(where: string, csp: Readonly<Record<string, readonly 
         `${where} → ${directive}: il nome di una direttiva ha solo lettere minuscole e trattini`,
       ]
     }
-    return sources
-      .filter((source) => isUnsafeCspSource(directive, source))
-      .map(
-        (source) => `${where} → ${directive}: ${source} non è ammesso${hintFor(directive, source)}`,
-      )
+    return sources.flatMap((source) => {
+      const problem = sourceProblem(directive, source, csp)
+      return problem ? [`${where} → ${directive}: ${source} ${problem}`] : []
+    })
   })
 }
 
 /** Senza queste direttive, e senza `default-src` che le sostituisce, il browser ammette tutto. */
-function missingCspDirectives(csp: Readonly<Record<string, readonly string[]>>): string[] {
+function missingCspDirectives(csp: Csp): string[] {
   const fallback = Boolean(csp['default-src'])
   const missing = [
     ...(fallback ? [] : ['script-src', 'object-src'].filter((name) => !csp[name])),
