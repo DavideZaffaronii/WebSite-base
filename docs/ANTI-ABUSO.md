@@ -357,7 +357,7 @@ La prima deve dare `403` e la seconda la risposta di sempre. Con `npx wrangler t
 
 ### Regola WAF
 
-Il piano gratuito ne permette **una** di questo tipo (_rate limiting_), che conta le richieste per IP su **10 secondi** e blocca per **10 secondi**; si può filtrare solo per percorso ([fonte](https://developers.cloudflare.com/waf/rate-limiting-rules/)). Ferma le raffiche prima che consumino la quota del Worker, non lo spam lento.
+Il piano gratuito ne permette **una** di questo tipo (_rate limiting_), che conta le richieste per IP su **10 secondi** e blocca per **10 secondi**; nell'espressione si possono usare solo il percorso e il campo dei bot verificati ([fonte](https://developers.cloudflare.com/waf/rate-limiting-rules/)). Ferma le raffiche prima che consumino la quota del Worker, non lo spam lento.
 
 1. Dashboard → il dominio → **Security** → **Security rules** → **Create rule** → **Rate limiting rules**.
 2. Nome: `api`
