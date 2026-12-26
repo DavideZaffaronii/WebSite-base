@@ -53,6 +53,8 @@ yarn lint && yarn typecheck && yarn test && yarn test:e2e
 
 Come risolvere i conflitti: [BASE-COMUNE.md](BASE-COMUNE.md#aggiornare-una-derivata) per i file che arrivano dalla base, [FILE-DEL-TEMPLATE.md](FILE-DEL-TEMPLATE.md) per quelli aggiunti da questo template. Sono pochi se si modificano solo i file di progetto e, negli altri, solo i punti che i due documenti indicano. Due casi frequenti: in un conflitto su `test/e2e/static-site.spec.ts` tieni la versione del template (`git checkout --theirs <file>`) e riapplica i tuoi selettori; nei due test della homepage segnaposto, che sono file di progetto, tieni la tua.
 
+Un aggiornamento può portare una versione nuova della base. Dopo il merge leggi, in [BASE-COMUNE.md](BASE-COMUNE.md#aggiornare-una-derivata), le sezioni "Una volta sola" delle versioni che hai attraversato: un controllo nuovo può fermarsi su ciò che il sito ha già, e qualche passo va fatto a mano, come la regola contro i bot del [passo 11](#11-protezione-dagli-abusi) per un sito già online.
+
 ### Con "Use this template"
 
 **[Tu]** Pagina di `WebSite-base` su GitHub → **Use this template** → **Create a new repository** → privata. Poi `git clone` della repository nuova. Il pulsante compare solo se in `WebSite-base` è attiva la spunta **Settings → Template repository**.

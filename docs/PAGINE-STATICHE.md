@@ -94,7 +94,7 @@ Serve solo se il contenuto cambia a ogni visita e non si può caricare nel brows
 Cosa cambia:
 
 - ogni visita a quella pagina conta nella quota del Worker (100.000 richieste al giorno nel piano gratuito, per tutto l'account), e a quota finita la pagina non si apre;
-- anche tutte le pagine inesistenti le crea il Worker, quindi contano;
+- anche una pagina inesistente **aperta dal browser** la crea il Worker, quindi conta come quelle chieste da un bot;
 - le altre pagine restano file, gratuite come prima;
 - i test che descrivono il 404 statico (`test/output/routing.test.ts`, `test/e2e/static-site.spec.ts`, `test/e2e/api/static-routing.spec.ts`) vanno adattati alla scelta, perché verificano la configurazione del template.
 
