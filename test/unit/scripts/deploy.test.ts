@@ -21,6 +21,7 @@ import {
   runDeploy,
   type Step,
 } from '../../../scripts/lib/deploy.ts'
+import { findTreeRefusal, nuxtrcSettings, readTreeState } from '../../../scripts/lib/deploy-tree.ts'
 import {
   listEnvironments,
   readPublishedPaths,
@@ -487,6 +488,24 @@ describe('yarn deploy', () => {
   })
 })
 
+/** Senza le variabili di un hook in corso (`GIT_DIR`…) né la configurazione di chi esegue i test */
+const git = (cwd: string, ...args: string[]) => {
+  const identity = ['-c', 'user.name=Prova', '-c', 'user.email=prova@example.com']
+  const { status, stderr } = spawnSync('git', [...identity, ...args], {
+    cwd,
+    env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+    encoding: 'utf8',
+  })
+  if (status !== 0) throw new Error(stderr)
+}
+const commitAll = (cwd: string) => {
+  git(cwd, 'add', '--all')
+  git(cwd, 'commit', '--quiet', '--message', 'prova')
+}
+
+/** Come il .gitignore della base, per ciò che serve qui */
+const IGNORED = 'node_modules\n.nuxt*\n.output*\n.env*\n.cache\n*.log\n.DS_Store\n'
+
 /** Registra le variabili ricevute, senza eseguire nulla del comando che sostituisce */
 const recorder = (file: string, extra = '') =>
   `require('node:fs').writeFileSync(${JSON.stringify(file)}, JSON.stringify(process.env));${extra}`
@@ -526,6 +545,12 @@ function withFakeProject(
   }
   write(join(cwd, 'wrangler.jsonc'), JSON.stringify(config))
   for (const [file, content] of Object.entries(files)) write(join(cwd, file), content)
+  write(
+    join(cwd, '.gitignore'),
+    'node_modules\n.nuxt*\n.output*\n.env*\n.cache\n*.log\n.DS_Store\n',
+  )
+  git(cwd, 'init', '--quiet')
+  commitAll(cwd)
   const readLog = (file: string) =>
     existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>) : null
   try {
@@ -603,6 +628,155 @@ describe('le credenziali per pubblicare', () => {
       writeFileSync(join(cwd, '.env.yarn'), 'ALTRA=x\n')
       expect(deploy().status).toBe(0)
     })
+  })
+})
+
+describe('yarn deploy pubblica solo ciò che è in un commit', () => {
+  /**
+   * Ogni caso parte da una cartella pulita. Qui si chiama la funzione che usa lo script e non lo script,
+   * che carica Wrangler e per tanti casi sarebbe lento: che la usi lo dicono i due test in fondo
+   */
+  function expectRefusals(cases: [change: (cwd: string) => void, ...hints: (string | RegExp)[]][]) {
+    for (const [change, ...hints] of cases) {
+      const home = mkdtempSync(join(tmpdir(), 'deploy-'))
+      const cwd = join(home, 'progetto')
+      try {
+        put('app/app.vue', 'uno')(cwd)
+        writeFileSync(join(cwd, '.gitignore'), IGNORED)
+        git(cwd, 'init', '--quiet')
+        commitAll(cwd)
+        expect(findTreeRefusal(readTreeState(cwd, { HOME: home }))).toBeNull()
+        change(cwd)
+        const message = findTreeRefusal(readTreeState(cwd, { HOME: home }))
+        expect(message).toContain('Non pubblico nulla')
+        for (const hint of hints) {
+          if (typeof hint === 'string') expect(message).toContain(hint)
+          else expect(message).toMatch(hint)
+        }
+      } finally {
+        rmSync(home, { recursive: true, force: true })
+      }
+    }
+  }
+  const put =
+    (file: string, content = 'x') =>
+    (cwd: string) => {
+      mkdirSync(join(cwd, file, '..'), { recursive: true })
+      writeFileSync(join(cwd, file), content)
+    }
+
+  it('si rifiuta con modifiche a file tracciati, o con file che git non conosce', () => {
+    expectRefusals([
+      [
+        put('app/app.vue', 'due'),
+        /Modifiche non ancora in un commit:\n- app\/app\.vue\n/,
+        'git stash',
+      ],
+      [(cwd) => rmSync(join(cwd, 'app/app.vue')), '- app/app.vue'],
+      // Pronta per il commit, ma non ancora in un commit
+      [(cwd) => (put('app/app.vue', 'due')(cwd), git(cwd, 'add', '--all')), '- app/app.vue'],
+      [(cwd) => git(cwd, 'mv', 'app/app.vue', 'app/altro.vue'), '- app/altro.vue'],
+      [
+        put('app/pages/pagina con spazi è.vue'),
+        'File che git non conosce:\n- app/pages/pagina con spazi è.vue',
+      ],
+      // Anche fuori dal codice, e anche se chi usa il computer li nasconde da `git status`
+      [
+        (cwd) => (git(cwd, 'config', 'status.showUntrackedFiles', 'no'), put('appunti.txt')(cwd)),
+        '- appunti.txt',
+      ],
+      // Con questi, git non mostrerebbe più la modifica
+      ...['--assume-unchanged', '--skip-worktree'].map((flag): [(cwd: string) => void, string] => [
+        (cwd) => (git(cwd, 'update-index', flag, 'app/app.vue'), put('app/app.vue', 'due')(cwd)),
+        '- app/app.vue',
+      ]),
+    ])
+  })
+
+  it('si rifiuta con i file ignorati da git che il build legge', () => {
+    expectRefusals([
+      [put('.nuxtrc', 'setups.modulo="1"\napp.baseURL=/altro/\n'), /\.nuxtrc: app\.baseURL\n/],
+      [put('.nuxtignore'), '- .nuxtignore'],
+      ...['nitro.config.ts', '.nitrorc', '.config/nuxt.ts', 'nuxt.config.js', 'wrangler.json'].map(
+        (file): [(cwd: string) => void, string] => [
+          (cwd) => (writeFileSync(join(cwd, '.git/info/exclude'), `${file}\n`), put(file)(cwd)),
+          `- ${file}`,
+        ],
+      ),
+      // In una cartella del codice conta tutto: anche dentro una cartella ignorata per intero
+      [put('server/api/debug.log'), '- server/api/debug.log'],
+      [put('public/.cache/pagina.html'), '- public/.cache/pagina.html'],
+      [put('app/.env.local', 'VITE_X=1'), '- app/.env.local'],
+    ])
+  })
+
+  it('si rifiuta se la cartella non è un repository git', () => {
+    expectRefusals([[(cwd) => rmSync(join(cwd, '.git'), { recursive: true }), 'git status']])
+  })
+
+  it('lo script si ferma prima di costruire e di toccare l’output precedente', () => {
+    withFakeProject({ '.output/server/vecchio.mjs': 'x' }, (deploy, cwd) => {
+      put('appunti.txt')(cwd)
+      // Una variabile che indica a git un'altra cartella, qui pulita, non deve ingannarlo
+      const other = mkdtempSync(join(tmpdir(), 'deploy-'))
+      try {
+        git(other, 'init', '--quiet')
+        const elsewhere = { GIT_DIR: join(other, '.git'), GIT_WORK_TREE: other }
+        for (const shell of [undefined, elsewhere]) {
+          const { stderr, ...result } = deploy(shell)
+          expect(result, stderr).toEqual({ status: 1, yarn: null, wrangler: null })
+          expect(stderr).toContain('- appunti.txt')
+          expect(existsSync(join(cwd, '.output/server/vecchio.mjs'))).toBe(true)
+        }
+      } finally {
+        rmSync(other, { recursive: true, force: true })
+      }
+    })
+  })
+
+  it('non si rifiuta per ciò che non cambia il sito', () => {
+    const harmless = {
+      // Li scrivono Nuxt con `yarn test`, macOS, e chi configura il proprio computer
+      ...{ '.nuxtrc': 'setups.@nuxt/test-utils="4.5.0"\n', 'app/.DS_Store': 'x' },
+      ...{ '.env': 'R2_ACCOUNT_ID=x\n', '.nuxt/tipi.d.ts': 'x', '.output/server/vecchio.mjs': 'x' },
+      ...{ 'errori.log': 'x', '../.nuxtrc': 'telemetry.enabled=false\n' },
+    }
+    withFakeProject(harmless, (deploy) => {
+      const { status, stderr, wrangler } = deploy()
+      expect(status, stderr).toBe(0)
+      expect(wrangler).not.toBeNull()
+    })
+  })
+
+  it('si rifiuta anche con un .nuxtrc personale, che Nuxt legge in ogni progetto, senza mostrarlo', () => {
+    expectRefusals([
+      [put('../.nuxtrc', 'site.url=https://altro.example\n'), /- ~\/\.nuxtrc: site\.url\n/],
+      [put('../.config/.nuxtrc', 'site.url=x\n'), /- ~\/\.config\/\.nuxtrc: site\.url\n/],
+    ])
+  })
+
+  it('con molti file ne elenca una parte, e dice quanti ne restano', () => {
+    const changes = Array.from({ length: 25 }, (_, index) => `?? file-${index}`)
+    const message = findTreeRefusal({ changes, hidden: [], ignored: [], nuxtrc: {} })
+    expect(message).toContain('- … e altri 5')
+    expect(message).not.toContain('file-20')
+    expect(findTreeRefusal({ changes: [], hidden: [], ignored: [], nuxtrc: {} })).toBeNull()
+  })
+
+  it('legge .nuxtrc come lo legge Nuxt', async () => {
+    const rc9 = createRequire(resolveC12()).resolve('rc9')
+    const { parse } = (await import(pathToFileURL(rc9).href)) as {
+      parse: (text: string) => Record<string, unknown>
+    }
+    for (const text of [
+      ...['app.baseURL=/x/', '  spazio = 1', 'a=1\r\nb=2', '# nota=1', '; nota=1', 'modules[]=x'],
+      ...['senza uguale', 'solo=', '"a"=1', '﻿ssr=false', 'setups.x=1\nssr=false', 'telemetryX=1'],
+    ]) {
+      const read = Object.keys(parse(text)).filter((key) => key !== 'setups')
+      expect(nuxtrcSettings(text).length > 0, text).toBe(read.length > 0)
+    }
+    // rc9 non ha commenti: per lui questo è un nome, ma nessuno lo legge
+    expect(nuxtrcSettings('#app.baseURL=/x/')).toEqual([])
   })
 })
 

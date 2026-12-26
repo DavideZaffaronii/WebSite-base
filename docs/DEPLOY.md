@@ -156,6 +156,15 @@ I file controllati sono quelli che leggono il build e Wrangler: `.env`, `.env.lo
 
 Restano ammesse le variabili che scelgono l'account: `CLOUDFLARE_ACCOUNT_ID`, che vince su un eventuale `account_id` in `wrangler.jsonc`, `CLOUDFLARE_AUTH_PROFILE` e le credenziali. Con l'account sbagliato non va online nulla: lì il Worker non esiste e non ha i segreti elencati in `secrets.required`, quindi Wrangler si ferma prima di crearlo. `CLOUDFLARE_ENV` non ha effetto, perché `yarn deploy` indica sempre l'ambiente.
 
+**Si pubblica solo ciò che è in un commit.** Altrimenti andrebbe online un sito che nessuno può rifare, e tornando a quel commit se ne avrebbe un altro. `yarn deploy` si ferma, prima di costruire, se la cartella non è un repository git o se trova:
+
+- modifiche non ancora in un commit, anche in file che non riguardano il sito, o file che git non conosce;
+- file di cui git non guarda più le modifiche (`git update-index --assume-unchanged` o `--skip-worktree`);
+- file ignorati da git che il build legge: qualunque file dentro `app/`, `i18n/`, `layers/`, `modules/`, `public/`, `server/`, `shared/`, `site/` e `scripts/lib/`, e nella cartella principale le configurazioni che Nuxt, Nitro, Vite, PostCSS e Wrangler cercano da soli (`.nuxtignore`, `.nitrorc`, `nitro.config.…`, `.config/`, `wrangler.json`…);
+- impostazioni in un `.nuxtrc`, che Nuxt somma a `nuxt.config.ts`: quello del progetto e quello personale, in `~/.nuxtrc` o `~/.config/.nuxtrc`. Le righe `setups.…` le scrive Nuxt da sé durante `yarn test` e non danno fastidio; nemmeno le preferenze `telemetry`, `updateCheck` e `tools`.
+
+Il messaggio elenca i file e dice come rimediare. Non controlla `node_modules/`: se hai modificato a mano una dipendenza, prima cancella quella cartella ed esegui `yarn install --immutable`.
+
 **Le credenziali non arrivano al build.** Durante `yarn build` gira il codice di ogni dipendenza, che potrebbe leggere il token con cui si pubblica. `yarn deploy` toglie quindi dal suo ambiente tutte le variabili `CLOUDFLARE_…`, `CF_…`, `WRANGLER_…` e `R2_…`: le riceve solo Wrangler. Se sono scritte in `.env`, `nuxt build` le trova vuote. In `.env.yarn` invece fermano la pubblicazione, perché Yarn le passerebbe comunque al build: tienile nella shell o in `.env.local`. È una difesa contro chi cerca le credenziali fra le variabili, non un isolamento: il build può leggere i file della cartella e quelli della tua utenza, compreso l'accesso salvato da `wrangler login`.
 
 Poi cancella `.output/`, così può andare online solo ciò che ha appena costruito. Per questo si pubblica **sempre con `yarn deploy`**, mai chiamando Wrangler a mano dopo un build fatto in altro modo.
@@ -264,7 +273,8 @@ Il template **non** pubblica nulla da solo. Per attivarlo:
        runs-on: ubuntu-24.04
        steps:
          # checkout, Node, Corepack, yarn install --immutable: come in ci.yml
-         # Un passo solo: `yarn deploy` si rifiuta se trova ALLOW_EXAMPLE_DATA o altre variabili che cambiano il build
+         # Un passo solo: `yarn deploy` si rifiuta se trova ALLOW_EXAMPLE_DATA o altre variabili che cambiano il
+         # build, o file che non sono in un commit. Nessun passo prima deve quindi crearne o modificarne
          - run: yarn deploy
            env:
              CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

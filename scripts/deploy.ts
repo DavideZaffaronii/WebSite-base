@@ -3,6 +3,7 @@
  * Si rifiuta se nella shell o in un file `.env` c'è una variabile che cambia il build (es.
  * ALLOW_EXAMPLE_DATA) o la destinazione (es. WRANGLER_CI_OVERRIDE_NAME): andrebbe online un sito con
  * dati di esempio, senza pagine legali o costruito in un altro momento, oppure finirebbe altrove.
+ * Si rifiuta anche se la cartella contiene qualcosa che non è in un commit e che cambia il sito.
  * Guida: docs/DEPLOY.md.
  */
 import { spawnSync } from 'node:child_process'
@@ -17,6 +18,7 @@ import {
   YARN_FILE,
   type Step,
 } from './lib/deploy.ts'
+import { findTreeRefusal, readTreeState } from './lib/deploy-tree.ts'
 
 function fail(message: string): never {
   console.error(message)
@@ -34,6 +36,9 @@ if (refusal) fail(refusal)
 const { listEnvironments, readPublishedPaths } = await import('./lib/read-wrangler.ts')
 const plan = planDeploy(args, env, listEnvironments())
 if (!plan.ok) fail(plan.message)
+
+const treeRefusal = findTreeRefusal(readTreeState(process.cwd()))
+if (treeRefusal) fail(treeRefusal)
 
 function run(step: Step): boolean {
   const [command, ...args] = step
