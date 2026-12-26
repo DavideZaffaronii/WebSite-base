@@ -16,3 +16,9 @@ commit-msg:
   commands:
     conventional-commits:
       run: node scripts/check-commit-message.ts {1}
+
+# Al push e non al commit: dura circa un minuto. Guarda i file come sono sul disco, non i singoli commit
+pre-push:
+  commands:
+    typecheck:
+      run: yarn typecheck

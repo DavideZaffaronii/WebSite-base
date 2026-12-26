@@ -78,7 +78,7 @@ Nessun segreto va scritto a mano: `yarn setup:dev` li genera senza mostrarli. Pe
 | `yarn cf:check`   | Prova di deploy per ogni ambiente, senza account: configurazione, tipi e peso del Worker. Richiede un build             |
 | `yarn lint`       | ESLint, Prettier e coerenza tra `site/` e `wrangler.jsonc`                                                              |
 | `yarn format`     | Corregge formattazione ed errori semplici                                                                               |
-| `yarn typecheck`  | Controllo dei tipi                                                                                                      |
+| `yarn typecheck`  | Controllo dei tipi. Parte da solo a ogni `git push` ([hook git](docs/BASE-COMUNE.md#hook-git))                          |
 | `yarn test`       | Test unitari                                                                                                            |
 | `yarn test:e2e`   | Build, test sull'output compilato e test nel browser sul Worker locale. Prima volta: `yarn playwright install chromium` |
 

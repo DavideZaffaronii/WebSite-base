@@ -1,5 +1,5 @@
 /**
- * Installa l'hook pre-commit (lefthook) dopo `yarn install`.
+ * Installa gli hook git di lefthook.yml dopo `yarn install`.
  * Fuori da un repository git (es. archivio scaricato) o in CI non c'è nulla da installare.
  */
 import { spawnSync } from 'node:child_process'
